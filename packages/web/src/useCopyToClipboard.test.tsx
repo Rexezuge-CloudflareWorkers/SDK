@@ -186,16 +186,22 @@ describe('useCopyToClipboard reset', () => {
   it('clears the feedback early and cancels the pending timer', async () => {
     const writeText = vi.fn(async () => {});
     withClipboard(writeText);
+    // Fake timers: a real 1.5 s wait here made the suite's runtime depend on the machine's load.
+    vi.useFakeTimers();
     const { result } = renderHook(() => useCopyToClipboard());
 
-    act(() => result.current.copy('secret'));
-    await waitFor(() => expect(result.current.copied).toBe(true));
+    await act(async () => {
+      result.current.copy('secret');
+    });
+    expect(result.current.copied).toBe(true);
 
     act(() => result.current.reset());
     expect(result.current.copied).toBe(false);
 
     // The cancelled timer must not fire later against a reset state.
-    await new Promise((resolve) => setTimeout(resolve, COPY_FEEDBACK_TIMEOUT_MS + 50));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(COPY_FEEDBACK_TIMEOUT_MS + 50);
+    });
     expect(result.current.copied).toBe(false);
   });
 });
