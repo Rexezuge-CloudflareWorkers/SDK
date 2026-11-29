@@ -1,5 +1,13 @@
 # @rexezuge/web
 
+## 1.11.0
+
+### Patch Changes
+
+- Updated dependencies [17b1a4f]
+  - @rexezuge/shared@1.11.0
+  - @rexezuge/errors@1.11.0
+
 ## 1.10.0
 
 ### Patch Changes

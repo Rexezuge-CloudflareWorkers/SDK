@@ -1,5 +1,12 @@
 # @rexezuge/tooling
 
+## 1.11.0
+
+### Patch Changes
+
+- Updated dependencies [e68a1f8]
+  - @rexezuge/d1@1.11.0
+
 ## 1.10.0
 
 ### Patch Changes
