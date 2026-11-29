@@ -53,6 +53,15 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Nine public packages in
   for the reason above — so the line is: **glyph in, string out.** Do not add a
   `react-i18next` dependency to this package.
 
+## Design charter (load-bearing)
+
+Every API is strict on its lifecycle and open on its extension points: see
+[`docs/design-charter.md`](docs/design-charter.md). Public entry methods are
+`@final` (new bases refuse an override at construction via `assertFinalMembers`);
+features go in through `protected` hooks, options, registries, injected ports and
+type parameters. Error envelope, log redaction, run bookkeeping, expiry and
+metering are never optional. Each package README carries an **Extending** section.
+
 ## Null and undefined (load-bearing)
 
 `null` means **absent**. `undefined` means **not supplied**. One convention, no
