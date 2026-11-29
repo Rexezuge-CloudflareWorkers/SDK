@@ -108,6 +108,12 @@ interface ApiRequestInit {
   to reach around the client to set it.
   */
   cache?: RequestCache;
+  /**
+   * How a 2xx body is read. `'json'` (the default) parses it; `'text'` returns it as a string, unparsed (a `204` or
+   * an empty body is `''`), and sends `Accept: text/*` unless the caller set one. Failures are still decoded as the
+   * `{Exception}` envelope.
+   */
+  responseType?: 'json' | 'text';
 }
 
 interface CreateApiClientOptions {
@@ -413,7 +419,7 @@ function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {})
     // place for a token to leak to. Both defaults yield to an explicit header
     // — a consumer that wants XML passes its own `Accept`.
     if (!headers.has('Accept')) {
-      headers.set('Accept', 'application/json');
+      headers.set('Accept', init.responseType === 'text' ? 'text/*' : 'application/json');
     }
     if (hasBody && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
@@ -457,7 +463,16 @@ function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {})
     if (!response.ok) {
       throw await serviceErrorFromResponse(response, { maxErrorMessageLength });
     }
-    return readJson<T>(response, context);
+    return (init.responseType === 'text' ? readText(response) : readJson<T>(response, context)) as Promise<T>;
+  }
+
+  async function readText(response: Response): Promise<string> {
+    if (response.status === 204) return '';
+    try {
+      return await response.text();
+    } catch (cause) {
+      throw ServiceError.from(cause);
+    }
   }
 
   async function readJson<T>(response: Response, context: string): Promise<T> {

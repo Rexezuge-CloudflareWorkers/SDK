@@ -23,6 +23,8 @@
  * - **Fail-closed auth.** An `access`/`apiKey` endpoint answers `401` when no
  *   auth middleware set `AuthenticatedUserId`, so forgetting to mount
  *   `accessAuth` on a path does not publish an authenticated route.
+ * - A trailing wildcard (`/:path*`, `/*`) registers as Hono's `:path{.+}` and arrives in `params`; a `{ kind: 'text' }`
+ *   response documents `text/plain` (or its `mediaType`) and sends the handler's string with that content type.
  * - `registerContract` refuses a missing or an unknown handler at startup.
  *
  * ## Open
@@ -33,6 +35,7 @@
 import { contentJson } from 'chanfana';
 import type { OpenAPIRoute, OpenAPIRouteSchema, ResponseConfig, ValidatedData } from 'chanfana';
 import { UnauthorizedError } from '@rexezuge/errors';
+import { honoPath, isTextResponse, textMediaType } from '@rexezuge/contracts';
 import type { Contract, ContractEndpoints, Endpoint, EndpointResult, EndpointServerInput } from '@rexezuge/contracts';
 import { errorResponses } from '../openApiErrors.ts';
 import type { ApiApp } from './createApiApp.ts';
@@ -73,10 +76,12 @@ function schemaFromEndpoint(endpoint: Endpoint): OpenAPIRouteSchema {
   if (endpoint.query !== undefined) request.query = endpoint.query;
   if (endpoint.body !== undefined) request.body = contentJson(endpoint.body);
 
-  const success: Record<string, ResponseConfig> =
-    endpoint.response === null
-      ? { '204': { description: 'No Content' } }
-      : { '200': { description: endpoint.summary ?? 'OK', ...contentJson(endpoint.response) } };
+  const description = endpoint.summary ?? 'OK';
+  let success: Record<string, ResponseConfig>;
+  if (endpoint.response === null) success = { '204': { description: 'No Content' } };
+  else if (isTextResponse(endpoint.response)) {
+    success = { '200': { description, content: { [textMediaType(endpoint.response)]: { schema: { type: 'string' } } } } };
+  } else success = { '200': { description, ...contentJson(endpoint.response) } };
   const errors = Object.assign(
     {},
     ...endpoint.errorResponses.map(({ status, description }) =>
@@ -120,6 +125,10 @@ function routeFromEndpoint<EP extends Endpoint, E extends object = object, V ext
       // A 204 endpoint answers 204 whatever the handler returned, unless it
       // built its own Response.
       if (endpoint.response === null && !(result instanceof Response)) return null;
+      // A text endpoint sends the string as its media type, not as a JSON string.
+      if (isTextResponse(endpoint.response) && typeof result === 'string') {
+        return new Response(result, { headers: { 'Content-Type': `${textMediaType(endpoint.response)}; charset=UTF-8` } });
+      }
       return result;
     }
   }
@@ -153,7 +162,7 @@ function registerContract<E extends object, V extends object, C extends Contract
   for (const name of names) {
     const endpoint = contract[name] as Endpoint;
     const handler = (handlers as Record<string, EndpointHandler<Endpoint, E, V>>)[name];
-    router[endpoint.method.toLowerCase()]?.call(app, endpoint.path, routeFromEndpoint(endpoint, handler));
+    router[endpoint.method.toLowerCase()]?.call(app, honoPath(endpoint.path), routeFromEndpoint(endpoint, handler));
   }
 }
 

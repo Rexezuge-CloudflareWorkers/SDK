@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
-import { buildPath, defineContract, defineEndpoint, isEndpoint, pathParamNames } from './index.ts';
+import { buildPath, defineContract, defineEndpoint, honoPath, isEndpoint, isTextResponse, pathParamNames, textMediaType } from './index.ts';
 import type { EndpointInput, EndpointOutput, EndpointResult, EndpointServerInput, PathParamNames } from './index.ts';
 
 const Item = z.object({ id: z.string(), name: z.string(), createdAt: z.string() });
@@ -132,5 +132,59 @@ describe('defineContract', () => {
     expect(() => defineContract({ fake: { ...getItem } as typeof getItem })).toThrow(/not made by defineEndpoint/);
     const twin = defineEndpoint({ method: 'GET', path: '/health', auth: 'public', response: null });
     expect(() => defineContract({ health, twin })).toThrow(/"health" and "twin" both declare GET \/health/);
+  });
+});
+
+describe('trailing wildcard paths', () => {
+  it('captures the rest of the path as a typed param', () => {
+    expect(pathParamNames('/files/:path*')).toEqual(['path']);
+    expect(pathParamNames('/*')).toEqual(['path']);
+    expect(pathParamNames('/u/:id/rest/:tail*')).toEqual(['id', 'tail']);
+    expectTypeOf<PathParamNames<'/files/:path*'>>().toEqualTypeOf<'path'>();
+    expectTypeOf<PathParamNames<'/*'>>().toEqualTypeOf<'path'>();
+    expectTypeOf<PathParamNames<'/u/:id/*'>>().toEqualTypeOf<'id' | 'path'>();
+  });
+
+  it('builds the URL per sub-segment, never from an empty remainder', () => {
+    expect(buildPath('/files/:path*', { path: 'a/b c' })).toBe('/files/a/b%20c');
+    expect(() => buildPath('/*', { path: '' })).toThrow(/Missing path parameter/);
+    expect(() => buildPath('/*', { path: 'a/../b' })).toThrow(/"\.\."/);
+    expect(() => buildPath('/*')).toThrow(/Missing path parameter "path"/);
+  });
+
+  it('maps to a Hono path and refuses a wildcard anywhere but last', () => {
+    expect(honoPath('/files/:path*')).toBe('/files/:path{.+}');
+    expect(honoPath('/*')).toBe('/:path{.+}');
+    expect(honoPath('/a/:id')).toBe('/a/:id');
+    expect(() => pathParamNames('/a/*/b')).toThrow(/last segment/);
+    expect(() => pathParamNames('/a/:x*/b')).toThrow(/last segment/);
+  });
+
+  it('requires the params schema to name the captured param', () => {
+    expect(() => defineEndpoint({ method: 'GET', path: '/*', auth: 'public', response: { kind: 'text' } } as never)).toThrow(/no params schema/);
+    const catchAll = defineEndpoint({
+      method: 'GET',
+      path: '/*',
+      auth: 'public',
+      params: z.object({ path: z.string() }),
+      response: { kind: 'text' },
+    });
+    expectTypeOf<EndpointInput<typeof catchAll>>().toEqualTypeOf<{ params: { path: string } }>();
+  });
+});
+
+describe('text responses', () => {
+  const robots = defineEndpoint({ method: 'GET', path: '/robots.txt', auth: 'public', response: { kind: 'text' } });
+
+  it('types the result and output as string', () => {
+    expectTypeOf<EndpointOutput<typeof robots>>().toEqualTypeOf<string>();
+    expectTypeOf<EndpointResult<typeof robots>>().toEqualTypeOf<string>();
+    expect(isTextResponse(robots.response)).toBe(true);
+    expect(isTextResponse(health.response)).toBe(false);
+    expect(textMediaType({ kind: 'text' })).toBe('text/plain');
+  });
+
+  it('refuses a non-text media type', () => {
+    expect(() => defineEndpoint({ method: 'GET', path: '/x', auth: 'public', response: { kind: 'text', mediaType: 'image/png' } } as never)).toThrow(/text\/\*/);
   });
 });
