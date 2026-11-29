@@ -1,5 +1,13 @@
 # @rexezuge/identity
 
+## 1.17.0
+
+### Patch Changes
+
+- @rexezuge/d1@1.17.0
+  - @rexezuge/errors@1.17.0
+  - @rexezuge/shared@1.17.0
+
 ## 1.16.0
 
 ### Patch Changes

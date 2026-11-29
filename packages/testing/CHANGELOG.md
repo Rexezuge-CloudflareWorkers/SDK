@@ -1,5 +1,14 @@
 # @rexezuge/testing
 
+## 1.17.0
+
+### Patch Changes
+
+- Updated dependencies [53374a7]
+  - @rexezuge/http@1.17.0
+  - @rexezuge/runtime@1.17.0
+  - @rexezuge/shared@1.17.0
+
 ## 1.16.0
 
 ### Patch Changes
