@@ -15,6 +15,8 @@
  */
 import type { MiddlewareHandler } from 'hono';
 import { clientIp, rateLimit } from '../rateLimit.ts';
+import { sensitivePathMatcher } from '../securityHeaders.ts';
+import type { PathMatcher } from '../securityHeaders.ts';
 import type { RateLimitContext } from '../rateLimit.ts';
 
 /**
@@ -29,6 +31,11 @@ interface RateLimitRule<E> {
   The Hono path pattern the rule guards (`'/user/*'`).
   */
   path: string;
+  /**
+   * Paths inside `path` this rule does not charge (a reserved namespace another rule owns). Same matcher
+   * semantics as `sensitivePaths`; the other rules and the guards still apply to them.
+   */
+  exclude?: readonly PathMatcher[];
   /**
   The bucket namespace; two rules never share one.
   */
@@ -62,7 +69,9 @@ function throttledBody(retryAfter: number): { Exception: { Type: string; Message
 function rateLimitRule<E extends object>(rule: RateLimitRule<E>): MiddlewareHandler<{ Bindings: E }> {
   const fallback = rateLimit({ windowMs: rule.windowMs, max: rule.max, keyPrefix: rule.keyPrefix });
   const retryAfter = Math.max(1, Math.ceil(rule.windowMs / 1000));
+  const excluded = rule.exclude === undefined || rule.exclude.length === 0 ? null : sensitivePathMatcher(...rule.exclude);
   return async (c, next): Promise<Response | void> => {
+    if (excluded?.(c.req.path)) return next();
     const native = rule.binding?.(c.env);
     if (!native) return fallback(c, next);
 

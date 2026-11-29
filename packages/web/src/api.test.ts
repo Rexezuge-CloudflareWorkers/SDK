@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { InternalServerError, NotFoundError, ServiceError, UnauthorizedError } from '@rexezuge/errors';
-import { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH } from './api.ts';
+import { DatabaseError, InternalServerError, NotFoundError, ServiceError, UnauthorizedError } from '@rexezuge/errors';
+import { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH, serviceErrorFromResponse } from './api.ts';
 import type { FetchFn } from './api.ts';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -253,5 +253,61 @@ describe('buildQuery', () => {
 
   it('repeats the key for an array value, dropping its blanks', () => {
     expect(buildQuery({ tag: ['x', '', 'y', undefined] })).toBe('?tag=x&tag=y');
+  });
+});
+
+describe('serviceErrorFromResponse', () => {
+  it('keeps the server Type and picks the class by it: a retryable DatabaseError is not a ServiceUnavailable', async () => {
+    const response = jsonResponse({ Exception: { Type: 'DatabaseError', Message: 'D1 is busy.' } }, 503);
+    const error = await serviceErrorFromResponse(response);
+    expect(error).toBeInstanceOf(DatabaseError);
+    expect(error.type).toBe('DatabaseError');
+    expect(error.status).toBe(503);
+    expect(error.retryable).toBe(true);
+    expect(error.message).toBe('D1 is busy.');
+  });
+
+  it('does not mark a 500 DatabaseError retryable', async () => {
+    const error = await serviceErrorFromResponse(jsonResponse({ Exception: { Type: 'DatabaseError', Message: 'x' } }, 500));
+    expect(error).toBeInstanceOf(DatabaseError);
+    expect(error.retryable).toBe(false);
+  });
+
+  it('decodes both published 500 wire types to the 500 class and keeps each as `type`', async () => {
+    for (const type of ['InternalError', 'InternalServerError']) {
+      const error = await serviceErrorFromResponse(jsonResponse({ Exception: { Type: type, Message: 'm' } }, 500));
+      expect(error).toBeInstanceOf(InternalServerError);
+      expect(error.type).toBe(type);
+    }
+  });
+
+  it('falls back to the status for a Type the catalog does not know, or none', async () => {
+    const unknown = await serviceErrorFromResponse(jsonResponse({ Exception: { Type: 'VolumeLocked', Message: 'Locked.' } }, 404));
+    expect(unknown).toBeInstanceOf(NotFoundError);
+    expect(unknown.type).toBe('VolumeLocked');
+    const none = await serviceErrorFromResponse(textResponse('', 404));
+    expect(none).toBeInstanceOf(NotFoundError);
+    expect(none.type).toBe('NotFound');
+    expect(Object.hasOwn({}, 'constructor')).toBe(false);
+    const proto = await serviceErrorFromResponse(jsonResponse({ Exception: { Type: 'constructor' } }, 418));
+    expect(proto).toBeInstanceOf(HttpStatusError);
+    expect(proto.type).toBe('constructor');
+  });
+
+  it('honours maxErrorMessageLength', async () => {
+    const error = await serviceErrorFromResponse(jsonResponse({ Exception: { Type: 'Forbidden', Message: 'x'.repeat(50) } }, 403), {
+      maxErrorMessageLength: 10,
+    });
+    expect(error.status).toBe(403);
+    expect(error.message).toBe(`${'x'.repeat(10)}…`);
+  });
+
+  it('is what createApiClient throws', async () => {
+    const client = createApiClient(
+      vi.fn<FetchFn>(async () => jsonResponse({ Exception: { Type: 'DatabaseError', Message: 'busy' } }, 503)),
+    );
+    const error = await client.get<unknown>('/x').catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(DatabaseError);
+    expect((error as ServiceError).type).toBe('DatabaseError');
   });
 });

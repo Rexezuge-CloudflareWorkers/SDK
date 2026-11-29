@@ -149,8 +149,16 @@ export type { MutationState, MutationStatus, ResourceState, ResourceStatus, UseR
 export { CURRENT_USER_PATH, useCurrentUser } from './useCurrentUser.ts';
 export type { CurrentUser, UseCurrentUserOptions, UseCurrentUserResult } from './useCurrentUser.ts';
 
-export { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH } from './api.ts';
-export type { ApiClient, ApiRequestInit, CreateApiClientOptions, FetchFn, QueryParams, QueryValue } from './api.ts';
+export { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH, serviceErrorFromResponse } from './api.ts';
+export type {
+  ApiClient,
+  ApiRequestInit,
+  CreateApiClientOptions,
+  ServiceErrorFromResponseOptions,
+  FetchFn,
+  QueryParams,
+  QueryValue,
+} from './api.ts';
 
 export { createBookmarkStore, D1_BOOKMARK_HEADER } from './bookmarks.ts';
 export type { BookmarkStore } from './bookmarks.ts';

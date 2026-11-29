@@ -1,6 +1,6 @@
 export { CATALOG } from './CATALOG.ts';
 export type { HttpErrorDefinition, HttpErrorType } from './CATALOG.ts';
-export { ServiceError } from './ServiceError.ts';
+export { INTERNAL_ERROR_TYPE, ServiceError } from './ServiceError.ts';
 export type { ServiceErrorOptions, ErrorHttpPayload } from './ServiceError.ts';
 export { HttpServiceError } from './HttpServiceError.ts';
 export { BadRequestError } from './BadRequestError.ts';

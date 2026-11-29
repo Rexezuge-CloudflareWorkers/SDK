@@ -143,9 +143,14 @@ function sensitivePaths(...prefixes: readonly string[]): (pathname: string) => b
  *   matching existed, and stays one.
  * - a `RegExp` or `(path) => boolean` decides for itself.
  */
-type SensitivePath = string | RegExp | ((pathname: string) => boolean);
+type PathMatcher = string | RegExp | ((pathname: string) => boolean);
 
-function matcherFor(entry: SensitivePath): (pathname: string) => boolean {
+/**
+The same type under the name `sensitivePaths` has always used.
+*/
+type SensitivePath = PathMatcher;
+
+function matcherFor(entry: PathMatcher): (pathname: string) => boolean {
   if (typeof entry === 'function') return entry;
   if (entry instanceof RegExp) {
     // `test` on a global/sticky regex is stateful (`lastIndex`); a fresh clone per call keeps it pure.
@@ -163,7 +168,7 @@ function matcherFor(entry: SensitivePath): (pathname: string) => boolean {
  * Build the no-store predicate from {@link SensitivePath} entries (what `createApiApp({ sensitivePaths })` takes).
  * Empty means nothing is private, and says so rather than guessing.
  */
-function sensitivePathMatcher(...entries: readonly SensitivePath[]): (pathname: string) => boolean {
+function sensitivePathMatcher(...entries: readonly PathMatcher[]): (pathname: string) => boolean {
   const matchers = entries.map((entry) => matcherFor(entry));
   return (pathname) => matchers.some((matches) => matches(pathname));
 }
@@ -173,8 +178,9 @@ export {
   securityHeaders,
   sensitivePaths,
   sensitivePathMatcher,
+  sensitivePathMatcher as pathMatcher,
   CONTENT_SECURITY_POLICY,
   SECURITY_HEADERS,
   STRICT_TRANSPORT_SECURITY,
 };
-export type { HeaderContext, SensitivePath };
+export type { HeaderContext, PathMatcher, SensitivePath };

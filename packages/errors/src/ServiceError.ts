@@ -20,6 +20,16 @@ interface ErrorHttpPayload {
   body: ErrorResponse;
 }
 
+/**
+ * The wire `Type` of a 500 nobody classified (`ServiceError.from`: a stray `TypeError`, a string throw).
+ *
+ * It is deliberately **not** `InternalServerError`, the catalog's name for a 500 someone threw on purpose.
+ * Both values are published: consumers' suites pin `InternalError` for untyped throws and
+ * `InternalServerError` for the catalog class, so renaming either would break a wire contract. Clients
+ * (`@rexezuge/web`) treat both as the 500 class.
+ */
+const INTERNAL_ERROR_TYPE = 'InternalError';
+
 const INTERNAL_SERVER_MESSAGE = 'The server encountered an internal error and was unable to complete your request.';
 
 /**
@@ -115,9 +125,9 @@ abstract class ServiceError extends Error {
  */
 class InternalServiceError extends ServiceError {
   constructor(message: string, options?: ServiceErrorOptions) {
-    super(500, 'InternalError', message, options);
+    super(500, INTERNAL_ERROR_TYPE, message, options);
   }
 }
 
-export { ServiceError, InternalServiceError };
+export { ServiceError, InternalServiceError, INTERNAL_ERROR_TYPE };
 export type { ServiceErrorOptions, ErrorHttpPayload };

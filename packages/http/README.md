@@ -241,6 +241,7 @@ createApiApp<Env>({
 | You want                                   | Door                                                                                                   |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | Your own routes                            | `routes(app)`, or register on the returned app; `FamilyRoute.handleRequest`                            |
+| Custom verbs (PROPFIND, MKCOL, LOCK, …)    | `routes(app, { hono })`: raw Hono routes at the same slot (see below)                                  |
 | Routes from a shared contract              | `registerContract(app, contract, handlers)`; `schemaFromEndpoint` for a hand-written `FamilyRoute`     |
 | Middleware before / after authentication   | `hooks.beforeAuth` / `hooks.afterAuth` (a handler, or `{ path, handler }`)                             |
 | Another authenticated surface              | `auth: { '/partner/*': apiKeyAuth({ verify }) }`                                                       |
@@ -248,11 +249,41 @@ createApiApp<Env>({
 | Map a verified address to your account     | `accessAuth({ resolveUserId })`                                                                        |
 | Extra trusted origins (Pages, custom host) | `hardening.origin.allowedOrigins` (a list, or `(env) => list`)                                         |
 | Uploads                                    | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes` |
+| A bigger body on one path                  | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                    |
+| A non-JSON plane under a guarded prefix    | `hardening.contentType.exclude` / `hardening.origin.exclude` (logged at startup)                       |
+| A path a rate-limit rule must not charge   | `rateLimits[].exclude`                                                                                 |
 | Your logger / redacting sink               | `logger: (env, requestId) => createLogger(…, sink)`                                                    |
 | A protocol dialect (Subsonic, WebDAV)      | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                |
 | More context variables                     | the `V` type parameter                                                                                 |
 | Which paths are `no-store`                 | `sensitivePaths: ['/generate-totp', '/user/', /^\/export\//, (path) => …]` (see below)                 |
 | Diagnose a 5xx in your own log sink        | `errors.reportUnhandled(error, { status, requestId, method, route })`                                  |
+
+### Custom verbs, per-path limits and excludes (a WebDAV worker)
+
+`routes(app)` gets chanfana's router, which registers one method per route and rejects `on([…], …)`. The second argument is the raw Hono instance, mounted at the same position, so every guard, limiter, auth step and the error boundary still apply (the routes are just not in the OpenAPI document). The method guard still decides which verbs exist: list the custom ones in `hardening.methods`.
+
+Everything that loosens a guard is narrow, explicit and visible: a ceiling per path, or an `exclude` list. A matcher is the same type `sensitivePaths` takes (`string` exact, a trailing `/` or `/*` prefix, `RegExp`, predicate). There is no switch that turns a guard off. Every `hardening.*.exclude` pattern is logged once at startup (a static message listing the patterns) so the loosening shows in the logs.
+
+```ts
+createApiApp<Env>({
+  hardening: {
+    methods: [...DEFAULT_ALLOWED_METHODS, 'PROPFIND', 'MKCOL', 'COPY', 'MOVE', 'LOCK', 'UNLOCK', 'PROPPATCH', 'REPORT'],
+    // JSON everywhere is capped at 1 MiB; the DAV plane takes file bodies. The first matching rule wins.
+    maxBodyBytes: { default: 1_048_576, paths: [{ match: '/user/volumes/', maxBytes: 5 * 1024 ** 3 }] },
+    // The DAV plane carries XML and is called cross-origin; the rest of /user/* keeps both guards.
+    contentType: { exclude: [/^\/user\/volumes\/[^/]+\/[^/]+\/files\//] },
+    origin: { exclude: [/^\/user\/volumes\/[^/]+\/[^/]+\/files\//] },
+  },
+  // A rule's `path` is a Hono pattern; `exclude` carves a namespace another rule owns out of it.
+  rateLimits: [{ path: '/:owner/:volume/*', keyPrefix: 'webdav', windowMs: 60_000, max: 600, exclude: ['/user/'] }],
+  routes: (app, { hono }) => {
+    app.get('/health', (c) => c.json({ ok: true }));
+    hono.on(['PROPFIND', 'MKCOL', 'COPY', 'MOVE'], '/user/volumes/:owner/:volume/files/*', handleDav);
+  },
+});
+```
+
+`maxBodyBytes` caps a declared `Content-Length` and a streamed (chunked) body alike, and the streamed cap replaces the request body, so a JSON body chanfana validates is capped before it is parsed.
 
 Closed, with no flag: the slot order, the error envelope and its masking, `no-store` on every response of a sensitive path, the CSP
 (strict everywhere, Swagger UI's directory on the docs page only), log redaction (no caught value, message or stack in a log line), `email_verified` enforcement, the origin guard on `/user/*`, the

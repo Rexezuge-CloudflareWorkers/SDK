@@ -6,7 +6,7 @@ import { DatabaseError } from './DatabaseError.ts';
 import { InternalServerError } from './InternalServerError.ts';
 import { NotFoundError } from './NotFoundError.ts';
 import { RetryableError } from './OutcomeError.ts';
-import { ServiceError } from './ServiceError.ts';
+import { INTERNAL_ERROR_TYPE, ServiceError } from './ServiceError.ts';
 import { SubrequestBudgetExhaustedError } from './SubrequestBudgetExhaustedError.ts';
 import { UnauthorizedError } from './UnauthorizedError.ts';
 
@@ -139,5 +139,14 @@ describe('ServiceError.from', () => {
     const wrapped = ServiceError.from('boom');
     expect(wrapped.status).toBe(500);
     expect(wrapped.message).toBe('boom');
+  });
+});
+
+describe('the two published 500 wire types', () => {
+  it('keeps `InternalError` for an untyped throw and `InternalServerError` for the catalog class', () => {
+    expect(INTERNAL_ERROR_TYPE).toBe('InternalError');
+    expect(ServiceError.from(new TypeError('x')).type).toBe('InternalError');
+    expect(ServiceError.from('boom').toErrorResponse().body.Exception?.Type).toBe('InternalError');
+    expect(new InternalServerError().type).toBe('InternalServerError');
   });
 });
