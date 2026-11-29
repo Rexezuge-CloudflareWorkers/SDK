@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { runDoctor } from '@rexezuge/cli';
+import { CLI_VERSION, runDoctor } from '@rexezuge/cli';
 import { parseManifest } from '@rexezuge/tooling/manifest';
 import { describe, expect, it } from 'vitest';
 import { run } from './cli.ts';
@@ -77,7 +77,7 @@ describe('scaffold', () => {
       for (const [name, spec] of kit) expect(spec, `${rel} ${name}`).toBe('catalog:');
     }
     expect(read('pnpm-workspace.yaml')).not.toContain('overrides');
-    expect(read('pnpm-workspace.yaml')).toContain("'@rexezuge/tooling': ^");
+    expect(read('pnpm-workspace.yaml')).toContain("'@rexezuge/tooling': " + CLI_VERSION);
     expect(JSON.parse(read('package.json'))).toMatchObject({ prettier: '@rexezuge/tooling/prettier', engines: { node: '>=24' } });
 
     expect(read('eslint.config.mjs')).toContain("defineRepoLintConfig({ scope: '@acme-app' })");

@@ -11,7 +11,7 @@ The family's reusable GitHub workflows (RFC 0001, "Repo workflows"). The SDK rep
 - **Features drive jobs.** A `plan` job runs `rexezuge manifest --json`; migrations, locales, integration, web-tests and SPA jobs switch on the manifest and the repo's scripts. Strict gates always run and have no input to turn them off: format, lint, typecheck, test with coverage, god-files and `rexezuge doctor --strict`. The open side is the `extra-gates` input (one command per line, each its own job), plus `node-version`, `coverage`, `locales-args`, `web-filter` and, for CD, `worker-configs`, `pages-dir`, `pages-wrangler-template` and `pre-deploy`.
 - **CD** deploys the SHA CI approved: `rexezuge prepare-wrangler`, `init-secrets`, `wrangler d1 migrations apply <manifest binding>`, the SPA build, a dry run, the worker(s), then Pages.
 - **One dispatch event, `upstream-sync`.** It replaces `Upstream Sync`, `Upstream Sync Integration` and `Upstream Sync Deployment`; the deploy leg is `client_payload.stage: deploy`. Existing forks must re-run `rexezuge sync --write` so CI and CD callers listen for it.
-- Every third-party action is pinned to a commit SHA with its release in a comment; SDK composite actions are referenced as `Rexezuge-CloudflareWorkers/SDK/.github/actions/<name>@v1`. Dependabot auto-merge covers the `kit` and `toolchain` groups only.
+- Every third-party action is pinned to a commit SHA with its release in a comment; SDK composite actions are referenced as `Rexezuge-CloudflareWorkers/SDK/.github/actions/<name>@v1`. Dependabot auto-merge covers the `kit`, `toolchain` and `cloudflare` groups (patch and minor only), decided by the Dependabot group.
 
 **`@rexezuge/cli`**
 

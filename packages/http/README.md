@@ -149,7 +149,7 @@ export default ApiWorker;
 | #   | Slot                    | Notes                                                                                 |
 | --- | ----------------------- | ------------------------------------------------------------------------------------- |
 | 1   | request id + logger     | `X-Request-Id` on every response; `c.get('logger')`                                   |
-| 2   | security headers        | wraps everything, so a 401/404/500 carries them; `/user/` and `/api/` `no-store`      |
+| 2   | security headers        | wraps everything, so a 401/404/429/500 carries them; `sensitivePaths` get `no-store`  |
 | 3   | CORS                    | only with `cors`; `X-Request-Id` always exposed                                       |
 | 4   | hardening               | method allow-list (405), body ceiling (413), JSON mutations (415), origin guard (403) |
 | 5   | D1 bookmarks            | `env[binding]` becomes the session for the rest of the chain                          |
@@ -164,7 +164,9 @@ Anything that throws — a route, a guard, a hook — reaches `app.onError`, whi
 maps it through the kit mapper to the `{Exception:{Type,Message}}` envelope: 4xx
 messages kept, 5xx masked, zod/chanfana validation → 400, a retryable
 `DatabaseError` → 503, a spent D1 allowance → 503 + `Retry-After`. The log line
-is a static message with `type`, `status` and `requestId` — never the caught value.
+is a static message with `type`, `status`, `requestId`, `method`, the route pattern (`/user/:id`, not the URL), the error's class name (`errorName`) and,
+for a `ServiceError`, its catalog `errorCode` — never the caught value, its message or its stack. An app that ships to a log sink it controls gets the raw error of
+every 5xx through `errors.reportUnhandled(error, { status, requestId, method, route })` (the open door; a sink that throws is swallowed).
 An unmatched path is the `404 NotFound` envelope. `/docs` and `/openapi.json` are
 served unless `docs: false`. The docs page, and only that path, gets
 `DOCS_CONTENT_SECURITY_POLICY`: the strict HTML policy plus the exact Swagger UI
@@ -174,6 +176,23 @@ That policy is closed. There is no option to widen the CSP for your own pages.
 `FamilyVariables` is the typed context: `AuthenticatedUserEmailAddress`,
 `AuthenticatedUserId`, `requestId`, `logger`. Add your own with the second type
 parameter: `createApiApp<Env, { RequestScope: Scope }>()`.
+
+### `sensitivePaths`
+
+`createApiApp({ sensitivePaths })` takes entries of `string | RegExp | ((path: string) => boolean)`; a response whose path matches any of them gets
+`Cache-Control: no-store`. The default is `['/user/', '/api/']`.
+
+| Entry                        | Matches                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| `'/generate-totp'`           | that path **exactly** (and its one trailing-slash form), nothing under it       |
+| `'/user/'`                   | the **prefix**: everything under `/user/` (a string ending in `/` always was)   |
+| `'/user/*'`                  | the prefix, and `/user` itself                                                  |
+| `/^\/r-\d+$/`, `(path) => …` | whatever the RegExp or predicate says (a global/sticky RegExp is safe to reuse) |
+
+Migration: a bare `'/user'` (no trailing slash) used to mean the prefix `/user/`; it is now the exact path. Write `'/user/'` or `'/user/*'` to keep the prefix.
+`no-store` is applied in the kit's own early middleware, so it also covers the IP limiter's `429`, the error envelope, a `404`, a hardening `405/413/415`
+and a throwing `beforeAuth` hook; no hook can bypass it. The low-level `sensitivePaths(...prefixes)` helper keeps its prefix-only meaning;
+`sensitivePathMatcher(...entries)` is the `createApiApp` semantics for your own `securityHeaders(...)` wiring.
 
 ### `FamilyRoute`
 
@@ -209,7 +228,8 @@ createApiApp<Env>({
 - The handler map must name exactly the contract's endpoints. A missing key is a
   compile error, and a missing or unknown key also throws at startup.
 - The handler gets the validated zod **output** and returns the response's zod
-  **input**, `null`, or a `Response` of its own.
+  **input**, `null`, or a `Response` of its own: the value itself or a promise of it
+  (`MaybePromise`), so a handler with nothing to await need not be `async`.
 - **Fail-closed auth:** an `access`/`apiKey` endpoint answers `401` when no auth
   middleware set `AuthenticatedUserId` on its path.
 - `http` depends on `contracts` (framework-free, zod as types only). The adapter
@@ -231,9 +251,11 @@ createApiApp<Env>({
 | Your logger / redacting sink               | `logger: (env, requestId) => createLogger(…, sink)`                                                    |
 | A protocol dialect (Subsonic, WebDAV)      | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                |
 | More context variables                     | the `V` type parameter                                                                                 |
+| Which paths are `no-store`                 | `sensitivePaths: ['/generate-totp', '/user/', /^\/export\//, (path) => …]` (see below)                 |
+| Diagnose a 5xx in your own log sink        | `errors.reportUnhandled(error, { status, requestId, method, route })`                                  |
 
-Closed, with no flag: the slot order, the error envelope and its masking, the CSP
-(strict everywhere, Swagger UI's directory on the docs page only), log redaction, `email_verified` enforcement, the origin guard on `/user/*`, the
+Closed, with no flag: the slot order, the error envelope and its masking, `no-store` on every response of a sensitive path, the CSP
+(strict everywhere, Swagger UI's directory on the docs page only), log redaction (no caught value, message or stack in a log line), `email_verified` enforcement, the origin guard on `/user/*`, the
 `@final` route `handle()`.
 
 ## Renamed: `toErrorResponse` → `errorResponseFromUnknown`

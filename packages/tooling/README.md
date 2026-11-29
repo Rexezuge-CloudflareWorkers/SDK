@@ -111,14 +111,20 @@ repo's layout stays out of its lint config.
 }
 ```
 
-| Field              | Meaning                                                                                                                                                                                                                     |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`, `scope`    | Required. `scope` is the npm scope with its `@`; `defineRepoLintConfig` takes it from here when `scope` is not passed.                                                                                                      |
-| `features`         | `d1 {binding, database, migrationsDir?}`, `web {pages, spaShell}`, `background`, `backupD1`, `durableObjects[]`, `queues[]`, `workflows[]`, `email`, `android`. Declarative today; scripts and templates key off it.        |
-| `layers[]`         | `name`, `dir` (no globs), `mayImport[]` (layer names; `[]` isolates the layer from the whole scope), optional `typeOnly[]`, `package`, `forbid[]` + `forbidMessage`, `http`, `browser`. Replaces the canonical layer table. |
-| `quality.coverage` | `{lines, branches, functions, statements}`. The default `thresholds` of `defineUnitVitestConfig` / `defineRepoVitestConfig` (an explicit `thresholds` option wins).                                                         |
-| `quality.godFiles` | `{soft, hard}`, read by `check-god-files`. **May only be lowered**: the validator refuses a value above the family 300 / 400.                                                                                               |
-| `extensions`       | The open side. One object per owner namespace, free-form, never read by the kit.                                                                                                                                            |
+| Field              | Meaning                                                                                                                                                                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `scope`    | Required. `scope` is the npm scope with its `@`; `defineRepoLintConfig` takes it from here when `scope` is not passed.                                                                                                                                                                |
+| `features`         | `d1 {binding, database, migrationsDir?}`, `kv {bindings[], namespaceNames?}`, `web {pages, spaShell, buildScript?, pagesProject?}`, `background`, `backupD1`, `durableObjects[]`, `queues[]`, `workflows[]`, `email`, `android`. Declarative today; scripts and templates key off it. |
+| `layers[]`         | `name`, `dir` (no globs), `mayImport[]` (layer names; `[]` isolates the layer from the whole scope), optional `typeOnly[]`, `package`, `forbid[]` + `forbidMessage`, `http`, `browser`. Replaces the canonical layer table.                                                           |
+| `quality.coverage` | `{lines, branches, functions, statements}`. The default `thresholds` of `defineUnitVitestConfig` / `defineRepoVitestConfig` (an explicit `thresholds` option wins).                                                                                                                   |
+| `quality.godFiles` | `{soft, hard}`, read by `check-god-files`. **May only be lowered**: the validator refuses a value above the family 300 / 400.                                                                                                                                                         |
+| `extensions`       | The open side. One object per owner namespace, free-form, never read by the kit.                                                                                                                                                                                                      |
+
+`features.kv` drives `prepare-wrangler`'s KV provisioning: it adds the listed bindings a hand-written config lacks and creates their namespaces
+(`<worker>-<binding lower-cased>`, or the name `namespaceNames` gives for a namespace that predates that convention). **No `features.kv`, no KV binding and no
+namespace**: a repo without a cache no longer gets a phantom `CACHE`. A placeholder KV id the config itself carries is still resolved. `features.web.buildScript`
+names a **root** `package.json` script that builds the SPA (a wrapper such as `verify:tailwind && build`); CI and CD run `pnpm run <script>` instead of
+`pnpm --filter <scope>/web run build`. `features.web.pagesProject` names the Pages project (else the `CLOUDFLARE_PAGES_PROJECT_NAME` variable, else `<name>-web`).
 
 The schema is closed: an unknown key is an error with its path (`features.d1.binding: "db" is invalid (an UPPER_SNAKE binding name)`), because a
 typo that is silently ignored is a gate that never ran. Every problem is reported at once.
@@ -160,6 +166,12 @@ not `no-restricted-imports` / `no-restricted-syntax`, because flat config _repla
 | `rexezuge/restricted-import`        | `jose`                                                                           | `accessAuth` / `authenticateAccess` from `@rexezuge/http` (`forgeAccessJwt` in tests)              | `http: true` layers, `httpDirs`, tests       |
 | `rexezuge/restricted-import`        | `uuid`, `nanoid`                                                                 | `UUIDUtil` / `CryptoIdGenerator` from `@rexezuge/shared` (inject an `IdGenerator`)                 | `http: true` layers, `httpDirs`, tests       |
 | `rexezuge/no-hand-built-envelope`   | an object literal `{ Exception: { Type, … } }`                                   | throw a typed error from `@rexezuge/errors`; the `@rexezuge/http` error mapper builds the envelope | `http: true` layers, `httpDirs`, tests       |
+| `rexezuge/todo-format`              | a `TODO` / `FIXME` comment line without a scope or a description                 | `TODO(<scope>): <text>`, e.g. `// TODO(sdk): replace with the kit helper`                          | none                                         |
+
+**Task markers.** `rexezuge/todo-format` replaces `sonarjs/todo-tag` and `sonarjs/fixme-tag` (both switched off in the repo config), which flagged even a scoped
+marker and made every tracked gap an error. A marker is a comment line that starts with `TODO` or `FIXME`: `TODO(<scope>): <text>` passes (the scope names who or what
+it waits on, and the text what is to be done); a bare `TODO`, `TODO:`, `FIXME fix it` or `TODO(sdk)` with no text is an error. Prose that merely mentions the word
+("the TODO list") is not a marker. A repo can no longer need `eslint-disable sonarjs/todo-tag` to track an SDK gap.
 
 `description`-required disable comments (`eslint-comments/require-description`) are not enforced: no comments plugin is part of the kit's peer set.
 Pass `httpDirs: ['packages/http']` for an http package in a repo without a manifest.
@@ -186,6 +198,7 @@ The family carried thirteen identical root `tsconfig.json` copies, near-identica
 - `base.json`: ES2022, `module: ES2022`, `moduleResolution: Bundler`, `strict`, `isolatedModules`, `noEmit`, `resolveJsonModule`, `skipLibCheck`.
 - `worker.json`: base, `lib: [ES2022, DOM]`. The Workers types come from the repo's generated `worker-configuration.d.ts`, which the repo adds to `include` (the preset cannot know its path).
 - `web.json`: base with `lib: [ES2022, DOM, DOM.Iterable]` (never behind the base: the SPA type-checks the shared `contracts` package) and `jsx: react-jsx`.
+- `sync --write` sets `extends` (as the first key), and drops `compilerOptions` entries exactly equal to what the preset sets; a differing value is never touched.
 - Prettier: `"prettier": "@rexezuge/tooling/prettier"` in `package.json` (140 columns, single quotes, semicolons, spaces), then delete `.prettierrc`.
   A package that needs a tweak imports the config and spreads it from a `prettier.config.mjs`.
 
@@ -204,8 +217,9 @@ export default defineUnitVitestConfig({
 ```
 
 v8 coverage with the converged include/exclude patterns (scripts, tests, barrels,
-generated files, type-only modules), the `@scope/* → src` workspace table (the
-family superset — a repo without a domain package keeps the default harmlessly),
+generated files, type-only modules), the `@scope/* → src` workspace table (when the
+manifest declares `layers`, one alias per layer: `<scope>/<package or basename of dir>` to `<dir>/src`; otherwise the family superset `DEFAULT_WORKSPACE_PACKAGES`,
+which includes `contracts` and is exported from `@rexezuge/tooling/vitest`; an explicit `packages` always wins),
 `cloudflare:workers` / `cloudflare:sockets` / `cloudflare:workflows` aliased to
 the bundled Node stand-ins, `@rexezuge/*` kept inside Vite's pipeline
 (`noExternal` — the kit ships bundler-style extensionless imports that Node's

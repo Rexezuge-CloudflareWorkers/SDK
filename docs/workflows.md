@@ -43,7 +43,8 @@ Each pipeline starts with a `plan` job: checkout, install, then `pnpm exec rexez
 | `locales`                                        | files under `apps/web/src/locales`                         | `locales`                                                             |
 | `integration`, `webTests`                        | root `package.json` defines `test:integration`, `test:web` | `integration`, `web-tests`                                            |
 | `backupD1`                                       | `features.backupD1`                                        | `backup-d1` (its `check` step reports "nothing to back up" otherwise) |
-| `webFilter`, `pagesProject`                      | `<scope>/web`, `<name>-web`                                | the SPA build filter, the default Pages project                       |
+| `webFilter`, `webBuildScript`                    | `<scope>/web`, `features.web.buildScript` (else empty)     | the SPA build: a root script when set, else the package's `build`     |
+| `pagesProject`, `pagesProjectDefault`            | `features.web.pagesProject` (else empty), `<name>-web`     | the Pages project (see `worker-cd.yml`)                               |
 
 Run `pnpm exec rexezuge manifest` locally to see exactly what a push would run.
 
@@ -80,7 +81,9 @@ A job that needs a service container or secrets does not fit here: keep it as a 
 
 **Required permissions** on the calling job: `contents: write` and `pull-requests: write` (Dependabot auto-merge; the upstream-sync deploy dispatch). The caller template sets them.
 
-**Dependabot auto-merge** runs only for pull requests Dependabot opens, only for the `kit` and `toolchain` groups (the branch is `dependabot/npm_and_yarn/<group>-<hash>`), and only after every gate that ran is green. The `cloudflare` group waits for a human.
+**The SPA build** (`build-web`, and the CD builds) runs `pnpm --filter <web> run build`, or, when the manifest sets `features.web.buildScript`, `pnpm run <that root script>` (use it when the repo wraps the build: `"build:web": "pnpm run verify:tailwind && pnpm --filter @app/web build"`).
+
+**Dependabot auto-merge** runs only for pull requests Dependabot opens, only for the `kit`, `toolchain` and `cloudflare` groups, only when every update in the PR is a patch or a minor (a major, or an update Dependabot cannot classify, waits for a human), and only after every gate that ran is green. The group comes from `dependabot/fetch-metadata`'s `dependency-group` output (SHA-pinned), that is, from the `groups:` key of `dependabot.yml`, not from the branch name; keep the template's group names. Any other group, or an ungrouped PR, waits for a human.
 
 ### `worker-cd.yml`
 
@@ -96,7 +99,9 @@ Triggered by the caller's `workflow_run` (the CI workflow, named exactly `Contin
 | `pages-wrangler-template` | `apps/web/wrangler.template.jsonc` | Copied to `wrangler.jsonc` for the Pages deploy (service bindings) when it exists.        |
 | `pre-deploy`              | `''`                               | Commands (one per line) run before the dry run; they see the Cloudflare credentials only. |
 
-**Required secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. **Variables (optional):** `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON` (wrangler config sources; see tooling's `prepare-wrangler`) and `CLOUDFLARE_PAGES_PROJECT_NAME` (default `<manifest name>-web`).
+**Required secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. **Variables (optional):** `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON` (wrangler config sources; see tooling's `prepare-wrangler`) and `CLOUDFLARE_PAGES_PROJECT_NAME`.
+
+**The Pages project** is, in order: the manifest's `features.web.pagesProject`, the `CLOUDFLARE_PAGES_PROJECT_NAME` variable, then `<manifest name>-web`. **KV:** `prepare-wrangler` adds and provisions only the bindings in the manifest's `features.kv.bindings`; a repo that declares none gets no KV binding or namespace.
 
 Not covered, on purpose: steps that need extra secrets (Pigeongram's `wrangler secret put` of `TELEGRAM_*` / `VAPID_PRIVATE_KEY`, the Android build). A reusable workflow cannot enumerate arbitrary secrets safely, so those stay in a repo-owned workflow.
 

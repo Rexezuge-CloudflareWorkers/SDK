@@ -71,6 +71,19 @@ const api = createContractClient(itemsContract, { baseUrl: '' });
 const item = await api.getItem({ params: { id } }); // typed { id, name }
 ```
 
+## Bundle size: where zod comes from
+
+The kit adds no zod to the SPA bundle: this package reads `.shape` and imports zod as types only, and `createContractClient` imports no zod either
+(`packages/web/src/contractBundle.test.ts` bundles the client with esbuild and asserts it). What does reach the bundle is **your contract module**: `z.object(...)`
+and friends are module-level calls, side effects a bundler must keep, so a SPA that imports the contract object imports zod with it, whether or not
+`validateResponses` is on. Making the contract schemas lazy would change `defineEndpoint`'s shape for every repo, and a bundler still keeps what a retained thunk
+calls, so it is not worth a breaking change.
+
+If the SPA's size matters: keep `validateResponses` off, and consider writing the contract's schemas with `zod/mini` (a smaller, tree-shakeable zod API, a few KB
+instead of the classic API's ~tens). Know the cost first: `zod/mini` schemas are not assignable to this package's `z.ZodType` / `z.ZodObject` slots (the classic
+types), and chanfana's OpenAPI generation expects classic schemas on the Worker, so a single shared contract cannot switch without a type-level change here. Until
+that lands, the supported shape is the classic zod, shared by both ends.
+
 ## Where the adapters live, and why
 
 | Adapter                                 | Package               | Reason                                                                                        |
