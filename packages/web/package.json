@@ -31,15 +31,21 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@rexezuge/contracts": "workspace:*",
     "@rexezuge/errors": "workspace:*",
     "@rexezuge/shared": "workspace:*"
   },
   "peerDependencies": {
+    "i18next": "^26.0.0 || ^27.0.0",
     "lucide-react": "^1.49.0",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "react-i18next": "^17.0.0 || ^18.0.0"
   },
   "peerDependenciesMeta": {
+    "i18next": {
+      "optional": true
+    },
     "lucide-react": {
       "optional": true
     },
@@ -47,6 +53,9 @@
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "react-i18next": {
       "optional": true
     }
   },
@@ -63,7 +72,8 @@
     "react-dom": "19.3.0",
     "react-i18next": "17.0.15",
     "typescript": "6.0.3",
-    "vitest": "4.1.11"
+    "vitest": "4.1.11",
+    "zod": "^4.6.5"
   },
   "description": "React UI primitives, hooks, and API client for the family SPAs."
 }

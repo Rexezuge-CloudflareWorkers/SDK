@@ -4,6 +4,7 @@
   "commit": false,
   "fixed": [
     [
+      "@rexezuge/contracts",
       "@rexezuge/d1",
       "@rexezuge/errors",
       "@rexezuge/http",

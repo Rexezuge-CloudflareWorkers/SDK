@@ -1,8 +1,8 @@
 # AGENTS.md
 
-pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Nine public packages in
+pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Ten public packages in
 `packages/` (`errors`, `runtime`, `shared`, `i18n`, `d1`, `identity`, `web`,
-`http`, `tooling`, all `@rexezuge/*`) plus private `codemods/`
+`http`, `contracts`, `tooling`, all `@rexezuge/*`) plus private `codemods/`
 (`@rexezuge/sdk-codemods`).
 
 ## Commands
@@ -30,7 +30,8 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Nine public packages in
   esbuild-minified (external sourcemaps kept), `dist/*.d.ts` untouched.
   `typecheck` covers source and tests.
 - Cross-package imports (`@rexezuge/d1` → `errors`, `shared`;
-  `identity` → `d1`, `errors`, `shared`; `web` → `errors`, `shared`) resolve
+  `identity` → `d1`, `errors`, `shared`; `http` and `web` → `contracts`,
+  `errors`, `shared`) resolve
   to `dist/` via `workspace:*`. **Always `build` before `lint`/`typecheck`/`test`
   after touching a dependency package**, or dependents test stale output — and `lint`
   additionally imports its own config factory from `@rexezuge/tooling`'s built output.
@@ -45,7 +46,9 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Nine public packages in
   are imported only under `packages/http/src/hono/` (the explicit `./hono`
   exports entry) and nowhere else — not in the other eight packages, and not in
   `http`'s own root barrel, which stays structural-types-only (the root
-  `eslint.config.mjs` enforces both). That is what lets a consumer adopt
+  `eslint.config.mjs` enforces both). `@rexezuge/contracts` is framework-free
+  and imports zod as types only, so its chanfana adapter (`registerContract`) is
+  in `http/src/hono` and its client (`createContractClient`) in `web`. That is what lets a consumer adopt
   `shared`/`errors`/`runtime`, or `http`'s framework-free guards and mapper,
   without adopting a web framework. Both stay **optional peers** of `http`
   (required by a repo that imports `/hono`) and devDependencies for its tests.
@@ -56,8 +59,10 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Nine public packages in
   duplication straight back to whoever adopts it.
 - **`@rexezuge/web` components take labels as props, never
   `useTranslation`.** The app owns its string catalogue. Icons are the exception,
-  for the reason above — so the line is: **glyph in, string out.** Do not add a
-  `react-i18next` dependency to this package.
+  for the reason above — so the line is: **glyph in, string out.** `i18next` and
+  `react-i18next` are **optional peers** imported by exactly one module,
+  `src/i18n.ts` (the `@rexezuge/web/i18n` subpath, `createSpaI18n`); the root
+  barrel never re-exports it, and lint refuses either import anywhere else.
 
 ## Design charter (load-bearing)
 
@@ -107,7 +112,7 @@ one direction that never looks like a bug. Use truthiness or `== null`.
 
 - Packages version in lockstep via the `fixed` group in `.changeset/config.json`.
   Every PR touching `packages/*` must add one changeset file (`pnpm changeset`,
-  `minor` for features, `major` for breaking). Highest bump wins; all nine move
+  `minor` for features, `major` for breaking). Highest bump wins; all ten move
   together.
 - Never write a changeset for an ignored or private package (`ignore` in
   `.changeset/config.json`, `private: true`): it can never version or publish,
