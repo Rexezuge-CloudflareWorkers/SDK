@@ -45,7 +45,20 @@ describe('resolveLanguageTag', () => {
     // `zh-TW` is supported in its own right, so a `zh-TW` browser does not land
     // on `zh-CN` just because that entry comes first.
     expect(resolveLanguageTag('zh-TW', supported, 'en')).toBe('zh-TW');
-    expect(resolveLanguageTag('zh-HK', supported, 'en')).toBe('zh-CN');
+    // Hong Kong implies Traditional script: the Traditional bundle, not the
+    // first Chinese entry (the bug Mail-Meow fixed locally).
+    expect(resolveLanguageTag('zh-HK', supported, 'en')).toBe('zh-TW');
+  });
+
+  it('prefers the region, then the stated or implied script, then the first same-language entry', () => {
+    expect(resolveLanguageTag('zh-Hant-TW', supported, 'en')).toBe('zh-TW');
+    expect(resolveLanguageTag('zh_hant', supported, 'en')).toBe('zh-TW');
+    expect(resolveLanguageTag('zh-MO', supported, 'en')).toBe('zh-TW');
+    expect(resolveLanguageTag('zh-Hans', supported, 'en')).toBe('zh-CN');
+    expect(resolveLanguageTag('zh-SG', supported, 'en')).toBe('zh-CN');
+    expect(resolveLanguageTag('zh', supported, 'en')).toBe('zh-CN');
+    expect(resolveLanguageTag('zh-Hant', ['en', 'zh-TW', 'zh-CN'], 'en')).toBe('zh-TW');
+    expect(resolveLanguageTag('es-419', ['en', 'es'], 'en')).toBe('es');
   });
 
   it('falls back for anything it cannot resolve', () => {

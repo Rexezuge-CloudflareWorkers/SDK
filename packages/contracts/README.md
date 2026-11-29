@@ -1,0 +1,130 @@
+# @rexezuge/contracts
+
+One endpoint definition shared by a family API and its SPA. The backend registers it
+as a chanfana route, and the SPA calls it as a typed function. There is no code
+generation.
+
+## Why this package exists
+
+Twelve repos hand-copied their API's shapes into `apps/web/src/types.ts`. A copy
+compiles on both sides when a field is renamed on one, and fails only in a browser.
+A contract is the single source: the same zod schemas validate the request on the
+Worker, document it at `/docs`, and type the call in the SPA.
+
+```bash
+pnpm add @rexezuge/contracts zod
+```
+
+`zod` 4 is a peer, the same major chanfana 3 uses. It is optional because this
+package imports nothing from zod at runtime, but you need it to write a schema.
+The package has no runtime dependencies and is framework-free.
+
+## Usage
+
+A repo's `packages/contracts` (imported by both `apps/api` and `apps/web`):
+
+```ts
+import { defineContract, defineEndpoint } from '@rexezuge/contracts';
+import { z } from 'zod';
+
+const Item = z.object({ id: z.string(), name: z.string() });
+
+export const itemsContract = defineContract({
+  getItem: defineEndpoint({
+    method: 'GET',
+    path: '/user/items/:id',
+    summary: 'Read one item',
+    tags: ['items'],
+    auth: 'access',
+    params: z.object({ id: z.string() }),
+    response: Item,
+    errors: { 404: 'No such item' },
+  }),
+  renameItem: defineEndpoint({
+    method: 'PUT',
+    path: '/user/items/:id',
+    auth: 'access',
+    params: z.object({ id: z.string() }),
+    body: z.object({ name: z.string().min(1) }),
+    response: null, // 204 No Content; the client resolves null
+  }),
+});
+```
+
+Backend (`@rexezuge/http/hono`):
+
+```ts
+createApiApp<Env>({
+  auth: { '/user/*': accessAuth({ ... }) },
+  routes: (app) =>
+    registerContract(app, itemsContract, {
+      getItem: async ({ params }, c) => new ItemDAO(c.env.DB).get(c.get('AuthenticatedUserId'), params.id),
+      renameItem: async ({ params, body }, c) => (await rename(c, params.id, body.name), null),
+    }),
+});
+```
+
+SPA (`@rexezuge/web`):
+
+```ts
+const api = createContractClient(itemsContract, { baseUrl: '' });
+const item = await api.getItem({ params: { id } }); // typed { id, name }
+```
+
+## Where the adapters live, and why
+
+| Adapter                                 | Package               | Reason                                                                                        |
+| --------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------- |
+| `registerContract`, `routeFromEndpoint` | `@rexezuge/http/hono` | chanfana may be imported only under `http/src/hono`; `http` depends on `contracts`            |
+| `createContractClient`                  | `@rexezuge/web`       | it is `createApiClient` with types: same errors, credentials, envelope decoding, D1 bookmarks |
+
+The direction is `errors`/`shared` → `contracts` → `http` → `web`. `contracts`
+imports neither adapter, so the graph stays acyclic and the definitions load in
+both a Worker and a browser.
+
+## Closed
+
+- **Validated at definition.** These throw a `TypeError` when the module loads: a
+  path not starting with `/`, Hono's regex or optional `:param` syntax, a `:param`
+  without a `params` entry (also a type error), `params` keys that differ from the
+  path's, a `GET` with a body, an error status outside 400–599, an unknown method
+  or auth surface, and a missing `response`.
+- **Frozen and branded.** Only `defineEndpoint` makes an endpoint (`isEndpoint`),
+  and `defineContract` refuses a spread copy, non-identifier names, and two
+  endpoints with the same method and path.
+- **Implied errors.** `400` when the endpoint validates input, `401`/`403` on an
+  authenticated surface, and `500` always. `errors` only adds to that list.
+- **Fail-closed auth on the backend.** An `access`/`apiKey` endpoint answers `401`
+  when no auth middleware ran on its path.
+
+## Extending
+
+| You want                                              | Door                                                                       |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- |
+| Your shapes                                           | any zod 4 schema for `params` / `query` / `body` / `response`              |
+| Extra documented errors, your own wording             | `errors: [409]` or `errors: { 404: 'No such item' }`                       |
+| A 204 endpoint                                        | `response: null`                                                           |
+| Docs grouping                                         | `summary`, `description`, `tags`                                           |
+| Compose contracts                                     | `defineContract({ ...a, ...b })`                                           |
+| A hand-written route (errorMapping, a raw `Response`) | `schemaFromEndpoint(endpoint)` in your own `FamilyRoute` subclass          |
+| Types elsewhere                                       | `EndpointInput`, `EndpointOutput`, `EndpointServerInput`, `EndpointResult` |
+| Build a URL yourself                                  | `buildPath(endpoint.path, params)`                                         |
+
+## Types
+
+| Type                     | Is                                                                         |
+| ------------------------ | -------------------------------------------------------------------------- |
+| `EndpointInput<E>`       | what the client passes: `params`, `query`, `body` (zod input), as declared |
+| `EndpointOutput<E>`      | what the client resolves: the response's zod output, or `null`             |
+| `EndpointServerInput<E>` | what the handler receives: validated zod output                            |
+| `EndpointResult<E>`      | what the handler returns: the response's zod input, or `null`              |
+| `PathParamNames<P>`      | `'id' \| 'sub'` for `'/a/:id/b/:sub'`                                      |
+
+A slot whose input accepts `{}` or `undefined` (an all-optional query) is optional
+in `EndpointInput`. Keep response schemas JSON-safe: the client receives JSON, so a
+transform that produces a `Date` is a lie unless `validateResponses` is on.
+
+## Null and undefined
+
+`null` means absent: `response: null` is "no body", and the client resolves it to
+`null`. An omitted slot (`query?`) means not supplied. See the kit's `AGENTS.md`.

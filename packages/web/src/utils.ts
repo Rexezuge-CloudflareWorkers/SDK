@@ -30,8 +30,8 @@
  * (`text-red-500`, `bg-[var(--color-accent)]`, `border-white`) are left in
  * source order on purpose: telling `text-sm` from `text-red-500` takes
  * tailwind-merge's full class table, and guessing wrong would silently drop a
- * colour. A consumer that needs the complete table can wrap this one:
- * `const cn = (...values: ClassValue[]) => twMerge(kitCn(...values))`.
+ * colour. A consumer that needs the complete table registers it once with
+ * `configureClassMerge(twMerge)`, and every kit component then uses it.
  */
 
 /**
@@ -369,11 +369,42 @@ function mergeGroups(classes: readonly string[]): string[] {
  * cn('px-4', undefined, ['py-2', { 'font-bold': isActive }], 'px-6'); // 'py-2 px-6'
  * ```
  */
+/**
+ * The app's full class merger (`twMerge`), when it registered one.
+ *
+ * Module state on purpose: class merging is page-wide, every kit component
+ * calls `cn` at render, and threading a merger through every component's props
+ * (or a context every test has to provide) would be the wrong shape for a
+ * value that never differs between two components on one page.
+ */
+let classMerger: ((className: string) => string) | null = null;
+
+/**
+ * Register the app's full class merger, once, at startup:
+ *
+ * ```ts
+ * import { twMerge } from 'tailwind-merge';
+ * configureClassMerge(twMerge);
+ * ```
+ *
+ * The kit's own merge covers lengths and keywords but leaves colours in source
+ * order, because telling `text-sm` from `text-red-500` takes tailwind-merge's full
+ * table. That was the gap keeping the local `Button`/`Card` copies alive: every
+ * copy's `cn` was `twMerge(clsx(...))`, so `<Button variant="ghost"
+ * className="text-[var(--color-text-muted)]">` replaced the variant's colour
+ * there and shipped both classes with the kit's. With a merger registered, every
+ * kit component composes exactly as the copies did. Pass `null` to unregister.
+ */
+function configureClassMerge(merge: ((className: string) => string) | null): void {
+  classMerger = merge;
+}
+
 function cn(...inputs: ClassValue[]): string {
   const flattened: string[] = [];
   flattenClasses(inputs, flattened);
-  return mergeGroups(dedupeClasses(flattened)).join(' ');
+  const joined = mergeGroups(dedupeClasses(flattened)).join(' ');
+  return classMerger === null ? joined : classMerger(joined);
 }
 
-export { cn };
+export { cn, configureClassMerge };
 export type { ClassDictionary, ClassValue };

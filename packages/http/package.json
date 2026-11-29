@@ -39,6 +39,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@rexezuge/contracts": "workspace:*",
     "@rexezuge/errors": "workspace:*",
     "@rexezuge/shared": "workspace:*",
     "jose": "^6.2.12"

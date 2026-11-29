@@ -1,41 +1,42 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { canonicalizeLanguageTag } from '@rexezuge/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LanguageTag } from '@rexezuge/shared';
+import { detectLanguage, resolveLanguageTag, writeStoredLanguage } from './language.ts';
 
 /**
  * The language the SPA is rendering, and the setter that changes it.
  *
  * ## Provenance
  *
- * `hooks/useSpaLanguage.ts` in **AWS-AccessBridge**, **Durable-DAV**,
- * **Durable-DAV-Router**, **Edge-Git**, **Edge-Sonic** and **Mail-Otter** — six
- * copies that agree on the detection precedence and disagree on everything
- * else, because each one also owned its app's i18next wiring:
+ * `hooks/useSpaLanguage.ts` in **Agent-Router**, **AWS-AccessBridge**,
+ * **Durable-DAV**, **Durable-DAV-Router**, **Edge-Git**, **Edge-Sonic**,
+ * **Mail-Meow** and **Mail-Otter**. The eight copies agree on the detection
+ * precedence (backend `preferredLanguage` > `localStorage` > `navigator.language`
+ * > fallback, first *present* source wins) and on `<html lang>` sync.
  *
- * - **Detection precedence.** All six: backend `preferredLanguage` when present
- *   > `localStorage` > `navigator.language` > `en`, with the *first present
- *   source* winning rather than the first *supported* one — AWS's
- *   `lib/language.ts` spells out why: an unsupported backend value falls to
- *   `en` rather than to the next source, because the backend value is the
- *   user's own choice and silently replacing it with whatever the browser
- *   reports would flip the UI the moment the profile loaded.
- * - **`<html lang>` sync**, in all six, guarded because a non-browser
- *   environment has no `document`.
- * - **Bundle loading, `languageChanged` bridging, and the backend write** —
- *   Mail-Otter/AWS `await updatePreferredLanguage(...)`, the others
- *   localStorage-only. These are *left to the app*: the kit hook keeps
- *   i18next out so it can be exercised without an i18n instance, and a caller
- *   that wants the authoritative save calls its own API from its `setLanguage`
- *   wrapper.
- * - **`languageStatus`/`languagePending`** — left out for the same reason: both
- *   exist to describe *bundle* loading, which the app now owns.
+ * ## The adoption gap this closes
  *
- * ## Normalization
+ * The first kit version left bundle loading, the backend write and the
+ * `languageStatus`/`languagePending` pair to the app, to keep i18next out of the
+ * hook. That is why none of the eight adopted it: those three things are most of
+ * every copy, so adopting the kit hook meant keeping the copy *and* the hook.
+ * They come in now through two structural ports. The hook still imports no i18n
+ * library:
  *
- * The hook returns `{ language, setLanguage }`. `setLanguage` is synchronous and
- * total: it resolves the tag, persists it, and syncs `<html lang>`; the caller
- * awaits its own bundle load before or after calling it. `supported` comes back
- * too, so a `LanguageSelector` does not need a second import to render the list.
+ * - **`runtime`** ({@link LanguageRuntime}): `load(tag)` loads the bundle and
+ *   switches the i18n instance, and the optional `subscribe(listener)` reports a
+ *   language change made elsewhere (i18next's `languageChanged`). `createSpaI18n`
+ *   from `@rexezuge/web/i18n` returns an object that satisfies it.
+ * - **`persist`**: the authoritative save (`PUT /user/me`), awaited after the
+ *   bundle loaded.
+ *
+ * With them the hook reports `status` (`loading` until the bundle for the
+ * current tag is in, `error` if it failed) and `pending` (a change is in
+ * flight), and `changeLanguage` is the one-call manual flow every copy
+ * hand-rolled. Strings stay the app's: a failure is a `false` from
+ * `changeLanguage` and `status: 'error'`, never a notice text.
+ *
+ * Without a runtime the hook behaves exactly as before: `status` is always
+ * `ready`, and `setLanguage` is synchronous.
  */
 
 /**
@@ -54,88 +55,24 @@ The `localStorage` key used when a caller does not say.
 const DEFAULT_LANGUAGE_STORAGE_KEY = 'language';
 
 /**
-One entry of the supported list, pre-canonicalized for comparison.
-*/
-interface SupportedLanguage {
-  /**
-  The tag as the caller spells it — what the hook returns.
-  */
-  tag: LanguageTag;
-  /**
-  Its canonical form, for matching.
-  */
-  key: string;
-  /**
-  Its primary subtag (`zh` for `zh-CN`).
-  */
-  primary: string;
-}
-
-/**
-The supported list in canonical form, computed once per render of the hook.
-*/
-function describeSupported(supported: readonly LanguageTag[]): SupportedLanguage[] {
-  return supported.map((tag) => {
-    const key = canonicalizeLanguageTag(tag);
-    return { tag, key, primary: key.split('-', 1)[0] ?? key };
-  });
-}
-
-/**
- * Resolves a tag against the supported list: an exact match wins, then the
- * primary subtag (`de-DE` resolves to a supported `de`), then the fallback.
- *
- * The prefix step is why a browser reporting `en-US` does not defeat an
- * English-only app, and why a browser reporting `zh-TW` does not land on
- * `zh-CN` when both are supported.
+ * The port to the app's i18n instance. Structural: `createSpaI18n` satisfies it,
+ * and so does any object with these members.
  */
-function resolveLanguageTag(value: string | null | undefined, supported: readonly LanguageTag[], fallback: LanguageTag): LanguageTag {
-  if (typeof value !== 'string' || value.trim() === '') {
-    return fallback;
-  }
-  // The shared canonicalizer maps a degenerate tag to `en`, so the empty check
-  // above has to happen first — otherwise an empty stored value would silently
-  // resolve to `en` instead of the caller's fallback.
-  const key = canonicalizeLanguageTag(value);
-  const primary = key.split('-', 1)[0] ?? key;
-  let prefixMatch: LanguageTag | null = null;
-  for (const entry of describeSupported(supported)) {
-    if (entry.key === key) {
-      return entry.tag;
-    }
-    if (prefixMatch === null && entry.primary === primary) {
-      prefixMatch = entry.tag;
-    }
-  }
-  return prefixMatch ?? fallback;
+interface LanguageRuntime {
+  /**
+  Make `tag` the rendered language, loading its bundle first if needed.
+  */
+  load(tag: LanguageTag): Promise<void>;
+  /**
+  Report a language change made outside the hook. Returns the unsubscribe.
+  */
+  subscribe?(listener: (tag: string) => void): () => void;
 }
 
-function readStoredLanguage(storageKey: string): string | null {
-  try {
-    return globalThis.localStorage?.getItem(storageKey) ?? null;
-  } catch {
-    // Private-mode Safari and a blocked-storage context both throw. Detection
-    // carries on without the stored value; the language still works.
-    return null;
-  }
-}
-
-function writeStoredLanguage(storageKey: string, language: LanguageTag): void {
-  try {
-    globalThis.localStorage?.setItem(storageKey, language);
-  } catch {
-    // Non-fatal: the selection still applies to this session, it just does not
-    // survive a reload.
-  }
-}
-
-function readNavigatorLanguage(): string | null {
-  try {
-    return globalThis.navigator?.language ?? null;
-  } catch {
-    return null;
-  }
-}
+/**
+`loading` until the current tag's bundle is in; `error` when loading or saving failed.
+*/
+type LanguageStatus = 'loading' | 'ready' | 'error';
 
 interface UseSpaLanguageOptions {
   /**
@@ -155,6 +92,14 @@ interface UseSpaLanguageOptions {
   The tag used when nothing supported resolves. Defaults to `en`.
   */
   fallbackLanguage?: LanguageTag;
+  /**
+  Loads bundles and switches the i18n instance. Keep it stable (a module constant).
+  */
+  runtime?: LanguageRuntime;
+  /**
+  Saves an explicit choice to the backend. Awaited by `changeLanguage`.
+  */
+  persist?: (tag: LanguageTag) => Promise<void>;
 }
 
 interface UseSpaLanguageResult {
@@ -163,15 +108,28 @@ interface UseSpaLanguageResult {
   */
   language: LanguageTag;
   /**
-   * Switches the language: resolves the tag, persists it, and syncs
-   * `<html lang>`. An unsupported tag resolves to the fallback rather than
-   * being ignored, so a mistake is visible instead of silent.
+   * Switches the language immediately: resolves the tag, persists it locally, and
+   * syncs `<html lang>`. An unsupported tag resolves to the fallback rather than
+   * being ignored, so a mistake is visible instead of silent. With a `runtime`,
+   * the bundle loads afterwards and `status` follows it. It never calls `persist`.
    */
   setLanguage: (tag: string) => void;
+  /**
+   * The manual-change flow: load the bundle, `persist`, then commit the tag and
+   * store it locally. Resolves `true` on success and `false` on failure (or when
+   * a change is already in flight). On failure the previous language is kept and
+   * reloaded. Show your own notice on `false`.
+   */
+  changeLanguage: (tag: string) => Promise<boolean>;
   /**
   The tags offered, as resolved — render this list in a selector.
   */
   supported: readonly LanguageTag[];
+  status: LanguageStatus;
+  /**
+  A `changeLanguage` call is in flight. Disable the selector on it.
+  */
+  pending: boolean;
 }
 
 function useSpaLanguage({
@@ -179,6 +137,8 @@ function useSpaLanguage({
   supported = DEFAULT_SUPPORTED_LANGUAGES,
   storageKey = DEFAULT_LANGUAGE_STORAGE_KEY,
   fallbackLanguage = DEFAULT_FALLBACK_LANGUAGE,
+  runtime,
+  persist,
 }: Readonly<UseSpaLanguageOptions> = {}): UseSpaLanguageResult {
   // Serialized so an inline `supported` array literal does not change identity
   // on every render and re-run the effects below. Tags never contain spaces.
@@ -186,30 +146,64 @@ function useSpaLanguage({
   const supportedLanguages = useMemo<readonly LanguageTag[]>(() => (supportedKey === '' ? [] : supportedKey.split(' ')), [supportedKey]);
 
   const [language, setLanguageState] = useState<LanguageTag>(() =>
-    // Precedence: backend > stored > navigator > fallback. The backend value is
-    // undefined on a first paint and arrives later, which is what the adoption
-    // below is for.
-    resolveLanguageTag(preferred ?? readStoredLanguage(storageKey) ?? readNavigatorLanguage(), supportedLanguages, fallbackLanguage),
+    // The backend value is undefined on a first paint and arrives later, which
+    // is what the adoption below is for.
+    detectLanguage({ preferred, supported: supportedLanguages, fallback: fallbackLanguage, storageKey }),
   );
+  const [status, setStatus] = useState<LanguageStatus>(runtime === undefined ? 'ready' : 'loading');
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  // The tag whose bundle the runtime last loaded, so the load effect does not
+  // re-load what `changeLanguage` already did.
+  const loadedRef = useRef<LanguageTag | null>(null);
 
   // Adopt the backend preference once it is known. `preferred` is the
   // authoritative source, so it overrides a value detection picked earlier —
   // which is also what makes a returning user land on the language they chose
-  // on another device.
-  //
-  // Adjusted during render, not in an effect: the guarded `prevPreferred`
-  // comparison is React's documented derive-from-props pattern, and it adopts
-  // in the render the value arrives in rather than one render later.
+  // on another device. Adjusted during render (React's derive-from-props
+  // pattern), so it adopts in the render the value arrives in. A change in
+  // flight wins over a profile that arrives while it runs.
   const [prevPreferred, setPrevPreferred] = useState<string | null | undefined>(preferred);
   if (preferred !== prevPreferred) {
     setPrevPreferred(preferred);
-    if (preferred !== undefined && preferred !== null && preferred.trim() !== '') {
+    if (!pending && preferred !== undefined && preferred !== null && preferred.trim() !== '') {
       const next = resolveLanguageTag(preferred, supportedLanguages, fallbackLanguage);
       if (next !== language) {
         setLanguageState(next);
       }
     }
   }
+
+  // Load the bundle for whatever the current tag is, however it got there.
+  useEffect(() => {
+    if (runtime === undefined || pendingRef.current || loadedRef.current === language) return;
+    let cancelled = false;
+    setStatus('loading');
+    runtime
+      .load(language)
+      .then(() => {
+        if (cancelled) return;
+        loadedRef.current = language;
+        setStatus('ready');
+      })
+      .catch(() => {
+        if (!cancelled) setStatus('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runtime, language]);
+
+  // Follow a change made outside the hook (another component, i18next itself).
+  useEffect(() => {
+    if (runtime?.subscribe === undefined) return;
+    return runtime.subscribe((tag) => {
+      const next = resolveLanguageTag(tag, supportedLanguages, fallbackLanguage);
+      loadedRef.current = next;
+      setLanguageState(next);
+      setStatus('ready');
+    });
+  }, [runtime, supportedLanguages, fallbackLanguage]);
 
   // `<html lang>` drives hyphenation, font choice and screen-reader
   // pronunciation, so it has to follow the tag even when the change came from
@@ -234,10 +228,51 @@ function useSpaLanguage({
     [supportedLanguages, fallbackLanguage, storageKey],
   );
 
-  return { language, setLanguage, supported: supportedLanguages };
+  const changeLanguage = useCallback(
+    async (tag: string): Promise<boolean> => {
+      if (pendingRef.current) return false;
+      const next = resolveLanguageTag(tag, supportedLanguages, fallbackLanguage);
+      const previous = language;
+      pendingRef.current = true;
+      setPending(true);
+      setStatus('loading');
+      try {
+        if (runtime !== undefined) {
+          await runtime.load(next);
+          loadedRef.current = next;
+        }
+        await persist?.(next);
+        writeStoredLanguage(storageKey, next);
+        setLanguageState(next);
+        setStatus('ready');
+        return true;
+      } catch {
+        // Keep the language the reader still has, and put its bundle back if the
+        // runtime already switched. `error` only sticks when that fails too:
+        // otherwise the reader has a working language and an enabled selector.
+        let restored = true;
+        if (runtime !== undefined && loadedRef.current !== previous) {
+          loadedRef.current = previous;
+          restored = await runtime
+            .load(previous)
+            .then(() => true)
+            .catch(() => false);
+        }
+        setStatus(restored ? 'ready' : 'error');
+        return false;
+      } finally {
+        pendingRef.current = false;
+        setPending(false);
+      }
+    },
+    [supportedLanguages, fallbackLanguage, storageKey, language, runtime, persist],
+  );
+
+  return { language, setLanguage, changeLanguage, supported: supportedLanguages, status, pending };
 }
 
-export { DEFAULT_FALLBACK_LANGUAGE, DEFAULT_LANGUAGE_STORAGE_KEY, DEFAULT_SUPPORTED_LANGUAGES, resolveLanguageTag, useSpaLanguage };
-export type { UseSpaLanguageOptions, UseSpaLanguageResult };
+export { DEFAULT_FALLBACK_LANGUAGE, DEFAULT_LANGUAGE_STORAGE_KEY, DEFAULT_SUPPORTED_LANGUAGES, useSpaLanguage };
+export { resolveLanguageTag } from './language.ts';
+export type { LanguageRuntime, LanguageStatus, UseSpaLanguageOptions, UseSpaLanguageResult };
 
 export { canonicalizeLanguageTag, type LanguageTag } from '@rexezuge/shared';

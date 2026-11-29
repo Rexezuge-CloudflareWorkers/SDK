@@ -13,12 +13,18 @@
  * | `originGuard`, `contentTypeGuard`, `bodyLimitGuard`, `methodGuard` | `HttpHardening.ts` ×4, `RequestGuards.ts`, Image-Host's CSRF guard |
  * | `d1Bookmarks`                   | the `onRequest` D1-session blocks                                        |
  * | `createErrorHandler`            | the hand-built `{Exception}` envelopes and Hono's text 500               |
+ * | `registerContract`, `routeFromEndpoint` | a route class + hand-copied `apps/web/src/types.ts` per endpoint  |
  */
 export { createApiApp } from './createApiApp.ts';
 export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions } from './createApiApp.ts';
 
+export { DOCS_CONTENT_SECURITY_POLICY } from './docs.ts';
+
 export { FamilyRoute } from './FamilyRoute.ts';
 export type { RouteResult } from './FamilyRoute.ts';
+
+export { registerContract, routeFromEndpoint, schemaFromEndpoint } from './contracts.ts';
+export type { ContractHandlers, EndpointHandler, EndpointRoute } from './contracts.ts';
 
 export { accessAuth, apiKeyAuth } from './auth.ts';
 export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiPrincipal, ResolvedUser } from './auth.ts';

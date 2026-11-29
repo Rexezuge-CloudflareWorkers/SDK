@@ -29,11 +29,19 @@ const FRAMEWORK_DIRS = [
   'packages/identity',
   'packages/web',
   'packages/tooling',
+  'packages/contracts',
   'codemods',
 ];
 
 const HTTP_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')];
-const HTTP_KIT_MESSAGE = 'http may only import errors and shared';
+const HTTP_KIT_MESSAGE = 'http may only import errors, shared and contracts';
+
+const WEB_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')];
+const WEB_KIT_MESSAGE = 'web may only import errors, shared and contracts';
+
+// The i18n runtime is reachable only through `@rexezuge/web/i18n` (src/i18n.ts):
+// components take labels as props, so nothing else in the package may import it.
+const I18N_RUNTIME = ['react-i18next', 'i18next'];
 
 export default [
   ...defineRepoLintConfig({
@@ -77,9 +85,25 @@ export default [
         message: HTTP_KIT_MESSAGE,
       },
       {
+        dir: 'packages/contracts',
+        ban: [
+          at('contracts'),
+          at('d1'),
+          at('identity'),
+          at('http'),
+          at('web'),
+          at('tooling'),
+          at('runtime'),
+          at('i18n'),
+          'react',
+          'react-dom',
+        ],
+        message: 'contracts is framework-free and may only import errors and shared (zod as types)',
+      },
+      {
         dir: 'packages/web',
-        ban: [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')],
-        message: 'web may only import errors and shared',
+        ban: WEB_KIT_BANS,
+        message: WEB_KIT_MESSAGE,
       },
       {
         dir: 'packages/tooling',
@@ -93,8 +117,9 @@ export default [
       })),
       {
         dir: 'packages/web',
-        ban: ['react-i18next'],
-        message: 'web components take labels as props, never useTranslation — do not add a react-i18next dependency',
+        ban: I18N_RUNTIME,
+        message:
+          'web components take labels as props, never useTranslation — the i18n runtime lives only in src/i18n.ts (@rexezuge/web/i18n)',
       },
     ],
   }),
@@ -115,6 +140,27 @@ export default [
             ...['hono', 'chanfana'].map((group) => ({
               group: [group, `${group}/*`],
               message: 'the @rexezuge/http root barrel is framework-free; hono and chanfana imports belong in src/hono (the /hono subpath)',
+            })),
+          ],
+        },
+      ],
+    },
+  },
+
+  // `@rexezuge/web/i18n` is the one module allowed to import the i18n runtime
+  // (an optional peer). Restating the web bans without it, for the same
+  // replace-not-merge reason as the http block above.
+  {
+    files: ['packages/web/src/i18n.ts', 'packages/web/src/i18n.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...WEB_KIT_BANS.map((group) => ({ group: [group, `${group}/*`], message: WEB_KIT_MESSAGE })),
+            ...['hono', 'chanfana'].map((group) => ({
+              group: [group, `${group}/*`],
+              message: 'hono and chanfana live in @rexezuge/http and nowhere else',
             })),
           ],
         },

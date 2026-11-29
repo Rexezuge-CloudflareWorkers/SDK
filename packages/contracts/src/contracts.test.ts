@@ -1,0 +1,136 @@
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { z } from 'zod';
+import { buildPath, defineContract, defineEndpoint, isEndpoint, pathParamNames } from './index.ts';
+import type { EndpointInput, EndpointOutput, EndpointResult, EndpointServerInput, PathParamNames } from './index.ts';
+
+const Item = z.object({ id: z.string(), name: z.string(), createdAt: z.string() });
+
+const getItem = defineEndpoint({
+  method: 'GET',
+  path: '/user/items/:id',
+  summary: 'Read one item',
+  tags: ['items'],
+  auth: 'access',
+  params: z.object({ id: z.string() }),
+  response: Item,
+  errors: { 404: 'No such item' },
+});
+
+const listItems = defineEndpoint({
+  method: 'GET',
+  path: '/user/items',
+  auth: 'access',
+  query: z.object({ cursor: z.string().optional(), limit: z.coerce.number().int().optional() }),
+  response: z.object({ items: z.array(Item), nextCursor: z.string().nullable() }),
+});
+
+const renameItem = defineEndpoint({
+  method: 'PUT',
+  path: '/user/items/:id',
+  auth: 'access',
+  params: z.object({ id: z.string() }),
+  body: z.object({ name: z.string().min(1) }),
+  response: null,
+  errors: [409],
+});
+
+const health = defineEndpoint({ method: 'GET', path: '/health', auth: 'public', response: z.object({ ok: z.boolean() }) });
+
+describe('pathParamNames / buildPath', () => {
+  it('reads names in order and builds encoded paths', () => {
+    expect(pathParamNames('/a/:id/b/:sub')).toEqual(['id', 'sub']);
+    expect(pathParamNames('/plain')).toEqual([]);
+    expect(buildPath('/a/:id/b/:sub', { id: 'x/y', sub: 7 })).toBe('/a/x%2Fy/b/7');
+    expect(buildPath('/plain')).toBe('/plain');
+  });
+
+  it('refuses templates the client could not build', () => {
+    expect(() => pathParamNames('items')).toThrow(TypeError);
+    expect(() => pathParamNames('/a/:id{[0-9]+}')).toThrow(/plain ":name"/);
+    expect(() => pathParamNames('/a/:id?')).toThrow(/plain ":name"/);
+    expect(() => pathParamNames('/a/:id/b/:id')).toThrow(/repeats/);
+  });
+
+  it('refuses a missing or empty value instead of building a wrong URL', () => {
+    expect(() => buildPath('/a/:id', {})).toThrow(/Missing path parameter "id"/);
+    expect(() => buildPath('/a/:id', { id: '' })).toThrow(TypeError);
+  });
+
+  it('types the names from the template', () => {
+    expectTypeOf<PathParamNames<'/a/:id/b/:sub'>>().toEqualTypeOf<'id' | 'sub'>();
+    expectTypeOf<PathParamNames<'/a'>>().toEqualTypeOf<never>();
+  });
+});
+
+describe('defineEndpoint', () => {
+  it('freezes the endpoint and derives its facts', () => {
+    expect(Object.isFrozen(getItem)).toBe(true);
+    expect(Object.isFrozen(getItem.tags)).toBe(true);
+    expect(getItem.pathParams).toEqual(['id']);
+    expect(isEndpoint(getItem)).toBe(true);
+    expect(isEndpoint({ ...getItem })).toBe(false);
+    expect(isEndpoint(null)).toBe(false);
+  });
+
+  it('implies 400 for validated input, 401/403 when authenticated and 500 always', () => {
+    expect(getItem.errorResponses).toEqual([
+      { status: 400, description: null },
+      { status: 401, description: null },
+      { status: 403, description: null },
+      { status: 404, description: 'No such item' },
+      { status: 500, description: null },
+    ]);
+    expect(health.errorResponses.map((entry) => entry.status)).toEqual([500]);
+    expect(renameItem.errorResponses.map((entry) => entry.status)).toEqual([400, 401, 403, 409, 500]);
+  });
+
+  it('lets your wording replace an implied status', () => {
+    const endpoint = defineEndpoint({ method: 'GET', path: '/x', auth: 'public', response: null, errors: { 500: 'Upstream down' } });
+    expect(endpoint.errorResponses).toEqual([{ status: 500, description: 'Upstream down' }]);
+  });
+
+  it('refuses a malformed definition at load time', () => {
+    const base = { method: 'GET', path: '/x', auth: 'public', response: null } as const;
+    expect(() => defineEndpoint({ ...base, method: 'TRACE' as 'GET' })).toThrow(/method must be/);
+    expect(() => defineEndpoint({ ...base, auth: 'cookie' as 'public' })).toThrow(/auth must be/);
+    expect(() => defineEndpoint({ ...base, response: undefined as unknown as null })).toThrow(/response is required/);
+    expect(() => defineEndpoint({ ...base, body: z.object({}) })).toThrow(/GET endpoint cannot declare a body/);
+    expect(() => defineEndpoint({ ...base, path: 'x' })).toThrow(/must start with "\/"/);
+    expect(() => defineEndpoint({ ...base, errors: [302] })).toThrow(/not 400–599/);
+    // @ts-expect-error — `:id` requires a params schema, and the type says so too.
+    expect(() => defineEndpoint({ ...base, path: '/x/:id' })).toThrow(/no params schema/);
+    expect(() => defineEndpoint({ ...base, path: '/x/:id', params: z.object({ other: z.string() }) as never })).toThrow(
+      /must match the path's \[id\]/,
+    );
+    expect(() => defineEndpoint({ ...base, params: z.string() as unknown as z.ZodObject })).toThrow(/zod object/);
+  });
+
+  it('types the client input, the handler input and both outputs', () => {
+    expectTypeOf<EndpointInput<typeof getItem>>().toEqualTypeOf<{ params: { id: string } }>();
+    expectTypeOf<EndpointInput<typeof health>>().toEqualTypeOf<Record<never, never>>();
+    expectTypeOf<EndpointInput<typeof renameItem>>().toEqualTypeOf<{ params: { id: string }; body: { name: string } }>();
+    expectTypeOf<EndpointInput<typeof listItems>>().toEqualTypeOf<{ query?: { cursor?: string; limit?: unknown } }>();
+    expectTypeOf<EndpointServerInput<typeof listItems>>().toEqualTypeOf<{ query: { cursor?: string; limit?: number } }>();
+    expectTypeOf<EndpointOutput<typeof getItem>>().toEqualTypeOf<{ id: string; name: string; createdAt: string }>();
+    expectTypeOf<EndpointOutput<typeof renameItem>>().toEqualTypeOf<null>();
+    expectTypeOf<EndpointResult<typeof renameItem>>().toEqualTypeOf<null>();
+  });
+});
+
+describe('defineContract', () => {
+  it('groups endpoints by name, frozen', () => {
+    const contract = defineContract({ getItem, listItems, renameItem, health });
+    expect(Object.isFrozen(contract)).toBe(true);
+    expect(Object.keys(contract)).toEqual(['getItem', 'listItems', 'renameItem', 'health']);
+    expect(
+      defineContract({ ...contract, other: defineEndpoint({ method: 'POST', path: '/o', auth: 'public', response: null }) }).other.method,
+    ).toBe('POST');
+  });
+
+  it('refuses non-identifier names, hand-built endpoints and duplicate routes', () => {
+    expect(() => defineContract({ 'get-item': getItem })).toThrow(/identifier/);
+    expect(() => defineContract({ fake: { ...getItem } as typeof getItem })).toThrow(/not made by defineEndpoint/);
+    const twin = defineEndpoint({ method: 'GET', path: '/health', auth: 'public', response: null });
+    expect(() => defineContract({ health, twin })).toThrow(/"health" and "twin" both declare GET \/health/);
+  });
+});

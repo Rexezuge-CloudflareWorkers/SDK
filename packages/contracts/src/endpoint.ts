@@ -1,0 +1,265 @@
+/**
+ * `defineEndpoint`: one object that describes a route to both ends.
+ *
+ * Twelve repos hand-copied their API's request and response shapes into
+ * `apps/web/src/types.ts`, and a copy is the half of a contract nobody checks:
+ * a renamed field compiled on both sides and failed only in a browser. An
+ * endpoint here is the single source. The backend turns it into a chanfana
+ * route (`@rexezuge/http/hono`'s `routeFromEndpoint`), whose schema validates the
+ * request and documents the responses. The SPA turns it into a typed call
+ * (`@rexezuge/web`'s `createContractClient`). There is no code generation, so
+ * there is no generated file to go stale.
+ *
+ * ## Closed
+ *
+ * - The definition is **validated once**, at module load: a malformed path, a
+ *   `:param` without a schema entry (or a schema entry without a `:param`), a
+ *   `GET` with a body, an error status outside 400–599. Each throws a
+ *   `TypeError`, so a bad contract fails every test that imports it.
+ * - The result is **frozen**, and only `defineEndpoint` makes one
+ *   (`isEndpoint` checks a private brand), so a contract cannot be patched
+ *   after the backend registered it.
+ * - The errors every endpoint can produce are **implied**, never forgotten:
+ *   `400` when it validates input, `401`/`403` on an authenticated surface,
+ *   `500` always. `errors` adds to that set.
+ *
+ * ## Open
+ *
+ * Your schemas (zod 4, the major chanfana 3 uses), `summary`/`description`/
+ * `tags`, the auth surface, and the extra error statuses with your own wording.
+ *
+ * This module imports nothing from zod at runtime. It only reads `.shape` from
+ * a params object, so zod is a peer you need to *write* a contract, and the
+ * client bundle carries no second copy.
+ */
+import type * as z from 'zod';
+import { pathParamNames } from './path.ts';
+import type { PathParamNames, PathValue } from './path.ts';
+
+type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+/**
+ * Which authenticated surface serves the endpoint.
+ *
+ * - `access`: Cloudflare Access (`accessAuth`), the SPA's `/user/*` surface.
+ * - `apiKey`: a key or token surface (`apiKeyAuth`).
+ * - `public`: no authentication.
+ *
+ * The backend adapter fails closed on it. An `access` or `apiKey` endpoint
+ * served without an authenticated user answers `401`, even if the app forgot
+ * to mount the auth middleware on its path.
+ */
+type AuthSurface = 'access' | 'apiKey' | 'public';
+
+/**
+Extra error statuses: a list (catalog wording) or status → description.
+*/
+type EndpointErrors = readonly number[] | Readonly<Record<number, string>>;
+
+/**
+ * What you write. `response: null` declares a `204 No Content` endpoint, and
+ * the client resolves it to `null`.
+ */
+interface EndpointDefinition {
+  method: HttpMethod;
+  path: string;
+  summary?: string;
+  description?: string;
+  tags?: readonly string[];
+  auth: AuthSurface;
+  /**
+  Required when `path` has `:params`; its keys must be exactly those names.
+  */
+  params?: z.ZodObject;
+  query?: z.ZodObject;
+  body?: z.ZodType;
+  response: z.ZodType | null;
+  errors?: EndpointErrors;
+}
+
+/**
+One documented error status. `description` is `null` for the catalog wording.
+*/
+interface EndpointError {
+  status: number;
+  description: string | null;
+}
+
+declare const ENDPOINT_BRAND: unique symbol;
+
+/**
+ * A defined endpoint: your definition, frozen, plus the derived facts both
+ * adapters read.
+ */
+type Endpoint<D extends EndpointDefinition = EndpointDefinition> = Readonly<D> & {
+  readonly [ENDPOINT_BRAND]: true;
+  /**
+  The template's parameter names, in order.
+  */
+  readonly pathParams: readonly string[];
+  /**
+  Every error status the endpoint documents: implied ones first, then yours.
+  */
+  readonly errorResponses: readonly EndpointError[];
+};
+
+/**
+`params` is required by the type as soon as the template has a `:name`.
+*/
+type RequireParams<D extends EndpointDefinition> = [PathParamNames<D['path']>] extends [never]
+  ? unknown
+  : { params: z.ZodObject<Record<PathParamNames<D['path']>, z.ZodType>> };
+
+/**
+The empty slot set: an endpoint that takes no input.
+*/
+type NoSlots = Record<never, never>;
+
+type Simplify<T> = { [K in keyof T]: T[K] };
+
+/**
+`{ key: T }` when `T` must be given, `{ key?: T }` when it may be omitted.
+*/
+type Slot<K extends string, T> = undefined extends T ? { [P in K]?: T } : NoSlots extends T ? { [P in K]?: T } : { [P in K]: T };
+
+/**
+ * What a caller passes: `params` (typed from the schema, or from the template's
+ * names), `query` and `body` (each a zod *input*), each present only when the
+ * endpoint declares it.
+ */
+type EndpointInput<E extends EndpointDefinition> = Simplify<
+  (E extends { params: infer P extends z.ZodType }
+    ? { params: z.input<P> }
+    : [PathParamNames<E['path']>] extends [never]
+      ? NoSlots
+      : { params: Record<PathParamNames<E['path']>, PathValue> }) &
+    (E extends { query: infer Q extends z.ZodType } ? Slot<'query', z.input<Q>> : NoSlots) &
+    (E extends { body: infer B extends z.ZodType } ? Slot<'body', z.input<B>> : NoSlots)
+>;
+
+/**
+What the handler receives: the same slots, as validated zod *output*.
+*/
+type EndpointServerInput<E extends EndpointDefinition> = Simplify<
+  (E extends { params: infer P extends z.ZodType } ? { params: z.output<P> } : NoSlots) &
+    (E extends { query: infer Q extends z.ZodType } ? { query: z.output<Q> } : NoSlots) &
+    (E extends { body: infer B extends z.ZodType } ? { body: z.output<B> } : NoSlots)
+>;
+
+/**
+What the client resolves to: the response schema's output, or `null` for a 204.
+*/
+type EndpointOutput<E extends EndpointDefinition> = E extends { response: infer R extends z.ZodType } ? z.output<R> : null;
+
+/**
+What a handler returns for serialization: the response schema's *input*, or `null`.
+*/
+type EndpointResult<E extends EndpointDefinition> = E extends { response: infer R extends z.ZodType } ? z.input<R> : null;
+
+const METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+const AUTH_SURFACES: readonly AuthSurface[] = ['access', 'apiKey', 'public'];
+
+/**
+Endpoints `defineEndpoint` made: the brand that cannot be forged by spreading.
+*/
+const DEFINED = new WeakSet<object>();
+
+function fail(definition: { method?: unknown; path?: unknown }, problem: string): never {
+  throw new TypeError(`Invalid endpoint ${String(definition.method)} ${String(definition.path)}: ${problem}`);
+}
+
+function checkParams(definition: EndpointDefinition, names: readonly string[]): void {
+  if (definition.params === undefined) {
+    if (names.length > 0) fail(definition, `path declares ${names.map((name) => `:${name}`).join(', ')} but no params schema`);
+    return;
+  }
+  const shape = (definition.params as { shape?: unknown }).shape;
+  if (typeof shape !== 'object' || shape === null) fail(definition, 'params must be a zod object schema');
+  const keys = Object.keys(shape).sort((left, right) => left.localeCompare(right));
+  const expected = [...names].sort((left, right) => left.localeCompare(right));
+  if (keys.join(',') !== expected.join(',')) {
+    fail(definition, `params keys [${keys.join(', ')}] must match the path's [${expected.join(', ')}]`);
+  }
+}
+
+function normalizeErrors(definition: EndpointDefinition): EndpointError[] {
+  const implied: number[] = [];
+  if (definition.params !== undefined || definition.query !== undefined || definition.body !== undefined) implied.push(400);
+  if (definition.auth !== 'public') implied.push(401, 403);
+  implied.push(500);
+
+  const given: EndpointError[] = Array.isArray(definition.errors)
+    ? (definition.errors as readonly number[]).map((status) => ({ status, description: null }))
+    : Object.entries((definition.errors ?? {}) as Readonly<Record<number, string>>).map(([status, description]) => ({
+        status: Number(status),
+        description,
+      }));
+  for (const { status } of given) {
+    if (!Number.isInteger(status) || status < 400 || status > 599) fail(definition, `error status ${status} is not 400–599`);
+  }
+
+  const byStatus = new Map<number, EndpointError>();
+  for (const status of implied) byStatus.set(status, { status, description: null });
+  // Yours win: the same status with your wording replaces the catalog one.
+  for (const entry of given) byStatus.set(entry.status, Object.freeze({ ...entry }));
+  return [...byStatus.values()].sort((left, right) => left.status - right.status).map((entry) => Object.freeze(entry));
+}
+
+/**
+ * Define one endpoint.
+ *
+ * ```ts
+ * const getItem = defineEndpoint({
+ *   method: 'GET',
+ *   path: '/user/items/:id',
+ *   auth: 'access',
+ *   params: z.object({ id: z.string() }),
+ *   response: Item,
+ *   errors: { 404: 'No such item' },
+ * });
+ * ```
+ */
+function defineEndpoint<const D extends EndpointDefinition>(definition: D & RequireParams<D>): Endpoint<D> {
+  if (!METHODS.includes(definition.method)) fail(definition, `method must be one of ${METHODS.join(', ')}`);
+  if (!AUTH_SURFACES.includes(definition.auth)) fail(definition, `auth must be one of ${AUTH_SURFACES.join(', ')}`);
+  if (definition.response === undefined) fail(definition, 'response is required (a schema, or null for 204)');
+  if (definition.method === 'GET' && definition.body !== undefined) fail(definition, 'a GET endpoint cannot declare a body');
+  let names: string[];
+  try {
+    names = pathParamNames(definition.path);
+  } catch (error: unknown) {
+    fail(definition, (error as Error).message);
+  }
+  checkParams(definition, names);
+
+  const endpoint = {
+    ...definition,
+    ...(definition.tags !== undefined && { tags: Object.freeze([...definition.tags]) }),
+    pathParams: Object.freeze(names),
+    errorResponses: Object.freeze(normalizeErrors(definition)),
+  };
+  Object.freeze(endpoint);
+  DEFINED.add(endpoint);
+  return endpoint as unknown as Endpoint<D>;
+}
+
+/**
+Whether `value` came from `defineEndpoint`.
+*/
+function isEndpoint(value: unknown): value is Endpoint {
+  return typeof value === 'object' && value !== null && DEFINED.has(value);
+}
+
+export { defineEndpoint, isEndpoint };
+export type {
+  AuthSurface,
+  Endpoint,
+  EndpointDefinition,
+  EndpointError,
+  EndpointErrors,
+  EndpointInput,
+  EndpointOutput,
+  EndpointResult,
+  EndpointServerInput,
+  HttpMethod,
+};

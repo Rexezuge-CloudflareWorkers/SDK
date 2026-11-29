@@ -1,0 +1,124 @@
+import { describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { z } from 'zod';
+import { defineContract, defineEndpoint } from '@rexezuge/contracts';
+import { BadGatewayError, NotFoundError } from '@rexezuge/errors';
+import { createApiClient } from './api.ts';
+import type { FetchFn } from './api.ts';
+import { createContractClient } from './contractClient.ts';
+
+const Item = z.object({ id: z.string(), name: z.string() });
+
+const contract = defineContract({
+  getItem: defineEndpoint({ method: 'GET', path: '/user/items/:id', auth: 'access', params: z.object({ id: z.string() }), response: Item }),
+  listItems: defineEndpoint({
+    method: 'GET',
+    path: '/user/items',
+    auth: 'access',
+    query: z.object({ cursor: z.string().optional(), tags: z.array(z.string()).optional() }),
+    response: z.object({ items: z.array(Item) }),
+  }),
+  renameItem: defineEndpoint({
+    method: 'PUT',
+    path: '/user/items/:id',
+    auth: 'access',
+    params: z.object({ id: z.string() }),
+    body: z.object({ name: z.string() }),
+    response: null,
+  }),
+  health: defineEndpoint({ method: 'GET', path: '/health', auth: 'public', response: z.object({ ok: z.boolean() }) }),
+});
+
+function fetchReturning(body: unknown, status = 200): ReturnType<typeof vi.fn<FetchFn>> {
+  return vi.fn<FetchFn>(async () =>
+    status === 204 ? new Response(null, { status }) : Response.json(body, { status, headers: { 'Content-Type': 'application/json' } }),
+  );
+}
+
+describe('createContractClient', () => {
+  it('builds the URL, method and body from the endpoint and resolves the typed body', async () => {
+    const fetchFn = fetchReturning({ id: 'a/b', name: 'A' });
+    const api = createContractClient(contract, { fetchFn, baseUrl: '/api' });
+    const item = await api.getItem({ params: { id: 'a/b' } });
+    expectTypeOf(item).toEqualTypeOf<{ id: string; name: string }>();
+    expect(item).toEqual({ id: 'a/b', name: 'A' });
+    const [url, init] = fetchFn.mock.calls[0] ?? [];
+    expect(url).toBe('/api/user/items/a%2Fb');
+    expect(init?.method).toBe('GET');
+  });
+
+  it('encodes the query, and allows omitting an all-optional input', async () => {
+    const fetchFn = fetchReturning({ items: [] });
+    const api = createContractClient(contract, { fetchFn });
+    await api.listItems({ query: { cursor: 'c1', tags: ['x', 'y'] } });
+    await api.listItems();
+    expect(fetchFn.mock.calls.map(([url]) => url)).toEqual(['/user/items?cursor=c1&tags=x&tags=y', '/user/items']);
+  });
+
+  it('sends the JSON body and resolves a 204 endpoint to null', async () => {
+    const fetchFn = fetchReturning(null, 204);
+    const api = createContractClient(contract, { fetchFn });
+    await expect(api.renameItem({ params: { id: 'a' }, body: { name: 'B' } })).resolves.toBeNull();
+    const [, init] = fetchFn.mock.calls[0] ?? [];
+    expect(init?.method).toBe('PUT');
+    expect(init?.body).toBe('{"name":"B"}');
+  });
+
+  it('fails exactly as createApiClient does', async () => {
+    const api = createContractClient(contract, {
+      fetchFn: fetchReturning({ Exception: { Type: 'NotFound', Message: 'No such item' } }, 404),
+    });
+    const failure = api.getItem({ params: { id: 'x' } });
+    await expect(failure).rejects.toBeInstanceOf(NotFoundError);
+    await expect(failure).rejects.toThrow('No such item');
+  });
+
+  it('passes the signal and per-call headers through', async () => {
+    const fetchFn = fetchReturning({ ok: true });
+    const api = createContractClient(contract, { fetchFn });
+    const controller = new AbortController();
+    await api.health({}, { signal: controller.signal, headers: { 'x-trace': '1' } });
+    const [, init] = fetchFn.mock.calls[0] ?? [];
+    expect(init?.signal).toBe(controller.signal);
+    expect(new Headers(init?.headers).get('x-trace')).toBe('1');
+  });
+
+  it('validates responses only when asked, and never quotes the body', async () => {
+    const wrong = { id: 1, secret: 'token-123' };
+    const loose = createContractClient(contract, { fetchFn: fetchReturning(wrong) });
+    await expect(loose.getItem({ params: { id: 'a' } })).resolves.toEqual(wrong);
+
+    const strict = createContractClient(contract, { fetchFn: fetchReturning(wrong), validateResponses: true });
+    const failure = strict.getItem({ params: { id: 'a' } });
+    await expect(failure).rejects.toBeInstanceOf(BadGatewayError);
+    await expect(failure).rejects.toThrow('Response did not match the contract: GET /user/items/:id');
+    await expect(failure).rejects.not.toThrow(/token-123/);
+
+    const transforming = defineContract({
+      at: defineEndpoint({ method: 'GET', path: '/at', auth: 'public', response: z.object({ n: z.coerce.number() }) }),
+    });
+    const parsed = createContractClient(transforming, { fetchFn: fetchReturning({ n: '5' }), validateResponses: true });
+    await expect(parsed.at()).resolves.toEqual({ n: 5 });
+  });
+
+  it('shares an existing apiClient and refuses transport options next to it', async () => {
+    const fetchFn = fetchReturning({ ok: true });
+    const apiClient = createApiClient(fetchFn, { baseUrl: '/v1' });
+    await createContractClient(contract, { apiClient }).health();
+    expect(fetchFn.mock.calls[0]?.[0]).toBe('/v1/health');
+    expect(() => createContractClient(contract, { apiClient, baseUrl: '/x' } as never)).toThrow(
+      /baseUrl cannot be combined with apiClient/,
+    );
+  });
+
+  it('defaults to the global fetch, and is frozen', async () => {
+    const fetchFn = fetchReturning({ ok: true });
+    vi.stubGlobal('fetch', fetchFn);
+    try {
+      const api = createContractClient(contract);
+      await expect(api.health()).resolves.toEqual({ ok: true });
+      expect(Object.isFrozen(api)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
