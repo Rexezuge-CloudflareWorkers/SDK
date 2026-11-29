@@ -1,6 +1,7 @@
 import { BadRequestError } from '@rexezuge/errors';
 import type { D1Queryable } from '@rexezuge/d1';
 import { isValidEmailFormat } from '@rexezuge/shared';
+import type { SubrequestMeter } from '@rexezuge/shared';
 import { TimestampUtil } from '@rexezuge/shared';
 import { registerAccount, resolveAccount } from './accountLookup.ts';
 import type { AccountLookupDeps } from './accountLookup.ts';
@@ -17,9 +18,11 @@ export type { UserIdentityEnv };
 
 /**
  * Injected DAO factories. All optional: each defaults to a real DAO over the
- * same D1 binding, so tests override only what they need.
+ * same D1 binding, so tests override only what they need. `meter` (since 1.10)
+ * is handed to those default DAOs, so identity statements are charged to the
+ * invocation's subrequest budget like every other DAO's.
  */
-export type UserIdentityDeps = Partial<AccountLookupDeps>;
+export type UserIdentityDeps = Partial<AccountLookupDeps> & { meter?: SubrequestMeter };
 
 /**
  * The account behind an address, plus the address-change operations.
@@ -45,10 +48,11 @@ export class UserIdentityService {
   private readonly byEmail = new Map<string, ResolvedAccount | null>();
 
   public constructor(env: UserIdentityEnv, deps: UserIdentityDeps = {}) {
+    const { meter, ...factories } = deps;
     this.deps = {
-      userDAO: () => Promise.resolve(new UserDAO(env.DB)),
-      userEmailDAO: () => Promise.resolve(new UserEmailDAO(env.DB)),
-      ...deps,
+      userDAO: () => Promise.resolve(new UserDAO(env.DB, meter)),
+      userEmailDAO: () => Promise.resolve(new UserEmailDAO(env.DB, meter)),
+      ...factories,
     };
   }
 

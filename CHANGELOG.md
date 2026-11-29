@@ -51,6 +51,21 @@ SDK hygiene (Phase 0 of RFC 0001, family architecture).
   `backup/retention.ts` (retention lives in `naming.ts`) and now lists
   `upstream-sync.yml`.
 
+Platform kernel (Phase 2 of RFC 0001; see `.changeset/platform-kernel.md`).
+
+- **`runtime`:** `CronTasksDurableObject` (the `/run` contract with run-age
+  expiry), `dispatchCronToDurableObject`, an optional `onScheduled`,
+  `AbstractPruningTask` and `EmailEventsDispatcher`. Their `@final` entry points
+  are enforced at construction.
+- **`d1`:** `EncryptedDAO`, `BackgroundTaskRunDAO` and its table SQL,
+  `findRowById` / `deleteRowsOlderThan` on `BaseDAO`, and the D1 Sessions
+  bookmark helpers.
+- **`identity`:** `UserDAO` is metered. `IDENTITY_MIGRATION_SQL` is deprecated
+  in favour of `IDENTITY_MIGRATIONS`.
+- **`codemods`:** `@scope/backend-data/dao/EncryptedDAO` → `@rexezuge/d1`.
+- **Docs:** `docs/design-charter.md` describes the strict and flexible halves
+  of every API.
+
 ## 1.9.x
 
 - **1.9.0, `identity`:** account ids and anchors come from the global

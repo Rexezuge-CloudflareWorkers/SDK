@@ -1,5 +1,6 @@
 import { BaseDAO } from '@rexezuge/d1';
 import type { D1Queryable } from '@rexezuge/d1';
+import type { SubrequestMeter } from '@rexezuge/shared';
 import { newAccountId } from './ResolvedAccount.ts';
 import type { UserRow } from './ResolvedAccount.ts';
 
@@ -29,8 +30,15 @@ function normalizeUsername(username: string): string {
  * normalisers.
  */
 export class UserDAO extends BaseDAO {
-  public constructor(database: D1Queryable) {
-    super(database);
+  /**
+   * @param database The binding.
+   * @param meter The invocation's subrequest counter. Optional since 1.10 and
+   *   defaulted to unmetered, exactly like `UserEmailDAO`'s: a consumer that
+   *   meters its own DAOs must be able to meter this one, or its statements are
+   *   subrequests the ceiling never saw.
+   */
+  public constructor(database: D1Queryable, meter?: SubrequestMeter) {
+    super(database, meter);
   }
 
   /**

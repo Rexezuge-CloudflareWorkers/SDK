@@ -1,6 +1,6 @@
 # @rexezuge/runtime
 
-DI container, configuration, worker bases, logger, and KV cache for Cloudflare Workers.
+DI container, configuration, worker bases, the standard cron Durable Object, pruning and queue→workflow dispatch, logger, and KV cache for Cloudflare Workers.
 
 Zero dependencies (the one platform import is type-only, resolved through each consumer's generated wrangler types).
 
@@ -49,12 +49,12 @@ for (const warning of config.validate()) console.warn(warning); // warnings, nev
 
 ## 3. Worker bases
 
-| Base                          | Extends for                                           |
-| ----------------------------- | ----------------------------------------------------- |
-| `AbstractEntrypointWorker`    | HTTP + cron entrypoints (`onRequest` / `onScheduled`) |
-| `AbstractDurableObjectWorker` | Durable Object workers                                |
-| `AbstractQueueWorker`         | Queue consumers                                       |
-| `AbstractWorkflowWorker`      | Workflows                                             |
+| Base                          | Extends for                                                   |
+| ----------------------------- | ------------------------------------------------------------- |
+| `AbstractEntrypointWorker`    | HTTP + cron entrypoints (`onRequest`, optional `onScheduled`) |
+| `AbstractDurableObjectWorker` | Durable Object workers                                        |
+| `AbstractQueueWorker`         | Queue consumers                                               |
+| `AbstractWorkflowWorker`      | Workflows                                                     |
 
 `fetch()` / `scheduled()` log-and-contain: an unhandled throw is a 500 response or a logged cron failure, never a platform crash. There is deliberately no `/__scheduled` HTTP branch — cron runs through the wrangler `triggers.crons` binding. The structural `WorkerExecutionContext` / `WorkerScheduledController` types mean this package typechecks without `@cloudflare/workers-types`.
 
@@ -78,7 +78,86 @@ class TokenRefresher extends AbstractDurableObjectWorker<Env> {
 }
 ```
 
-## 4. Logger and KV cache
+## 4. Cron — `CronTasksDurableObject` and `dispatchCronToDurableObject`
+
+The family's one cron pattern: `scheduled()` → `CronTasksDurableObject` → `TaskRegistry`.
+
+```ts
+// apps/api — the entry worker. `onScheduled` is optional since 1.10: naming the
+// binding is enough; the default forwards each tick to idFromName('global').
+class ApiWorker extends AbstractEntrypointWorker {
+  protected onRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return this.app.fetch(request, env, ctx);
+  }
+  protected override cronTasksNamespace(env: Env) {
+    return env.CRON_TASKS;
+  }
+}
+
+// apps/background — the Durable Object.
+class CronTasks extends CronTasksDurableObject<Env> {
+  protected createRegistry(env: Env, run: CronRunContext): TaskRegistry {
+    return new TaskRegistry().register(1, new TokenRefreshTask()).register(2, new RunPruningTask());
+  }
+}
+```
+
+The contract is owned by the base (`fetch` / `onRequest` are `@final` and refused at construction if redeclared):
+`POST /run` with `{ cron, scheduledTime }` → 200 `completed` / 202 `already_running` / 500 `failed`; other methods 405, other paths 404.
+The in-flight guard **expires** after `maxRunAgeMs()` (default `DEFAULT_MAX_RUN_AGE_MS`, 15 min) with an identity-safe `finally`, so a hung task cannot freeze the cron.
+Phases run in ascending order under `allSettled`; a failure does not stop later phases, and the run rejects with a `CronRunError` (count-only message, causes on `.failures`).
+
+A worker that schedules by hand calls `ctx.waitUntil(dispatchCronToDurableObject(env.CRON_TASKS, controller))` — it never rejects and returns `{ outcome, httpStatus }`.
+
+## 5. `AbstractPruningTask`
+
+Retention pruning through a DAO port (`PruningTarget.deleteOlderThan(cutoff, limit)`), batched (500 × 20 by default) and budget-aware:
+
+```ts
+class RunPruningTask extends AbstractPruningTask<Env> {
+  protected getTaskType() {
+    return 'prune_task_runs';
+  }
+  protected retentionDays(env: Env) {
+    return Number(env.TASK_RUN_RETENTION_DAYS ?? 30);
+  }
+  protected createTarget(env: Env) {
+    return new BackgroundTaskRunDAO(env.DB);
+  } // @rexezuge/d1
+  protected override budget() {
+    return this.meter;
+  } // optional: a SubrequestMeter
+}
+```
+
+The cutoff defaults to unix seconds (`cutoffFor` to change it). An invalid retention (`NaN`, ≤ 0) fails the run instead of deleting; `null` records a disabled run.
+The summary's `details` say why the loop stopped: `drained`, `batch_cap`, `budget` or `disabled`.
+
+## 6. `EmailEventsDispatcher`
+
+Queue → Workflow fan-out (`onQueue` is `@final`): deterministic instance ids (`emw_` + sha256 of `queue:messageId`), one `createBatch`, then a per-message fallback that acks duplicates and retries everything else. Nothing caught is logged.
+
+```ts
+class EmailEventsDispatcherWorker extends EmailEventsDispatcher<EmailQueueMessage> {
+  protected workflowFor(env: Env) {
+    return env.EMAIL_PROCESSING_WORKFLOW;
+  }
+}
+```
+
+## Extending
+
+Strict and flexible halves, per [`docs/design-charter.md`](../../docs/design-charter.md):
+
+| Class                    | Owned by the kit (`@final`)                         | Your hooks                                                                                              |
+| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `CronTasksDurableObject` | `fetch`, `onRequest`, expiry, phase order, envelope | `createRegistry`, `onRunStart` / `onRunComplete` / `onRunError`, `maxRunAgeMs`, `now`, `logger`         |
+| `AbstractPruningTask`    | `handle`, `handleScheduledTask`, the batch loop     | `retentionDays`, `createTarget`, `batchSize`, `maxBatches`, `budget`, `now`, `cutoffFor`                |
+| `EmailEventsDispatcher`  | `queue`, `onQueue`, ack/retry policy                | `workflowFor`, `paramsFor`, `instanceIdPrefix`, `isDuplicateInstanceError`, `logger`                    |
+| `AbstractScheduledTask`  | `handle` (run bookkeeping)                          | `handleScheduledTask`, `getTaskType`, `createRunRecorder`, `describeFailure`, `swallowErrors`, `logger` |
+| Worker bases             | `fetch` / `scheduled` / `queue` / `run`             | `onRequest` / `onScheduled` / `cronTasksNamespace` / `onQueue` / `onWorkflow`, `reportUnhandled`        |
+
+## 7. Logger and KV cache
 
 ```ts
 import { createLogger, KvCache } from '@rexezuge/runtime';

@@ -75,5 +75,8 @@ export { passwordFingerprint } from './PasswordFingerprint.ts';
 // Token hashing.
 export { TokenHashUtil } from './TokenHashUtil.ts';
 
+// `@final` enforcement for kit bases outside runtime.
+export { assertFinalMembers } from './FinalMembers.ts';
+
 // OAuth2 PKCE and state.
 export { generateCodeVerifier, generateState, getCodeChallenge, getStateHash } from './OAuth2Pkce.ts';

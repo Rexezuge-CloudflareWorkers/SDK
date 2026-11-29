@@ -21,6 +21,11 @@ import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
  * full surface with no cast and no duplication of the platform's own types.
  */
 abstract class AbstractQueueWorker<TBatch = unknown> {
+  /**
+   * @final Owns the error containment; extend through {@link onQueue}. Not
+   * refused at runtime in 1.x (that would break consumers), but outside the
+   * contract — see `docs/design-charter.md`.
+   */
   public async queue(batch: TBatch, env: Env, ctx: WorkerExecutionContext): Promise<void> {
     try {
       await this.onQueue(batch, env, ctx);

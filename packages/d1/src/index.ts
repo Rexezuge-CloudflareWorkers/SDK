@@ -17,3 +17,24 @@ export type { D1RetryOptions } from './D1Retry.ts';
 export type { D1PreparedStatement, D1Queryable, D1Result } from './D1Types.ts';
 export { AesGcmKeyError, decryptSecret, encryptSecret, roundTripSecret, IV_BYTES, KEY_BYTES } from './aes-gcm.ts';
 export type { EncryptedEnvelope } from './aes-gcm.ts';
+export { EncryptedDAO } from './EncryptedDAO.ts';
+export type { EncryptionKeys } from './EncryptedDAO.ts';
+export { BackgroundTaskRunDAO } from './BackgroundTaskRunDAO.ts';
+export type { BackgroundTaskRunDAOOptions } from './BackgroundTaskRunDAO.ts';
+export {
+  BACKGROUND_TASK_RUNS_ADD_APPLICATION_ID,
+  BACKGROUND_TASK_RUNS_MIGRATION,
+  BACKGROUND_TASK_RUNS_SCHEMA,
+  BACKGROUND_TASK_RUNS_TABLE,
+} from './backgroundTaskRunsSchema.ts';
+export type {
+  BackgroundTaskRun,
+  BackgroundTaskRunList,
+  BackgroundTaskRunRow,
+  BackgroundTaskRunStatus,
+  CompleteTaskRunInput,
+  ListTaskRunsOptions,
+  StartTaskRunInput,
+} from './backgroundTaskRunsSchema.ts';
+export { D1_BOOKMARK_HEADER, openSession, readBookmark, withBookmark } from './D1Session.ts';
+export type { D1SessionConstraint, D1SessionLike, D1SessionSource } from './D1Session.ts';

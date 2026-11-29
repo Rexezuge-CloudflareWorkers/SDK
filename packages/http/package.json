@@ -20,6 +20,10 @@
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
     },
+    "./hono": {
+      "types": "./dist/hono/index.d.ts",
+      "default": "./dist/hono/index.js"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -53,8 +57,11 @@
   },
   "devDependencies": {
     "@types/node": "26.6.4",
+    "chanfana": "^3.4.0",
+    "hono": "^4.13.13",
     "typescript": "6.0.3",
-    "vitest": "4.1.11"
+    "vitest": "4.1.11",
+    "zod": "^4.6.5"
   },
-  "description": "Hono/chanfana layer for the Rexezuge family: rate limiter, security headers, route bases, Cloudflare Access auth, error mapper."
+  "description": "Edge HTTP layer for the Rexezuge family: framework-free rate limiter, security headers, request guards, Cloudflare Access auth and error mapper, plus the Hono/chanfana app kernel at @rexezuge/http/hono."
 }

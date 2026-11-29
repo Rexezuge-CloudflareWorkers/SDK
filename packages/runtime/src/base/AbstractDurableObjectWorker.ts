@@ -16,6 +16,11 @@ import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
  * gets a parseable response.
  */
 abstract class AbstractDurableObjectWorker<TEnv = Env> extends DurableObject<TEnv> {
+  /**
+   * @final Owns the error containment; extend through {@link onRequest}. Not
+   * refused at runtime in 1.x (that would break consumers), but outside the
+   * contract — see `docs/design-charter.md`.
+   */
   public async fetch(request: Request): Promise<Response> {
     try {
       return await this.onRequest(request);

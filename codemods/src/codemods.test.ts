@@ -83,6 +83,9 @@ describe('renameImports', () => {
     expect(renameImports("import { encryptSecret } from '@dav/backend-data/crypto/aes-gcm';", '@dav').output).toBe(
       "import { encryptSecret } from '@rexezuge/d1';",
     );
+    expect(renameImports("import { EncryptedDAO } from '@dav/backend-data/dao/EncryptedDAO';", '@dav').output).toBe(
+      "import { EncryptedDAO } from '@rexezuge/d1';",
+    );
     // The barrel and the business DAOs stay: this repo's backend-data survives.
     for (const local of ['/dao', '/dao/CalDavCredentialDAO', '/crypto', '/utils/D1SessionUtil']) {
       const source = `import { X } from '@dav/backend-data${local}';`;
@@ -231,5 +234,54 @@ describe('consumer rule overrides', () => {
   it('honours a repo-specific symbol rename', () => {
     const rules = mergeRules({ symbolRenames: { getBaseUrl: 'origin' } });
     expect(renameSymbols("import { getBaseUrl } from './base';", rules).output).toContain('origin');
+  });
+});
+
+describe('package-scoped renames', () => {
+  it('renames the free toErrorResponse imported from @rexezuge/http, and its bare uses', () => {
+    const source = [
+      "import { toErrorResponse, errorBody } from '@rexezuge/http';",
+      'const response = toErrorResponse(error, json);',
+      "describe('toErrorResponse', () => {});",
+    ].join('\n');
+    const result = renameSymbols(source);
+    expect(result.output).toBe(
+      [
+        "import { errorResponseFromUnknown, errorBody } from '@rexezuge/http';",
+        'const response = errorResponseFromUnknown(error, json);',
+        "describe('toErrorResponse', () => {});",
+      ].join('\n'),
+    );
+    expect(result.changes).toBe(2);
+  });
+
+  it('leaves members, declarations and keys of the same name alone', () => {
+    const source = [
+      "import { toErrorResponse } from '@rexezuge/http';",
+      'const payload = serviceError.toErrorResponse();',
+      'class Route { protected toErrorResponse(error: unknown) { return this.toErrorResponse(error); } }',
+      'const table = { toErrorResponse: 1 };',
+    ].join('\n');
+    const output = renameSymbols(source).output;
+    expect(output).toContain("import { errorResponseFromUnknown } from '@rexezuge/http';");
+    expect(output).toContain('serviceError.toErrorResponse()');
+    expect(output).toContain('protected toErrorResponse(error: unknown)');
+    expect(output).toContain('this.toErrorResponse(error)');
+    expect(output).toContain('{ toErrorResponse: 1 }');
+  });
+
+  it('keeps an alias and does not follow it', () => {
+    const source = "import { toErrorResponse as map } from '@rexezuge/http';\nmap(error, json);";
+    expect(renameSymbols(source).output).toBe("import { errorResponseFromUnknown as map } from '@rexezuge/http';\nmap(error, json);");
+  });
+
+  it('never touches a same-named import from any other module', () => {
+    const source = "import { toErrorResponse } from '@/errors/errorResponse';\nconst r = toErrorResponse(error);";
+    expect(renameSymbols(source).output).toBe(source);
+  });
+
+  it('merges consumer package renames per specifier', () => {
+    const rules = mergeRules({ packageRenames: { '@rexezuge/http': { errorBody: 'envelopeOf' } } });
+    expect(rules.packageRenames['@rexezuge/http']).toStrictEqual({ toErrorResponse: 'errorResponseFromUnknown', errorBody: 'envelopeOf' });
   });
 });

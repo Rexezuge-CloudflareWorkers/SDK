@@ -21,6 +21,10 @@
  * free function to leave alone. Running a member rename through the import pass
  * would rewrite an import of a symbol the kit does not export, which fails at
  * module resolution rather than at review.
+ *
+ * A third scope, `rules.packageRenames`, applies only to an import clause from
+ * the named specifier and to the bare uses of the binding it introduced — never
+ * to `x.name(` members (see `PACKAGE_SYMBOL_RENAMES`).
  */
 import { DEFAULT_RULES, type MergedRules } from './mapping';
 
@@ -92,5 +96,48 @@ export function renameSymbols(source: string, rules: MergedRules = DEFAULT_RULES
     });
   }
 
+  const scoped = renamePackageScoped(output, rules.packageRenames ?? {});
+  return { output: scoped.output, changes: changes + scoped.changes };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
+}
+
+function renamePackageScoped(source: string, table: Readonly<Record<string, Readonly<Record<string, string>>>>): SymbolRenameResult {
+  let output = source;
+  let changes = 0;
+  for (const [specifier, renames] of Object.entries(table)) {
+    const clause = new RegExp(String.raw`import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+(['"])${escapeRegExp(specifier)}\2`, 'g');
+    const followed: Record<string, string> = {};
+    output = output.replaceAll(clause, (match, names: string) => {
+      const renamed = names
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+          const [imported, alias] = entry.split(' as ', 2).map((part) => part.trim());
+          if (imported === undefined || !Object.hasOwn(renames, imported)) return entry;
+          changes += 1;
+          if (alias === undefined) followed[imported] = renames[imported];
+          return alias === undefined ? renames[imported] : `${renames[imported]} as ${alias}`;
+        });
+      return match.replace(names, () => ` ${renamed.join(', ')} `);
+    });
+    const names = Object.keys(followed);
+    if (names.length === 0) continue;
+    // Bare uses only: a `.toErrorResponse(` member, a quoted name, an object key
+    // or a declaration (`protected toErrorResponse(`) is another symbol.
+    output = output.replace(
+      new RegExp(
+        String.raw`(?<![.\w$'"])(?<!(?:public|protected|private|static|async|function|get|set)\s+)\b(${names.map(escapeRegExp).join('|')})\b(?!\s*:)`,
+        'g',
+      ),
+      (_match, name: string) => {
+        changes += 1;
+        return followed[name];
+      },
+    );
+  }
   return { output, changes };
 }

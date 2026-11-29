@@ -4,6 +4,7 @@ import { SubrequestBudgetExhaustedError } from '@rexezuge/errors';
 import { DatabaseError } from '@rexezuge/errors';
 import { D1_RETRY_DEFAULTS, executeWithRetry } from './D1Retry.ts';
 import type { D1PreparedStatement, D1Queryable, D1Result } from './D1Types.ts';
+import { assertSqlIdentifier, changesOf, statementTable } from './sqlStatement.ts';
 
 /**
  * A statement result plus the payload it produced, so the retry engine (which
@@ -295,6 +296,49 @@ abstract class BaseDAO {
   }
 
   /**
+   * One row by its key, or `null`. The metered, retried form of the free
+   * `findRowById` the Mail-* repos kept; identifiers are allow-listed.
+   */
+  protected async findRowById<T>(
+    table: string,
+    id: string | number,
+    options: { idColumn?: string; columns?: readonly string[] } = {},
+  ): Promise<T | null> {
+    const idColumn = options.idColumn ?? 'id';
+    assertSqlIdentifier(table, 'table');
+    assertSqlIdentifier(idColumn, 'idColumn');
+    const columns = options.columns ?? [];
+    for (const column of columns) assertSqlIdentifier(column, 'column');
+    const projection = columns.length > 0 ? columns.join(', ') : '*';
+    return this.first<T>(`SELECT ${projection} FROM ${table} WHERE ${idColumn} = ? LIMIT 1`, [id]);
+  }
+
+  /**
+   * Delete one bounded batch older than `cutoff` (exclusive); answers the count.
+   * The metered instance form of the static `deleteOlderThan`, and a runtime
+   * `PruningTarget` in one line. `extraCondition` is a trusted SQL fragment
+   * ANDed into the subquery (e.g. `status != 'running'`), never input.
+   */
+  protected async deleteRowsOlderThan(
+    table: string,
+    timeColumn: string,
+    cutoff: number | string,
+    limit: number,
+    options: { idColumn?: string; extraCondition?: string } = {},
+  ): Promise<number> {
+    const idColumn = options.idColumn ?? 'id';
+    assertSqlIdentifier(table, 'table');
+    assertSqlIdentifier(timeColumn, 'timeColumn');
+    assertSqlIdentifier(idColumn, 'idColumn');
+    const extra = options.extraCondition === undefined ? '' : ` AND (${options.extraCondition})`;
+    const result = await this.run(
+      `DELETE FROM ${table} WHERE ${idColumn} IN (SELECT ${idColumn} FROM ${table} WHERE ${timeColumn} < ?${extra} ORDER BY ${timeColumn} LIMIT ?)`,
+      [cutoff, limit],
+    );
+    return changesOf(result);
+  }
+
+  /**
    * Charge the meter and account a completed write against the schema's cost.
    */
   private accountWrite(sql: string, result: D1Result): WriteResult {
@@ -347,62 +391,7 @@ abstract class BaseDAO {
   }
 }
 
-/**
- * Allow-list one SQL identifier segment. Values never go through this — they
- * are always bound; this exists purely for the table/column names that
- * parameter binding cannot express.
- */
-function assertSqlIdentifier(value: string, label: string): void {
-  if (!/^[A-Z_]\w*$/i.test(value)) {
-    throw new Error(`Unsafe SQL identifier for ${label}: ${JSON.stringify(value)}`);
-  }
-}
-
-function changesOf(result: D1Result): number {
-  return (result.meta as { changes?: number })?.changes ?? 0;
-}
-
-/**
- * The write verb's table name, or `null` when the SQL does not name one.
- *
- * The verb is anchored at the **start** of the statement, after leading
- * whitespace and comments — a bare `/\bINSERT\s+INTO\s+(\w+)/` also matches a
- * verb quoted inside a string literal, and a table read out of a `SELECT`'s
- * projection is worse than no answer at all. An unreadable statement returns
- * `null` for the caller to charge the worst case against, rather than throwing:
- * accounting must not be the thing that turns a failed write into a crashed
- * request.
- */
-function statementTable(sql: string): string | null {
-  if (typeof sql !== 'string') return null;
-  let rest = sql.replace(/^\s+/, '');
-  // A `while` rather than a repeated strip: comments are the only noise, and a
-  // bounded loop cannot be made quadratic by a statement full of them.
-  while (rest.startsWith('--')) {
-    const newline = rest.indexOf('\n');
-    if (newline === -1) return null;
-    rest = rest.slice(newline + 1).replace(/^\s+/, '');
-  }
-  const verb = /^(?:INSERT|REPLACE|UPDATE|DELETE)\b/i.exec(rest);
-  if (!verb) return null;
-  rest = consume(rest.slice(verb[0].length));
-
-  // `INSERT OR REPLACE`, `UPDATE OR IGNORE` — a conflict clause between the verb and
-  // the table. This is why the parse is stepwise rather than one anchored pattern:
-  // a single pattern either grows a nested quantifier the complexity gate rejects,
-  // or drops the clause and reads `REPLACE` as a table name.
-  rest = consume(rest, /^(?:OR\s+[A-Z_]+\s+)?/i);
-  rest = consume(rest, /^(?:INTO\s+|FROM\s+)?/i);
-  return /^["`[]?([A-Z_]\w*)/i.exec(rest)?.[1] ?? null;
-}
-
-/**
- * Drop a leading match and the whitespace after it.
- */
-function consume(sql: string, pattern?: RegExp): string {
-  const matched = pattern?.exec(sql)?.[0] ?? '';
-  return sql.slice(matched.length).replace(/^\s+/, '');
-}
-
-export { BaseDAO, assertSqlIdentifier, statementTable };
+export { BaseDAO };
 export type { BilledRowsForTable, TrackedStatement, WriteResult };
+
+export { assertSqlIdentifier, statementTable } from './sqlStatement.ts';

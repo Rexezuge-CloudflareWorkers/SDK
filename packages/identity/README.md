@@ -34,10 +34,14 @@ const account = await resolveAccount(deps, 'user@example.com'); // ResolvedAccou
 ```ts
 import { UserDAO, UserEmailDAO } from '@rexezuge/identity';
 
-const users = new UserDAO(env.DB);
-const emails = new UserEmailDAO(env.DB);
+const users = new UserDAO(env.DB, meter); // meter optional: the invocation's SubrequestMeter
+const emails = new UserEmailDAO(env.DB, meter);
 await users.getById(account.id);
+
+const identity = new UserIdentityService({ DB: env.DB }, { meter }); // default DAOs are metered too
 ```
+
+Both DAOs take the invocation's `SubrequestMeter` as an optional second argument (unmetered when omitted), and `UserIdentityService` hands `deps.meter` to the DAOs it builds, so identity statements count against the same budget as every other DAO's.
 
 ## 3. Migrations
 
@@ -48,7 +52,15 @@ await applyIdentityMigrations(env.DB); // fresh install: users.sql
 await applyIdentityMigrations(env.DB, { upgrade: true }); // legacy DB: + upgrade-user-identity.sql (rerunnable)
 ```
 
-Executed through `@rexezuge/d1`'s splitter — one `batch()` per file, matching D1's own per-file apply, so a failure names its file. `IDENTITY_MIGRATIONS` / `IDENTITY_MIGRATION_SQL` carry the same pair as data for repos that apply migrations through their own runner. The upgrade backfills a verified registry row for every anchor, which is what lets pre-identity databases resolve addresses the old way until they migrate.
+Executed through `@rexezuge/d1`'s splitter — one `batch()` per file, matching D1's own per-file apply, so a failure names its file. `IDENTITY_MIGRATIONS` — the ordered `{ name, sql }` list — is the one canonical export for repos that apply migrations through their own runner. `IDENTITY_MIGRATION_SQL` (the same two strings keyed by file name) is `@deprecated` and removed in 2.0. The upgrade backfills a verified registry row for every anchor, which is what lets pre-identity databases resolve addresses the old way until they migrate.
+
+## Extending
+
+| Owned by the kit                                                                         | Yours                                                                        |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Resolution order, verified-only login, the frozen anchor, case normalisation, the schema | DAO factories (`UserIdentityDeps`), the meter, your own tables' backfill SQL |
+
+See [`docs/design-charter.md`](../../docs/design-charter.md).
 
 ---
 

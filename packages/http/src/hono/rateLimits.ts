@@ -1,0 +1,83 @@
+/**
+ * Rate-limit rules: the native `ratelimits` binding where configured, the kit's
+ * in-isolate limiter as the fallback (RFC 0001, backend conventions).
+ *
+ * Converged from the per-surface limiters in the four `HttpHardening.ts` copies
+ * and AWS-AccessBridge's `rateLimitHandler` (native binding, IP-keyed, before
+ * auth). The two disagreed about *when* a limiter runs, and both were right for
+ * their surface — so a rule declares its key and the key decides the slot:
+ *
+ * - `key: 'ip'` runs **before** auth. It protects the auth step itself (a PAT
+ *   lookup per request is a D1 spend an anonymous caller controls).
+ * - `key: 'identity'` (the default) runs **after** auth, keyed on
+ *   `AuthenticatedUserEmailAddress`. Installed before auth it would see no
+ *   identity and put every operator behind one NAT in a shared bucket.
+ */
+import type { MiddlewareHandler } from 'hono';
+import { clientIp, rateLimit } from '../rateLimit.ts';
+import type { RateLimitContext } from '../rateLimit.ts';
+
+/**
+The native `ratelimits` binding, structurally (Cloudflare's `RateLimit`).
+*/
+interface NativeRateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
+interface RateLimitRule<E> {
+  /**
+  The Hono path pattern the rule guards (`'/user/*'`).
+  */
+  path: string;
+  /**
+  The bucket namespace; two rules never share one.
+  */
+  keyPrefix: string;
+  /**
+  The in-isolate window. Mirror the binding's `period` when one is configured.
+  */
+  windowMs: number;
+  /**
+  The in-isolate budget, or a per-request resolver (`env` is not known at construction).
+  */
+  max: number | ((c: RateLimitContext) => number);
+  /**
+  What the bucket is keyed on, and therefore which slot the rule runs in.
+  */
+  key?: 'identity' | 'ip';
+  /**
+  The native binding, when configured. Absent → the in-isolate limiter answers.
+  */
+  binding?: (env: E) => NativeRateLimiter | undefined;
+}
+
+function throttledBody(retryAfter: number): { Exception: { Type: string; Message: string } } {
+  return { Exception: { Type: 'RateLimited', Message: `Too many requests. Retry after ${retryAfter}s.` } };
+}
+
+/**
+ * One rule's middleware. A native limiter that throws **fails open**, like the
+ * in-isolate limiter: a broken limiter must not become an outage.
+ */
+function rateLimitRule<E extends object>(rule: RateLimitRule<E>): MiddlewareHandler<{ Bindings: E }> {
+  const fallback = rateLimit({ windowMs: rule.windowMs, max: rule.max, keyPrefix: rule.keyPrefix });
+  const retryAfter = Math.max(1, Math.ceil(rule.windowMs / 1000));
+  return async (c, next): Promise<Response | void> => {
+    const native = rule.binding?.(c.env);
+    if (!native) return fallback(c, next);
+
+    const identity = rule.key === 'ip' ? undefined : (c.get('AuthenticatedUserEmailAddress' as never) as string | undefined);
+    const key = `${rule.keyPrefix}:${identity ?? `ip:${clientIp((name) => c.req.header(name))}`}`;
+    let allowed = true;
+    try {
+      allowed = (await native.limit({ key })).success;
+    } catch {
+      allowed = true;
+    }
+    if (!allowed) return c.json(throttledBody(retryAfter), 429, { 'Retry-After': String(retryAfter) });
+    await next();
+  };
+}
+
+export { rateLimitRule };
+export type { NativeRateLimiter, RateLimitRule };

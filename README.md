@@ -24,19 +24,23 @@ Nine frameworks lived as copies inside those repos and drifted. This repo holds
 their canonical, converged form. **The kit follows the best design; consuming
 repos adapt to it.**
 
+## Design charter
+
+The SDK is **strict** where the family pattern lives (lifecycles, invariants, error envelope, logging, metering) and **flexible** where repos add features (typed hooks, options, registries, injected ports, generics). Read [`docs/design-charter.md`](docs/design-charter.md) before adding or extending an API.
+
 ## Packages
 
-| Package              | Contents                                                                                                                                       |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@rexezuge/errors`   | Catalog-driven HTTP/service error taxonomy, retry markers, `toErrorResponse()`                                                                 |
-| `@rexezuge/runtime`  | DI `Container`/`Token`/`RequestScope`, `AppConfiguration`, `EnvParser`, base workers, logger, `KvCache`, scheduled-task base, redacting logger |
-| `@rexezuge/shared`   | Pure utilities (UUID, Timestamp, Crypto, Base64, cursor codec, SSRF policy, OAuth2 PKCE, …)                                                    |
-| `@rexezuge/i18n`     | Backend string bundle + 12-locale table + `getLocalizedStrings`                                                                                |
-| `@rexezuge/d1`       | D1 retry engine, error classifier, `BaseDAO`, AES-GCM                                                                                          |
-| `@rexezuge/identity` | `UserIdentityService`, user DAOs, canonical identity migrations + upgrade test                                                                 |
-| `@rexezuge/web`      | React UI primitives, hooks (`useNotice`, `useSpaLanguage`, `useCurrentUser`), API client                                                       |
-| `@rexezuge/http`     | Hono/chanfana layer: rate limiter, security headers, route bases, Cloudflare Access auth, error mapper                                         |
-| `@rexezuge/tooling`  | ESLint config factory, vitest/vite bases, scripts, GitHub Actions workflow templates                                                           |
+| Package              | Contents                                                                                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@rexezuge/errors`   | Catalog-driven HTTP/service error taxonomy, retry markers, `toErrorResponse()`                                                                                                                         |
+| `@rexezuge/runtime`  | DI `Container`/`Token`/`RequestScope`, `AppConfiguration`, `EnvParser`, base workers, `CronTasksDurableObject`, `AbstractPruningTask`, `EmailEventsDispatcher`, logger, `KvCache`, scheduled-task base |
+| `@rexezuge/shared`   | Pure utilities (UUID, Timestamp, Crypto, Base64, cursor codec, SSRF policy, OAuth2 PKCE, …)                                                                                                            |
+| `@rexezuge/i18n`     | Backend string bundle + 12-locale table + `getLocalizedStrings`                                                                                                                                        |
+| `@rexezuge/d1`       | D1 retry engine, error classifier, `BaseDAO`, `EncryptedDAO`, `BackgroundTaskRunDAO`, D1 Sessions bookmarks, AES-GCM                                                                                   |
+| `@rexezuge/identity` | `UserIdentityService`, user DAOs, canonical identity migrations + upgrade test                                                                                                                         |
+| `@rexezuge/web`      | React UI primitives, hooks (`useNotice`, `useSpaLanguage`, `useCurrentUser`), API client                                                                                                               |
+| `@rexezuge/http`     | Hono/chanfana layer: rate limiter, security headers, route bases, Cloudflare Access auth, error mapper                                                                                                 |
+| `@rexezuge/tooling`  | ESLint config factory, vitest/vite bases, scripts, GitHub Actions workflow templates                                                                                                                   |
 
 Packages are versioned in lockstep via Changesets; a single version covers all
 nine. See `.changeset/README.md` for how to add a changeset.

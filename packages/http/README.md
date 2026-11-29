@@ -15,21 +15,32 @@ So this is the one package that is framework-shaped, deliberately. Nothing in th
 other eight imports it, so a repo that wants the framework-free core can keep
 taking only that.
 
-It is shaped for Hono and chanfana, but it does not import either: every entry
-point takes a structural context type (see below). `hono` and `chanfana` are
-therefore **optional peer dependencies** — the app brings its own copy, and this
-package never pins or duplicates it. The only third-party runtime dependency is
-`jose` (Cloudflare Access JWT verification).
+It has two entry points:
+
+- **`@rexezuge/http`** (the root barrel) is **framework-free**. Every entry point
+  takes a structural context type (see below), so a bare-`Request` dispatcher (a
+  Durable Object, a route-table loop) can use it without Hono installed.
+- **`@rexezuge/http/hono`** is the Hono + chanfana app kernel: `createApiApp`,
+  `FamilyRoute`, `accessAuth` / `apiKeyAuth` and the hardening middleware.
+  Everything that imports `hono` or `chanfana` lives here, and nowhere else.
+
+`hono` and `chanfana` are **optional peer dependencies**: not needed for the root
+barrel, **required if you import `@rexezuge/http/hono`**. The app brings its own
+copy, and this package never pins or duplicates it. The only third-party runtime
+dependency is `jose` (Cloudflare Access JWT verification).
 
 ## What converged here
 
-| Module            | From                                                                                                       |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| `rateLimit`       | Edge-Sonic's — the copy that fixed the per-request sweep, the resolver `max`, and the `Retry-After` header |
-| `securityHeaders` | Four byte-identical copies, with the `no-store` predicate made a **required** argument                     |
-| `accessAuth`      | Edge-Sonic's — the copy that replaced a `ctx.access` branch that could never execute                       |
-| `ErrorMapper`     | Edge-Sonic's — split by surface, not by convenience                                                        |
-| `routeBase`       | All three incompatible shapes, with their shared parts converged                                           |
+| Module            | From                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| `rateLimit`       | Edge-Sonic's — the copy that fixed the per-request sweep, the resolver `max`, and the `Retry-After` header    |
+| `securityHeaders` | Four byte-identical copies, with the `no-store` predicate made a **required** argument                        |
+| `accessAuth`      | Edge-Sonic's — the copy that replaced a `ctx.access` branch that could never execute                          |
+| `ErrorMapper`     | Edge-Sonic's — split by surface, not by convenience                                                           |
+| `routeBase`       | All three incompatible shapes, with their shared parts converged                                              |
+| `requestGuards`   | `HttpHardening.ts` ×4, AWS-AccessBridge `RequestGuards.ts`, Image-Host's CSRF guard, Pigeongram's `origin.ts` |
+| `openApiErrors`   | AWS-AccessBridge's `exceptionResponses.ts`                                                                    |
+| `/hono`           | Each API worker's constructor stack, the seven `IBaseRoute.ts` copies, the `userAuthentication` middleware    |
 
 ## The three decisions worth knowing
 
@@ -71,6 +82,129 @@ const listVolumes = createRouteHandler(async (c) => c.json(await scope.get(Token
 A surface with its own wire envelope (Subsonic, CalDAV) supplies `onThrottled`
 and `toResponse`; everything else gets the canonical `{Exception:{Type,Message}}`
 dialect every SPA in the family decodes.
+
+## `@rexezuge/http/hono`: the app kernel
+
+A complete API worker. The entrypoint extends `AbstractEntrypointWorker`; its
+`onRequest` delegates to the app `createApiApp` built once in the constructor.
+
+```ts
+import { AbstractEntrypointWorker, createLogger } from '@rexezuge/runtime';
+import { isD1DailyLimitError, openSession, readBookmark, withBookmark } from '@rexezuge/d1';
+import { errorResponses } from '@rexezuge/http';
+import { accessAuth, apiKeyAuth, createApiApp, FamilyRoute } from '@rexezuge/http/hono';
+import type { ApiApp, FamilyContext, RouteResult } from '@rexezuge/http/hono';
+import { contentJson } from 'chanfana';
+import type { ValidatedData } from 'chanfana';
+import { z } from 'zod';
+
+const RenameVolume = {
+  request: { params: z.object({ id: z.string() }), body: contentJson(z.object({ name: z.string().min(1) })) },
+  responses: { '200': { description: 'Renamed' }, ...errorResponses({ 400: 'Invalid name', 404: 'No such volume' }) },
+};
+
+class RenameVolumeRoute extends FamilyRoute<typeof RenameVolume, Env> {
+  public override schema = RenameVolume;
+
+  protected async handleRequest(input: ValidatedData<typeof RenameVolume>, c: FamilyContext<Env>): Promise<RouteResult<{ id: string }>> {
+    await new VolumeDAO(c.env.DB).rename(c.get('AuthenticatedUserId'), input.params.id, input.body.name);
+    return { id: input.params.id };
+  }
+}
+
+class ApiWorker extends AbstractEntrypointWorker {
+  private readonly app: ApiApp<Env> = createApiApp<Env>({
+    logger: (env) => createLogger('api', 'Owner/Repo', env),
+    d1: { binding: 'DB', bookmarks: { openSession, readBookmark, withBookmark } },
+    errors: { dailyLimit: isD1DailyLimitError },
+    auth: {
+      '/user/*': accessAuth<Env>({
+        teamDomain: (env) => env.TEAM_DOMAIN,
+        policyAud: (env) => env.POLICY_AUD,
+        devBypass: (env) => ({ allowed: env.DEV_AUTH_EMAIL !== undefined, email: env.DEV_AUTH_EMAIL }),
+        resolveUserId: (email, c) => new UserIdentityService(deps(c.env)).resolveAccountId(email),
+      }),
+      '/api/*': apiKeyAuth<Env>({ verify: (c) => new PatService(c.env).principalFor(c.req.header('Authorization')) }),
+    },
+    rateLimits: [
+      { path: '/api/*', keyPrefix: 'api', windowMs: 60_000, max: 120, key: 'ip', binding: (env) => env.API_RATE_LIMITER },
+      { path: '/user/*', keyPrefix: 'user', windowMs: 60_000, max: 300 },
+    ],
+    routes: (app) => {
+      app.put('/user/volumes/:id', RenameVolumeRoute);
+    },
+  });
+
+  protected onRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return Promise.resolve(this.app.fetch(request, env, ctx));
+  }
+}
+
+export default ApiWorker;
+```
+
+### The fixed order (closed)
+
+| #   | Slot                    | Notes                                                                                 |
+| --- | ----------------------- | ------------------------------------------------------------------------------------- |
+| 1   | request id + logger     | `X-Request-Id` on every response; `c.get('logger')`                                   |
+| 2   | security headers        | wraps everything, so a 401/404/500 carries them; `/user/` and `/api/` `no-store`      |
+| 3   | CORS                    | only with `cors`; `X-Request-Id` always exposed                                       |
+| 4   | hardening               | method allow-list (405), body ceiling (413), JSON mutations (415), origin guard (403) |
+| 5   | D1 bookmarks            | `env[binding]` becomes the session for the rest of the chain                          |
+| 6   | `key: 'ip'` rate limits | before auth, so the auth step itself is throttled                                     |
+| 7   | `beforeAuth` hooks      | yours                                                                                 |
+| 8   | auth surfaces           | `accessAuth` (Access, `email_verified` always enforced), `apiKeyAuth` (a port)        |
+| 9   | identity rate limits    | keyed on the account; native `ratelimits` binding when configured                     |
+| 10  | `afterAuth` hooks       | yours: request scope, audit                                                           |
+| 11  | `routes(app)`           | yours                                                                                 |
+
+Anything that throws — a route, a guard, a hook — reaches `app.onError`, which
+maps it through the kit mapper to the `{Exception:{Type,Message}}` envelope: 4xx
+messages kept, 5xx masked, zod/chanfana validation → 400, a retryable
+`DatabaseError` → 503, a spent D1 allowance → 503 + `Retry-After`. The log line
+is a static message with `type`, `status` and `requestId` — never the caught value.
+An unmatched path is the `404 NotFound` envelope. `/docs` and `/openapi.json` are
+served unless `docs: false`.
+
+`FamilyVariables` is the typed context: `AuthenticatedUserEmailAddress`,
+`AuthenticatedUserId`, `requestId`, `logger`. Add your own with the second type
+parameter: `createApiApp<Env, { RequestScope: Scope }>()`.
+
+### `FamilyRoute`
+
+The converged chanfana route base. `handle()` is `@final`: it validates through
+the route's own `schema` (`getValidatedData`), calls `handleRequest(input, c)`,
+and shapes the result (a `Response` passes through, `null` is `204`, anything
+else is JSON). A failure goes through the same mapper as `onError`. A subclass
+that redeclares `handle` or `execute` is **refused at registration**
+(`assertFinalMembers` from `@rexezuge/shared`): chanfana constructs each route
+once when it is registered.
+
+## Extending
+
+| You want                                   | Door                                                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| Your own routes                            | `routes(app)`, or register on the returned app; `FamilyRoute.handleRequest`                            |
+| Middleware before / after authentication   | `hooks.beforeAuth` / `hooks.afterAuth` (a handler, or `{ path, handler }`)                             |
+| Another authenticated surface              | `auth: { '/partner/*': apiKeyAuth({ verify }) }`                                                       |
+| Your PAT / HMAC / path-key scheme          | `apiKeyAuth({ verify })` — return a principal or `null`; throw a `ServiceError` for 403                |
+| Map a verified address to your account     | `accessAuth({ resolveUserId })`                                                                        |
+| Extra trusted origins (Pages, custom host) | `hardening.origin.allowedOrigins` (a list, or `(env) => list`)                                         |
+| Uploads                                    | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes` |
+| Your logger / redacting sink               | `logger: (env, requestId) => createLogger(…, sink)`                                                    |
+| A protocol dialect (Subsonic, WebDAV)      | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                |
+| More context variables                     | the `V` type parameter                                                                                 |
+
+Closed, with no flag: the slot order, the error envelope and its masking, log
+redaction, `email_verified` enforcement, the origin guard on `/user/*`, the
+`@final` route `handle()`.
+
+## Renamed: `toErrorResponse` → `errorResponseFromUnknown`
+
+The free function collided with `ServiceError#toErrorResponse()` in
+`@rexezuge/errors`. `toErrorResponse` stays as a `@deprecated` alias and is removed
+in 2.0; the kit codemod rewrites imports from `@rexezuge/http` (and only those).
 
 ## Test seams
 

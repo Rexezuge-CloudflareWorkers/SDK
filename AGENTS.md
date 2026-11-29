@@ -41,10 +41,16 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Nine public packages in
 - `@rexezuge/tooling` must stay dependency-free except its declared `@rexezuge/d1`
   dep (used only by `scripts/backup/encrypt-backup.ts`); its ESLint/vitest/vite
   factories take consumer repos as arguments and never encode kit paths.
-- **No server framework outside `@rexezuge/http`.** `hono` and `chanfana` live
-  there and nowhere else, and that is what lets a consumer adopt
-  `shared`/`errors`/`runtime` without adopting a web framework. Do not let a
-  Hono or chanfana type leak into the other eight. A _client-side_ peer is a
+- **No server framework outside `@rexezuge/http/hono`.** `hono` and `chanfana`
+  are imported only under `packages/http/src/hono/` (the explicit `./hono`
+  exports entry) and nowhere else — not in the other eight packages, and not in
+  `http`'s own root barrel, which stays structural-types-only (the root
+  `eslint.config.mjs` enforces both). That is what lets a consumer adopt
+  `shared`/`errors`/`runtime`, or `http`'s framework-free guards and mapper,
+  without adopting a web framework. Both stay **optional peers** of `http`
+  (required by a repo that imports `/hono`) and devDependencies for its tests.
+  Do not let a Hono or chanfana type leak into the root barrel or the other
+  eight. A _client-side_ peer is a
   different question: `@rexezuge/web` peers on `react`, `react-dom` and
   `lucide-react`, because a UI kit that refuses to render an icon hands the
   duplication straight back to whoever adopts it.
@@ -52,6 +58,15 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Nine public packages in
   `useTranslation`.** The app owns its string catalogue. Icons are the exception,
   for the reason above — so the line is: **glyph in, string out.** Do not add a
   `react-i18next` dependency to this package.
+
+## Design charter (load-bearing)
+
+Every API is strict on its lifecycle and open on its extension points: see
+[`docs/design-charter.md`](docs/design-charter.md). Public entry methods are
+`@final` (new bases refuse an override at construction via `assertFinalMembers`);
+features go in through `protected` hooks, options, registries, injected ports and
+type parameters. Error envelope, log redaction, run bookkeeping, expiry and
+metering are never optional. Each package README carries an **Extending** section.
 
 ## Null and undefined (load-bearing)
 

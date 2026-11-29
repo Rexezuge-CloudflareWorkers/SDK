@@ -30,8 +30,26 @@
  * `NotFoundError` maps to 404 and stays 404. A surface that needs a protocol code
  * for absence (Subsonic's `code=70`) supplies its own mapper; this one does not
  * second-guess the taxonomy into something a client can misread.
+ *
+ * ## What else converged here
+ *
+ * Zod and chanfana validation failures (a 400 naming the first issue), raw `D1_`
+ * errors (a masked `DatabaseError`), a retryable `DatabaseError` (503) and a spent
+ * D1 daily allowance (503 + `Retry-After`, through the {@link DailyLimitDetector}
+ * port) — the union of Edge-Git, Edge-Sonic, Durable-DAV-Router and Mail-Meow's
+ * boundary mappers. See `errorClassification.ts`.
  */
-import { ServiceError } from '@rexezuge/errors';
+import { DatabaseError, ServiceError } from '@rexezuge/errors';
+import { SYSTEM_CLOCK } from '@rexezuge/shared';
+import type { Clock } from '@rexezuge/shared';
+import { catalogMessageFor, MappedServiceError, toServiceError } from './errorClassification.ts';
+
+/**
+ * A D1 daily-allowance detector, structurally: `@rexezuge/d1`'s
+ * `isD1DailyLimitError` satisfies it. A port rather than an import because
+ * `http` may only depend on `errors` and `shared`.
+ */
+type DailyLimitDetector = (error: unknown) => { readonly resetsAt: number } | null;
 
 interface ErrorMapperOptions {
   /**
@@ -47,19 +65,32 @@ interface ErrorMapperOptions {
   Adds headers to the response (e.g. `Retry-After` on a 429).
   */
   headers?(status: number, error: ServiceError): Record<string, string>;
+  /**
+   * Recognise a spent D1 daily allowance (pass `isD1DailyLimitError` from
+   * `@rexezuge/d1`). Such a failure answers `503 ServiceUnavailable` with a
+   * `Retry-After` until the reset, so a client does not retry straight into it.
+   */
+  dailyLimit?: DailyLimitDetector;
+  /**
+  The clock `Retry-After` is computed against. Defaults to the system clock.
+  */
+  clock?: Clock;
+}
+
+/**
+What a caught value becomes on the wire, before any framework writes it.
+*/
+interface MappedError {
+  status: number;
+  body: { Exception: { Type: string; Message: string } };
+  headers: Record<string, string>;
+  /**
+  The taxonomy error the body was built from — for logging its `type`, never its message.
+  */
+  error: ServiceError;
 }
 
 const INTERNAL_SERVER_MESSAGE = 'The server encountered an internal error and was unable to complete your request.';
-
-/**
- * Normalize an unknown catch value into the taxonomy.
- *
- * Re-wrapping a `ServiceError` would bury its context, so it passes through
- * untouched and the caller can rely on `instanceof` downstream.
- */
-function toServiceError(error: unknown): ServiceError {
-  return error instanceof ServiceError ? error : ServiceError.from(error);
-}
 
 /**
  * The canonical wire body.
@@ -78,26 +109,74 @@ function errorBody(error: ServiceError): { Exception: { Type: string; Message: s
 }
 
 /**
+ * A transient D1 failure is a 503, not a 500: `retryable` already says a retry
+ * is meaningful, and a 500 tells a client the opposite. A spent daily allowance
+ * is a 503 with a known wait.
+ */
+function refine(
+  error: unknown,
+  serviceError: ServiceError,
+  options: ErrorMapperOptions,
+): { error: ServiceError; retryAfter: number | null } {
+  const limit = options.dailyLimit?.(error) ?? null;
+  if (limit !== null) {
+    const now = (options.clock ?? SYSTEM_CLOCK).now();
+    const unavailable = new MappedServiceError(503, 'ServiceUnavailable', catalogMessageFor('ServiceUnavailable'), {
+      cause: error,
+      expose: true,
+    });
+    return { error: unavailable, retryAfter: Math.max(1, Math.ceil((limit.resetsAt - now) / 1000)) };
+  }
+  if (serviceError instanceof DatabaseError && serviceError.retryable) {
+    return { error: new MappedServiceError(503, 'ServiceUnavailable', serviceError.message, { cause: error }), retryAfter: null };
+  }
+  return { error: serviceError, retryAfter: null };
+}
+
+/**
+ * Map a caught value to its status, envelope and headers, framework-free.
+ *
+ * The one decision table behind `errorResponseFromUnknown`, the `/hono`
+ * `onError` handler and `FamilyRoute`, so a failure answers identically
+ * whichever layer caught it.
+ */
+function mapError(error: unknown, options: ErrorMapperOptions = {}): MappedError {
+  const refined = refine(error, toServiceError(error), options);
+  const serviceError = refined.error;
+  const status = serviceError.status || options.fallbackStatus || 500;
+  const headers = { ...options.headers?.(status, serviceError) };
+  if (refined.retryAfter !== null) headers['Retry-After'] = String(refined.retryAfter);
+  return { status, body: errorBody(serviceError), headers, error: serviceError };
+}
+
+/**
  * Map a caught value to a `Response`.
  *
  * The `json`-shaped callback is injected rather than imported from Hono so this
  * module stays free of the `Context` generic: a caller passes its own `c.json`,
  * which is what makes it usable from a bare-`Request` dispatcher as well.
+ *
+ * Named for what it accepts: `ServiceError#toErrorResponse()` in
+ * `@rexezuge/errors` is a different function (a payload, not a `Response`).
  */
-function toErrorResponse(
+function errorResponseFromUnknown(
   error: unknown,
   json: (body: unknown, status: number, headers?: Record<string, string>) => Response,
   options: ErrorMapperOptions = {},
 ): Response {
-  const serviceError = toServiceError(error);
-  const status = serviceError.status || options.fallbackStatus || 500;
-
-  const custom = options.toResponse?.(serviceError, status);
+  const mapped = mapError(error, options);
+  const custom = options.toResponse?.(mapped.error, mapped.status);
   if (custom) return custom;
-
-  const headers = options.headers?.(status, serviceError) ?? {};
-  return json(errorBody(serviceError), status, headers);
+  return json(mapped.body, mapped.status, mapped.headers);
 }
 
-export { errorBody, toErrorResponse, toServiceError, INTERNAL_SERVER_MESSAGE };
-export type { ErrorMapperOptions };
+/**
+ * @deprecated Renamed to {@link errorResponseFromUnknown}: the old name collides
+ * with `ServiceError#toErrorResponse` in `@rexezuge/errors`. Removed in 2.0; the
+ * kit codemod rewrites imports from `@rexezuge/http`.
+ */
+const toErrorResponse: typeof errorResponseFromUnknown = errorResponseFromUnknown;
+
+export { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, INTERNAL_SERVER_MESSAGE };
+export { toServiceError } from './errorClassification.ts';
+export type { DailyLimitDetector, ErrorMapperOptions, MappedError };

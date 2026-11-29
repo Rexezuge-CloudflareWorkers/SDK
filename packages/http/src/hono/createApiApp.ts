@@ -1,0 +1,199 @@
+/**
+ * `createApiApp` — the family API worker's Hono + chanfana app, pre-wired.
+ *
+ * Every family worker hand-assembled the same stack in its constructor, and each
+ * assembly had its own ordering bug: a limiter installed before auth (per-IP
+ * buckets for an office NAT), security headers registered after a middleware
+ * that returns early (no headers on the 401), no `onError` (a text 500 the SPA
+ * cannot parse), a D1 session opened by mutating the shared `env`. The order is
+ * the kit's now, and it is **closed**:
+ *
+ * | #  | Slot                    | Why here                                                         |
+ * | -- | ----------------------- | ---------------------------------------------------------------- |
+ * | 1  | request id + logger     | everything after can log and correlate                           |
+ * | 2  | security headers        | wraps the rest, so a 401/404/500 leaves with them                |
+ * | 3  | CORS (option)           | a preflight answers before any guard or auth                     |
+ * | 4  | hardening               | method, body size, JSON content type, origin guard: cheap, no I/O |
+ * | 5  | D1 bookmarks (option)   | auth's account lookup already reads through the session          |
+ * | 6  | `ip` rate limits        | throttle before the auth step spends D1 on an anonymous caller   |
+ * | 7  | `beforeAuth` hooks      | your middleware that must see the request unauthenticated        |
+ * | 8  | auth surfaces           | `accessAuth` on `/user/*`, `apiKeyAuth` on `/api/*`, …           |
+ * | 9  | `identity` rate limits  | keyed on the account, which only exists after 8                  |
+ * | 10 | `afterAuth` hooks       | your middleware that needs the account (request scope, audit)    |
+ * | 11 | `routes(app)`           | your routes                                                      |
+ *
+ * plus `onError` (the kit mapper → `{Exception:{Type,Message}}`), `notFound` (the
+ * same envelope) and `/docs` + `/openapi.json` (option).
+ */
+import { fromHono } from 'chanfana';
+import type { HonoOpenAPIRouterType, RouterOptions } from 'chanfana';
+import { Hono } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
+import { cors } from 'hono/cors';
+import { securityHeaders, sensitivePaths } from '../securityHeaders.ts';
+import type { ErrorMapperOptions } from '../ErrorMapper.ts';
+import { d1Bookmarks } from './bookmarks.ts';
+import type { D1BookmarkOptions } from './bookmarks.ts';
+import { createErrorHandler, createNotFoundHandler } from './errorHandler.ts';
+import { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
+import type { HardeningOptions } from './hardening.ts';
+import { rateLimitRule } from './rateLimits.ts';
+import type { RateLimitRule } from './rateLimits.ts';
+import { requestContext } from './requestContext.ts';
+import type { RequestContextOptions } from './requestContext.ts';
+import type { FamilyEnv } from './types.ts';
+
+type ApiApp<E extends object, V extends object = object> = HonoOpenAPIRouterType<FamilyEnv<E, V>>;
+
+type CorsOptions = NonNullable<Parameters<typeof cors>[0]>;
+
+interface DocsOptions {
+  /**
+  Defaults to `/docs`.
+  */
+  url?: string;
+  /**
+  Defaults to `/openapi.json`.
+  */
+  openapiUrl?: string;
+  /**
+  The OpenAPI document's `info`.
+  */
+  info?: { title: string; version: string; description?: string };
+}
+
+interface ApiAppOptions<E extends object, V extends object = object> extends RequestContextOptions<E> {
+  /**
+   * The paths whose responses get `Cache-Control: no-store`. Defaults to
+   * `['/user/', '/api/']`: both surfaces carry credentials or account data.
+   */
+  sensitivePaths?: readonly string[];
+  /**
+  Hono `cors()` options. Off unless given. `X-Request-Id` is always exposed.
+  */
+  cors?: CorsOptions;
+  /**
+  Tunes the hardening slot. The guards themselves are not optional.
+  */
+  hardening?: HardeningOptions<E>;
+  /**
+  Open a D1 session per request and round-trip its bookmark.
+  */
+  d1?: D1BookmarkOptions;
+  /**
+  Rate-limit rules; each rule's `key` decides its slot (6 or 9).
+  */
+  rateLimits?: readonly RateLimitRule<E>[];
+  /**
+   * The authenticated surfaces: a path pattern → its auth middleware, e.g.
+   * `{ '/user/*': accessAuth({...}), '/api/*': apiKeyAuth({...}) }`.
+   */
+  auth?: Readonly<Record<string, MiddlewareHandler<FamilyEnv<E, V>>>>;
+  /**
+  Your middleware, at the two documented slots. Each entry mounts on `path` (default `*`).
+  */
+  hooks?: {
+    beforeAuth?: readonly AppHook<E, V>[];
+    afterAuth?: readonly AppHook<E, V>[];
+  };
+  /**
+  Options for the error boundary (`dailyLimit`, `headers`, a surface `toResponse`).
+  */
+  errors?: ErrorMapperOptions;
+  /**
+  `/docs` and `/openapi.json`. Pass `false` to serve neither.
+  */
+  docs?: DocsOptions | false;
+  /**
+  Register your routes. Runs last, after every kit slot.
+  */
+  routes?: (app: ApiApp<E, V>) => void;
+}
+
+type AppHook<E extends object, V extends object> =
+  MiddlewareHandler<FamilyEnv<E, V>> | { path: string; handler: MiddlewareHandler<FamilyEnv<E, V>> };
+
+/**
+The context key `FamilyRoute` reads the app's mapper options from.
+*/
+const ERROR_OPTIONS_KEY = 'errorMapperOptions';
+
+const DEFAULT_ORIGIN_PATHS: readonly string[] = ['/user/*'];
+const DEFAULT_CONTENT_TYPE_PATHS: readonly string[] = ['/user/*', '/api/*'];
+
+function mountHooks<E extends object, V extends object>(hono: Hono<FamilyEnv<E, V>>, hooks: readonly AppHook<E, V>[] | undefined): void {
+  for (const hook of hooks ?? []) {
+    if (typeof hook === 'function') hono.use('*', hook);
+    else hono.use(hook.path, hook.handler);
+  }
+}
+
+function routerOptions(docs: DocsOptions | false | undefined): RouterOptions {
+  if (docs === false) return { docs_url: null, openapi_url: null, redoc_url: null, raiseOnError: true };
+  return {
+    docs_url: docs?.url ?? '/docs',
+    openapi_url: docs?.openapiUrl ?? '/openapi.json',
+    redoc_url: null,
+    raiseOnError: true,
+    ...(docs?.info && { schema: { info: docs.info } }),
+  };
+}
+
+/**
+ * Slots 1–5: identity of the request, headers, CORS, the guards, the session.
+ */
+function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<E, V>>, options: ApiAppOptions<E, V>): void {
+  hono.use('*', requestContext<E, V>(options));
+  hono.use('*', async (c, next) => {
+    (c as unknown as Context).set(ERROR_OPTIONS_KEY, options.errors ?? {});
+    await next();
+  });
+  hono.use('*', securityHeaders(sensitivePaths(...(options.sensitivePaths ?? ['/user/', '/api/']))) as unknown as MiddlewareHandler);
+  if (options.cors) {
+    const exposeHeaders = [...new Set([...(options.cors.exposeHeaders ?? []), 'X-Request-Id'])];
+    hono.use('*', cors({ ...options.cors, exposeHeaders }));
+  }
+
+  const hardening = options.hardening ?? {};
+  hono.use('*', methodGuard(hardening.methods));
+  hono.use('*', bodyLimitGuard(hardening.maxBodyBytes));
+  for (const path of hardening.contentType?.paths ?? DEFAULT_CONTENT_TYPE_PATHS) {
+    hono.use(path, contentTypeGuard(hardening.contentType?.allowed));
+  }
+  for (const path of hardening.origin?.paths ?? DEFAULT_ORIGIN_PATHS) {
+    hono.use(path, originGuard<E>(hardening.origin));
+  }
+
+  if (options.d1) {
+    for (const path of options.d1.paths ?? ['*']) hono.use(path, d1Bookmarks<E>(options.d1));
+  }
+}
+
+/**
+ * Build the app. The returned value is the chanfana router: register routes on
+ * it (or in `routes`), and hand `app.fetch` the request from your entrypoint's
+ * `onRequest`.
+ */
+function createApiApp<E extends object, V extends object = object>(options: ApiAppOptions<E, V> = {}): ApiApp<E, V> {
+  const hono = new Hono<FamilyEnv<E, V>>();
+  hono.onError(createErrorHandler(options.errors));
+  hono.notFound(createNotFoundHandler());
+
+  mountPlatform(hono, options);
+
+  const rules = options.rateLimits ?? [];
+  const ipRules = rules.filter((entry) => entry.key === 'ip');
+  const identityRules = rules.filter((entry) => entry.key !== 'ip');
+  for (const rule of ipRules) hono.use(rule.path, rateLimitRule<E>(rule));
+  mountHooks(hono, options.hooks?.beforeAuth);
+  for (const [path, middleware] of Object.entries(options.auth ?? {})) hono.use(path, middleware);
+  for (const rule of identityRules) hono.use(rule.path, rateLimitRule<E>(rule));
+  mountHooks(hono, options.hooks?.afterAuth);
+
+  const app = fromHono(hono, routerOptions(options.docs)) as ApiApp<E, V>;
+  options.routes?.(app);
+  return app;
+}
+
+export { createApiApp, ERROR_OPTIONS_KEY };
+export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions };

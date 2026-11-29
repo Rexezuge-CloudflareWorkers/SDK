@@ -1,0 +1,40 @@
+/**
+ * `@rexezuge/http/hono` — the Hono + chanfana app kernel.
+ *
+ * Everything in `@rexezuge/http` that imports `hono` or `chanfana` lives here,
+ * so the root barrel stays framework-free. `hono` and `chanfana` are optional
+ * peers of the package and **required** by a repo that imports this subpath.
+ *
+ * | Export                          | Replaces                                                                 |
+ * | ------------------------------- | ------------------------------------------------------------------------ |
+ * | `createApiApp`                  | each API worker's hand-assembled constructor stack                       |
+ * | `FamilyRoute`                   | the seven `endpoints/IBaseRoute.ts` copies                               |
+ * | `accessAuth` / `apiKeyAuth`     | `MiddlewareHandlers.userAuthentication()` and the PAT/API-key middleware |
+ * | `originGuard`, `contentTypeGuard`, `bodyLimitGuard`, `methodGuard` | `HttpHardening.ts` ×4, `RequestGuards.ts`, Image-Host's CSRF guard |
+ * | `d1Bookmarks`                   | the `onRequest` D1-session blocks                                        |
+ * | `createErrorHandler`            | the hand-built `{Exception}` envelopes and Hono's text 500               |
+ */
+export { createApiApp } from './createApiApp.ts';
+export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions } from './createApiApp.ts';
+
+export { FamilyRoute } from './FamilyRoute.ts';
+export type { RouteResult } from './FamilyRoute.ts';
+
+export { accessAuth, apiKeyAuth } from './auth.ts';
+export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiPrincipal, ResolvedUser } from './auth.ts';
+
+export { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
+export type { ContentTypePolicy, HardeningOptions, OriginPolicy } from './hardening.ts';
+
+export { d1Bookmarks } from './bookmarks.ts';
+export type { BookmarkPort, BookmarkSession, BookmarkSource, D1BookmarkOptions } from './bookmarks.ts';
+
+export { rateLimitRule } from './rateLimits.ts';
+export type { NativeRateLimiter, RateLimitRule } from './rateLimits.ts';
+
+export { createErrorHandler, createNotFoundHandler, respondWithError } from './errorHandler.ts';
+
+export { consoleLogger, requestContext, REQUEST_ID_HEADER } from './requestContext.ts';
+export type { RequestContextOptions } from './requestContext.ts';
+
+export type { FamilyContext, FamilyEnv, FamilyMiddleware, FamilyVariables, FromEnv, HttpLogger } from './types.ts';

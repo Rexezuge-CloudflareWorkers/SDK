@@ -1,6 +1,6 @@
 /**
  * `@rexezuge/runtime` — the platform foundation layer: DI, configuration,
- * worker bases, logger, KV cache. Zero dependencies (the one platform import
+ * worker bases, the cron Durable Object, logger, KV cache. Zero dependencies (the one platform import
  * is type-only, resolved through each consumer's generated wrangler types).
  */
 
@@ -41,6 +41,28 @@ export {
 } from './kv/index.ts';
 export type { KvDomainDef, KvDomainName, KvDomains, KvNamespaceLike, KvPutOptions, SubrequestMeterLike } from './kv/index.ts';
 export { AbstractScheduledTask, TaskRegistry } from './scheduled/index.ts';
+export { AbstractPruningTask, DEFAULT_PRUNE_BATCH_SIZE, DEFAULT_PRUNE_MAX_BATCHES } from './scheduled/AbstractPruningTask.ts';
+export type { PruningBudget, PruningDetails, PruningStopReason, PruningTarget } from './scheduled/AbstractPruningTask.ts';
+export {
+  CRON_TASKS_INSTANCE_NAME,
+  CRON_TASKS_RUN_PATH,
+  CRON_TASKS_RUN_URL,
+  CronRunError,
+  CronTasksDurableObject,
+  DEFAULT_MAX_RUN_AGE_MS,
+  dispatchCronToDurableObject,
+} from './cron/index.ts';
+export type {
+  CronDispatchOptions,
+  CronDispatchResult,
+  CronRunContext,
+  CronRunRequestBody,
+  CronRunStatus,
+  DurableObjectNamespaceLike,
+  DurableObjectStubLike,
+} from './cron/index.ts';
+export { EmailEventsDispatcher, WORKFLOW_INSTANCE_ID_MAX_LENGTH } from './email/EmailEventsDispatcher.ts';
+export type { QueueBatchLike, QueueMessageLike, WorkflowBindingLike, WorkflowCreateOptionsLike } from './email/EmailEventsDispatcher.ts';
 export type {
   ApplicationRunHandle,
   ExecutionContextLike,

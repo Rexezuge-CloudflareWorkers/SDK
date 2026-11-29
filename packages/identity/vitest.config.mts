@@ -17,7 +17,7 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.test.ts'],
       reporter: ['text-summary'],
-      thresholds: { statements: 79, branches: 71, functions: 85, lines: 81 },
+      thresholds: { statements: 81, branches: 71, functions: 85, lines: 84 },
     },
   },
 });

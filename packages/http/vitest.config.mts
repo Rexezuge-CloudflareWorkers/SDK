@@ -6,9 +6,9 @@ import { defineConfig } from 'vitest/config';
  *
  * Node, not workerd: the pieces worth testing here are the bucket store, the
  * client-IP derivation, the Retry-After arithmetic, and the header table — all
- * plain functions. The Hono context is a structural type this package accepts
- * rather than constructs, so a `Context` double is enough and the Workers pool
- * would buy nothing here.
+ * plain functions, and the `/hono` kernel is exercised through real Hono apps
+ * via `app.request()` (hono and chanfana are devDependencies), which run in Node
+ * as well — the Workers pool would buy nothing here.
  */
 export default defineConfig({
   test: {
@@ -22,7 +22,7 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.test.ts'],
       reporter: ['text-summary'],
-      thresholds: { statements: 87, branches: 82, functions: 89, lines: 87 },
+      thresholds: { statements: 94, branches: 90, functions: 96, lines: 94 },
     },
   },
 });
