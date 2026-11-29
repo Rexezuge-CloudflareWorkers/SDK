@@ -1,0 +1,161 @@
+/**
+ * The backend half of `@rexezuge/contracts`: an endpoint becomes a chanfana
+ * route on the family app.
+ *
+ * ## Why here, and why `http` depends on `contracts`
+ *
+ * The adapter needs chanfana (`contentJson`, `OpenAPIRoute`), and the kit's rule
+ * is that `hono`/`chanfana` are imported under `packages/http/src/hono/` and
+ * nowhere else. So the adapter lives in `/hono`, and `http` takes a dependency on
+ * `contracts`, a framework-free package that depends on neither `http` nor
+ * `web`. The graph stays acyclic: `errors`/`shared` → `contracts` → `http` →
+ * `web`. The other direction (a `/hono` subpath inside `contracts`) would have
+ * put a second framework package in the kit.
+ *
+ * ## Closed
+ *
+ * - The route's chanfana `schema` is **derived** from the endpoint: request
+ *   `params`/`query`/`body`, the success response (`200` + the response schema,
+ *   or `204`), and every documented error as the kit's `{Exception}` envelope
+ *   (`errorResponses`). There is no second hand-written schema to drift.
+ * - The route is a `FamilyRoute`, so validation, result shaping and error
+ *   mapping are the kit's `@final` `handle()`.
+ * - **Fail-closed auth.** An `access`/`apiKey` endpoint answers `401` when no
+ *   auth middleware set `AuthenticatedUserId`, so forgetting to mount
+ *   `accessAuth` on a path does not publish an authenticated route.
+ * - `registerContract` refuses a missing or an unknown handler at startup.
+ *
+ * ## Open
+ *
+ * The handler, the app (`E`, `V`), and `schemaFromEndpoint` for a hand-written
+ * `FamilyRoute` subclass that needs `errorMapping()` or a raw `Response`.
+ */
+import { contentJson } from 'chanfana';
+import type { OpenAPIRoute, OpenAPIRouteSchema, ResponseConfig, ValidatedData } from 'chanfana';
+import { UnauthorizedError } from '@rexezuge/errors';
+import type { Contract, ContractEndpoints, Endpoint, EndpointResult, EndpointServerInput } from '@rexezuge/contracts';
+import { errorResponses } from '../openApiErrors.ts';
+import type { ApiApp } from './createApiApp.ts';
+import { FamilyRoute } from './FamilyRoute.ts';
+import type { RouteResult } from './FamilyRoute.ts';
+import type { FamilyContext } from './types.ts';
+
+/**
+ * Your implementation of one endpoint. `input` is the validated request (zod
+ * output), and the return value is the response schema's input, `null` for a
+ * `204` endpoint, or a `Response` you built yourself.
+ */
+type EndpointHandler<EP extends Endpoint, E extends object = object, V extends object = object> = (
+  input: EndpointServerInput<EP>,
+  c: FamilyContext<E, V>,
+) => Promise<RouteResult<EndpointResult<EP>>>;
+
+/**
+One handler per contract endpoint, by name. A missing key is a compile error.
+*/
+type ContractHandlers<C extends ContractEndpoints, E extends object = object, V extends object = object> = {
+  [K in keyof C]: EndpointHandler<C[K], E, V>;
+};
+
+/**
+ * A route class, in the type chanfana's `app.get(path, Route)` accepts. It is
+ * constructed once, at registration.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- chanfana's own registration parameter type
+type EndpointRoute = typeof OpenAPIRoute<any>;
+
+/**
+ * The chanfana schema for an endpoint: request, success and error responses.
+ */
+function schemaFromEndpoint(endpoint: Endpoint): OpenAPIRouteSchema {
+  const request: NonNullable<OpenAPIRouteSchema['request']> = {};
+  if (endpoint.params !== undefined) request.params = endpoint.params;
+  if (endpoint.query !== undefined) request.query = endpoint.query;
+  if (endpoint.body !== undefined) request.body = contentJson(endpoint.body);
+
+  const success: Record<string, ResponseConfig> =
+    endpoint.response === null
+      ? { '204': { description: 'No Content' } }
+      : { '200': { description: endpoint.summary ?? 'OK', ...contentJson(endpoint.response) } };
+  const errors = Object.assign(
+    {},
+    ...endpoint.errorResponses.map(({ status, description }) =>
+      errorResponses(description === null ? [status] : { [status]: description }),
+    ),
+  ) as ReturnType<typeof errorResponses>;
+
+  return {
+    ...(endpoint.summary !== undefined && { summary: endpoint.summary }),
+    ...(endpoint.description !== undefined && { description: endpoint.description }),
+    ...(endpoint.tags !== undefined && { tags: [...endpoint.tags] }),
+    request,
+    responses: { ...success, ...errors },
+  };
+}
+
+/**
+ * One endpoint as a route class: `app.get(endpoint.path, routeFromEndpoint(endpoint, handler))`.
+ * Prefer `registerContract`, which also checks the method and path for you.
+ */
+function routeFromEndpoint<EP extends Endpoint, E extends object = object, V extends object = object>(
+  endpoint: EP,
+  handler: EndpointHandler<EP, E, V>,
+): EndpointRoute {
+  const schema = schemaFromEndpoint(endpoint);
+  const authenticated = endpoint.auth !== 'public';
+
+  class ContractRoute extends FamilyRoute<OpenAPIRouteSchema, E, V> {
+    public override schema = schema;
+
+    protected async handleRequest(input: ValidatedData<OpenAPIRouteSchema>, c: FamilyContext<E, V>): Promise<RouteResult<unknown>> {
+      // Read loosely on purpose: the variable is typed as always present, and
+      // this is the check that it really is.
+      if (authenticated && !(c.get('AuthenticatedUserId') as string | undefined)) throw new UnauthorizedError();
+      const validated = input as { params?: unknown; query?: unknown; body?: unknown };
+      const slots: Record<string, unknown> = {};
+      if (endpoint.params !== undefined) slots.params = validated.params;
+      if (endpoint.query !== undefined) slots.query = validated.query;
+      if (endpoint.body !== undefined) slots.body = validated.body;
+      const result = await handler(slots as EndpointServerInput<EP>, c);
+      // A 204 endpoint answers 204 whatever the handler returned, unless it
+      // built its own Response.
+      if (endpoint.response === null && !(result instanceof Response)) return null;
+      return result;
+    }
+  }
+  Object.defineProperty(ContractRoute, 'name', { value: `${endpoint.method} ${endpoint.path}` });
+  return ContractRoute;
+}
+
+type Register = (path: string, route: unknown) => unknown;
+
+/**
+ * Register every endpoint of a contract. `handlers` must name exactly the
+ * contract's endpoints: the type requires every key, and a missing or an extra
+ * key also throws a `TypeError` here, at startup.
+ *
+ * ```ts
+ * createApiApp<Env>({ routes: (app) => registerContract(app, itemsContract, { getItem, listItems, renameItem }) });
+ * ```
+ */
+function registerContract<E extends object, V extends object, C extends ContractEndpoints>(
+  app: ApiApp<E, V>,
+  contract: Contract<C>,
+  handlers: ContractHandlers<C, E, V>,
+): void {
+  const names = Object.keys(contract);
+  const missing = names.filter((name) => typeof (handlers as Record<string, unknown>)[name] !== 'function');
+  if (missing.length > 0) throw new TypeError(`registerContract: no handler for ${missing.join(', ')}`);
+  const unknown = Object.keys(handlers).filter((name) => !Object.hasOwn(contract, name));
+  if (unknown.length > 0) throw new TypeError(`registerContract: ${unknown.join(', ')} is not in the contract`);
+
+  const router = app as unknown as Record<string, Register>;
+  for (const name of names) {
+    const endpoint = contract[name] as Endpoint;
+    const handler = (handlers as Record<string, EndpointHandler<Endpoint, E, V>>)[name];
+    router[endpoint.method.toLowerCase()]?.call(app, endpoint.path, routeFromEndpoint(endpoint, handler));
+  }
+}
+
+export { registerContract, routeFromEndpoint, schemaFromEndpoint };
+export type { ContractHandlers, EndpointHandler, EndpointRoute };

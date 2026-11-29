@@ -41,6 +41,7 @@ dependency is `jose` (Cloudflare Access JWT verification).
 | `requestGuards`   | `HttpHardening.ts` ×4, AWS-AccessBridge `RequestGuards.ts`, Image-Host's CSRF guard, Pigeongram's `origin.ts` |
 | `openApiErrors`   | AWS-AccessBridge's `exceptionResponses.ts`                                                                    |
 | `/hono`           | Each API worker's constructor stack, the seven `IBaseRoute.ts` copies, the `userAuthentication` middleware    |
+| `/hono` contracts | One route class plus a hand-copied `apps/web/src/types.ts` entry per endpoint                                 |
 
 ## The three decisions worth knowing
 
@@ -184,11 +185,43 @@ that redeclares `handle` or `execute` is **refused at registration**
 (`assertFinalMembers` from `@rexezuge/shared`): chanfana constructs each route
 once when it is registered.
 
+### Contracts: `registerContract` / `routeFromEndpoint`
+
+An endpoint from `@rexezuge/contracts` becomes a `FamilyRoute` whose chanfana
+schema is derived from it: request `params`/`query`/`body`, `200` with the
+response schema (or `204` for `response: null`), and every documented error as
+the `{Exception}` envelope via `errorResponses`. The SPA calls the same object
+through `@rexezuge/web`'s `createContractClient`.
+
+```ts
+import { registerContract } from '@rexezuge/http/hono';
+import { itemsContract } from '@my-repo/contracts';
+
+createApiApp<Env>({
+  routes: (app) =>
+    registerContract(app, itemsContract, {
+      getItem: async ({ params }, c) => new ItemDAO(c.env.DB).get(c.get('AuthenticatedUserId'), params.id),
+      renameItem: async ({ params, body }, c) => (await new ItemDAO(c.env.DB).rename(params.id, body.name), null),
+    }),
+});
+```
+
+- The handler map must name exactly the contract's endpoints. A missing key is a
+  compile error, and a missing or unknown key also throws at startup.
+- The handler gets the validated zod **output** and returns the response's zod
+  **input**, `null`, or a `Response` of its own.
+- **Fail-closed auth:** an `access`/`apiKey` endpoint answers `401` when no auth
+  middleware set `AuthenticatedUserId` on its path.
+- `http` depends on `contracts` (framework-free, zod as types only). The adapter
+  is in `/hono` because it needs chanfana, so the root barrel stays
+  framework-free and the layer order stays `contracts` → `http` → `web`.
+
 ## Extending
 
 | You want                                   | Door                                                                                                   |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
 | Your own routes                            | `routes(app)`, or register on the returned app; `FamilyRoute.handleRequest`                            |
+| Routes from a shared contract              | `registerContract(app, contract, handlers)`; `schemaFromEndpoint` for a hand-written `FamilyRoute`     |
 | Middleware before / after authentication   | `hooks.beforeAuth` / `hooks.afterAuth` (a handler, or `{ path, handler }`)                             |
 | Another authenticated surface              | `auth: { '/partner/*': apiKeyAuth({ verify }) }`                                                       |
 | Your PAT / HMAC / path-key scheme          | `apiKeyAuth({ verify })` — return a principal or `null`; throw a `ServiceError` for 403                |
