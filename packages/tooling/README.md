@@ -447,35 +447,33 @@ two places) and owns the retention window — `requireRetentionDays` rejects a b
 `BACKUP_RETENTION_DAYS` rather than defaulting one — and
 `encrypt-backup.ts` does the crypto in-process with the kit's own AES-GCM.
 
-**Left local, deliberately:** `s3-prune.ts`, `upload-s3.ts`, `upload-webdav.ts`,
-`webdav-target.ts` (destination-specific: S3 credentials, rclone, and a WebDAV
-client are per-repo configuration rather than shared rules), `compare-reference.ts`
-and `change-email.ts` (business logic and personal-data operations, respectively —
-neither is tooling).
+`destinations.ts` holds the pure half of the upload step (the `<name>/production` prefix, the `aws s3 ls` row parser, the rule that a prune only
+ever deletes backup artifacts older than the cutoff, the WebDAV target). `rexezuge backup d1 upload s3|webdav` in `@rexezuge/cli` runs `aws` and
+`rclone` with them, so the backup workflow carries no repo-local scripts.
+
+**Left local, deliberately:** `compare-reference.ts` and `change-email.ts` (business logic and personal-data operations, respectively; neither is tooling).
 
 ---
 
 ## 5. GitHub templates
 
-`src/github/` holds the converged family workflows and composite actions:
+`src/github/` holds what a repo copies, and it is small on purpose: the pipelines are the SDK's **reusable workflows**
+(`.github/workflows/*.yml` in the SDK repository, `on: workflow_call`, tagged `v1`; see [`docs/workflows.md`](../../docs/workflows.md)).
 
 ```
 src/github/
-  workflows/continuous-integration.yml      # the superset of nine repos' CI jobs
-  workflows/continuous-deployment.yml       # workflow_run-gated deploy, worker + pages
-  workflows/scheduled-version-update.yml   # .github/.version bump
-  workflows/backup-main.yml                # secret-gated mirrors to Azure DevOps / GitLab
-  workflows/upstream-sync.yml              # a fork's weekly pull from its upstream, then CI dispatch
-  actions/setup-env/action.yml             # pnpm + node store cache
-  actions/retry-step/action.yml            # retry a bash command, annotate the attempts
-  dependabot.yml                           # weekly, with the @rexezuge/* group
+  workflows/continuous-integration.yml     # caller of worker-ci.yml
+  workflows/continuous-deployment.yml      # caller of worker-cd.yml (workflow_run after CI)
+  workflows/scheduled-version-update.yml   # caller of version-update.yml
+  workflows/backup-d1.yml                  # caller of backup-d1.yml (manifest features.backupD1)
+  workflows/backup-main.yml                # caller of backup-main.yml (mirrors to Azure DevOps / GitLab)
+  workflows/upstream-sync.yml              # caller of upstream-sync.yml (a fork's weekly pull)
+  dependabot.yml                           # weekly; groups kit, toolchain, cloudflare; updates the pnpm catalog
 ```
 
-Copy the tree to the repo root. Placeholders are marked `REPLACE` and listed at the
-top of each file; the one that must change for the workflows to run at all is the
-`pnpm --filter @<scope>/web build` invocation in `continuous-integration.yml` and
-`continuous-deployment.yml`. `upstream-sync.yml` needs its `REPLACE_ME_ORG/REPLACE_ME_REPO`
-upstream; `backup-main.yml` has no placeholders (every value is a secret).
+Each caller is about a dozen lines: its triggers, the permissions the called jobs need, one `uses:` at `@v1` and `secrets: inherit`.
+`rexezuge sync --write` writes them (replacing a repo's full copy of the same workflow) and a test keeps these files identical to what it writes.
+The composite actions (`setup-env`, `retry-step`) are no longer copied: the reusable workflows call them from the SDK at `@v1`.
 
 ---
 
