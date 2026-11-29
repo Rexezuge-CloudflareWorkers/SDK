@@ -28,6 +28,7 @@ import type { Context } from 'hono';
 import { assertFinalMembers } from '@rexezuge/shared';
 import type { ErrorMapperOptions } from '../ErrorMapper.ts';
 import { respondWithError } from './errorHandler.ts';
+import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import type { FamilyEnv } from './types.ts';
 
 /**
@@ -59,7 +60,7 @@ abstract class FamilyRoute<
       if (result === null) return c.body(null, 204);
       return c.json(result as object);
     } catch (error: unknown) {
-      const appOptions = c.get('errorMapperOptions' as never) as ErrorMapperOptions | undefined;
+      const appOptions = c.get('errorMapperOptions' as never) as ErrorBoundaryOptions | undefined;
       return respondWithError(c, error, { ...appOptions, ...this.errorMapping() });
     }
   }

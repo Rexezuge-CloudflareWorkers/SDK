@@ -55,11 +55,12 @@ export {
   applySecurityHeaders,
   securityHeaders,
   sensitivePaths,
+  sensitivePathMatcher,
   CONTENT_SECURITY_POLICY,
   SECURITY_HEADERS,
   STRICT_TRANSPORT_SECURITY,
 } from './securityHeaders.ts';
-export type { HeaderContext } from './securityHeaders.ts';
+export type { HeaderContext, SensitivePath } from './securityHeaders.ts';
 
 export { AccessAuthError, authenticateAccess, identityFromBinding, verifyAccessJwt } from './accessAuth.ts';
 export type { AccessAuthOptions, AccessBinding, AccessIdentity, AccessJwtVerifier } from './accessAuth.ts';

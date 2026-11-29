@@ -39,6 +39,7 @@ export { rateLimitRule } from './rateLimits.ts';
 export type { NativeRateLimiter, RateLimitRule } from './rateLimits.ts';
 
 export { createErrorHandler, createNotFoundHandler, respondWithError } from './errorHandler.ts';
+export type { ErrorBoundaryOptions, UnhandledContext } from './errorHandler.ts';
 
 export { consoleLogger, requestContext, REQUEST_ID_HEADER } from './requestContext.ts';
 export type { RequestContextOptions } from './requestContext.ts';
