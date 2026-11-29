@@ -1,5 +1,12 @@
 # @rexezuge/cli
 
+## 1.16.0
+
+### Patch Changes
+
+- @rexezuge/identity@1.16.0
+  - @rexezuge/tooling@1.16.0
+
 ## 1.15.0
 
 ### Minor Changes
