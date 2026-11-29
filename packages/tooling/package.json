@@ -17,6 +17,13 @@
       "default": "./dist/index.js"
     },
     "./manifest.schema.json": "./schema/manifest.schema.json",
+    "./tsconfig/base.json": "./presets/tsconfig/base.json",
+    "./tsconfig/worker.json": "./presets/tsconfig/worker.json",
+    "./tsconfig/web.json": "./presets/tsconfig/web.json",
+    "./prettier": {
+      "types": "./presets/prettier.d.mts",
+      "default": "./presets/prettier.mjs"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -37,7 +44,8 @@
   "files": [
     "dist",
     "src",
-    "schema"
+    "schema",
+    "presets"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node ../../scripts/minify-dist.mjs",
