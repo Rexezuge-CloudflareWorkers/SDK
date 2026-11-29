@@ -4,6 +4,12 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["packages/*/src/**/*.test.ts", "packages/*/src/**/*.test.tsx", "codemods/src/**/*.test.ts", "packages/*/vitest.config.mts", "codemods/vitest.config.mts"],
+  "include": [
+    "packages/*/src/**/*.test.ts",
+    "packages/*/src/**/*.test.tsx",
+    "codemods/src/**/*.test.ts",
+    "packages/*/vitest.config.mts",
+    "codemods/vitest.config.mts"
+  ],
   "exclude": ["node_modules"]
 }

@@ -13,12 +13,12 @@ The kit's own rule is that a breaking change is a `major`. These four predate th
 rule being enforced and shipped as a minor or patch. If you are upgrading across
 them, read these first.
 
-| Version | Package             | Change                                                                                                                                                                                                                       | Migration                                                                                       |
-| ------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 1.0.9   | `errors`            | `CATALOG` keys and the `error.type` wire values are PascalCase (`NotFound`, not `notFound`).                                                                                                                                 | Branch on `instanceof` or HTTP status, not the `type` string.                                   |
-| 1.1.0   | `d1`, `identity`    | An absent row is `null`, not `undefined` (matching `D1Result.first()` and `KVNamespace.get()`).                                                                                                                              | Replace `=== undefined` checks with truthiness or `== null`. An `=== undefined` check now reads as "always present". |
-| 1.1.0   | `shared`            | `CursorCodec.decodeOrThrow` throws only on a **malformed** cursor. An absent cursor no longer throws, because absence is the caller's decision and `decode` is the lenient path.                                              | Callers that relied on it rejecting a missing cursor check for absence themselves.              |
-| 1.7.0   | `http`              | `RateLimitOptions.surface` is removed. It was declared and never read.                                                                                                                                                       | Pass the surface's envelope through `onThrottled(retryAfter, c)`.                               |
+| Version | Package          | Change                                                                                                                                                                                                         | Migration                                                                                                            |
+| ------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1.0.9   | `errors`         | `CATALOG` keys and the `error.type` wire values are PascalCase (`NotFound`, not `notFound`).                                                                                                                   | Branch on `instanceof` or HTTP status, not the `type` string.                                                        |
+| 1.1.0   | `d1`, `identity` | An absent row is `null`, not `undefined` (matching `D1Result.first()` and `KVNamespace.get()`).                                                                                                                | Replace `=== undefined` checks with truthiness or `== null`. An `=== undefined` check now reads as "always present". |
+| 1.1.0   | `shared`         | `CursorCodec.decodeOrThrow` takes a `string` (not `string \| undefined \| null`) and returns `T`, never `undefined`: it no longer answers "absent" as well as "malformed". A present cursor decodes or throws. | Decide absence at the call site before calling it, or use the lenient `decode`.                                      |
+| 1.7.0   | `http`           | `RateLimitOptions.surface` is removed. It was declared and never read.                                                                                                                                         | Pass the surface's envelope through `onThrottled(retryAfter, c)`.                                                    |
 
 ## Unreleased
 
@@ -193,8 +193,8 @@ Nine packages now, not eight.
 - **`web`:** `ModalShell`, `ConfirmDeleteModal`, `LoadingSpinner` and
   `EmptyState`.
 - **`d1` / `identity`:** an absent row is `null`. **`shared`:**
-  `CursorCodec.decodeOrThrow` answers "malformed" only. Both changes are
-  breaking; see the table above.
+  `CursorCodec.decodeOrThrow` takes a present `string` and answers only
+  "malformed". Both changes are breaking; see the table above.
 - **`errors`:** the README named `toResponse()`, which does not exist. The method
   is `toErrorResponse()`.
 - **`codemods`:** `adopt.ts` implements `--remove-packages`, and `flagValue` no
