@@ -43,6 +43,7 @@ import { DatabaseError, ServiceError } from '@rexezuge/errors';
 import { SYSTEM_CLOCK } from '@rexezuge/shared';
 import type { Clock } from '@rexezuge/shared';
 import { catalogMessageFor, MappedServiceError, toServiceError } from './errorClassification.ts';
+import { MethodGuardError } from './requestGuards.ts';
 
 /**
  * A D1 daily-allowance detector, structurally: `@rexezuge/d1`'s
@@ -146,6 +147,7 @@ function mapError(error: unknown, options: ErrorMapperOptions = {}): MappedError
   const status = serviceError.status || options.fallbackStatus || 500;
   const headers = { ...options.headers?.(status, serviceError) };
   if (refined.retryAfter !== null) headers['Retry-After'] = String(refined.retryAfter);
+  if (serviceError instanceof MethodGuardError) headers['Allow'] = serviceError.allow;
   return { status, body: errorBody(serviceError), headers, error: serviceError };
 }
 

@@ -73,6 +73,7 @@ export { errorResponses, exceptionResponse } from './openApiErrors.ts';
 export type { ExceptionResponse, ExceptionSchema, ExceptionSchemaOptions } from './openApiErrors.ts';
 
 export {
+  MethodGuardError,
   checkContentLength,
   checkContentType,
   checkMethod,

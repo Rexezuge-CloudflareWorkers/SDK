@@ -107,11 +107,28 @@ function checkOrigin(request: Request, options: OriginGuardOptions = {}): Servic
 }
 
 /**
-A method outside the allow-list is a 405, before any route or auth runs.
+ * The 405 the method guard throws. It carries the configured allow-list as an `Allow` header value (RFC 9110
+ * §15.5.6 requires one), which `mapError` copies onto the response, so every surface that maps it (`onError`,
+ * `FamilyRoute`, `errorResponseFromUnknown`) answers with the header.
+ */
+class MethodGuardError extends MethodNotAllowedError {
+  /**
+  The `Allow` header value: the configured methods, upper-cased and de-duplicated.
+  */
+  readonly allow: string;
+
+  constructor(allowed: readonly string[]) {
+    super();
+    this.allow = [...new Set(allowed.map((entry) => entry.toUpperCase()))].join(', ');
+  }
+}
+
+/**
+A method outside the allow-list is a 405 (with `Allow`), before any route or auth runs.
 */
 function checkMethod(method: string, allowed: readonly string[] = DEFAULT_ALLOWED_METHODS): ServiceError | null {
   const upper = method.toUpperCase();
-  return allowed.some((entry) => entry.toUpperCase() === upper) ? null : new MethodNotAllowedError();
+  return allowed.some((entry) => entry.toUpperCase() === upper) ? null : new MethodGuardError(allowed);
 }
 
 /**
@@ -148,6 +165,7 @@ function checkContentLength(request: Request, maxBytes: number = DEFAULT_MAX_BOD
 }
 
 export {
+  MethodGuardError,
   checkContentLength,
   checkContentType,
   checkMethod,
