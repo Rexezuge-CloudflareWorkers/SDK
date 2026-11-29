@@ -140,10 +140,13 @@ export {
   resolveLanguageTag,
   useSpaLanguage,
 } from './useSpaLanguage.ts';
-export type { LanguageTag, UseSpaLanguageOptions, UseSpaLanguageResult } from './useSpaLanguage.ts';
+export type { LanguageRuntime, LanguageStatus, LanguageTag, UseSpaLanguageOptions, UseSpaLanguageResult } from './useSpaLanguage.ts';
 
 export { CURRENT_USER_PATH, useCurrentUser } from './useCurrentUser.ts';
 export type { CurrentUser, UseCurrentUserOptions, UseCurrentUserResult } from './useCurrentUser.ts';
 
 export { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH } from './api.ts';
 export type { ApiClient, ApiRequestInit, CreateApiClientOptions, FetchFn, QueryParams, QueryValue } from './api.ts';
+
+// `createSpaI18n` is deliberately NOT here: it imports the optional i18next
+// peers, so it lives at `@rexezuge/web/i18n` and the root stays i18n-free.
