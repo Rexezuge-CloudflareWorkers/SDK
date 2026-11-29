@@ -16,9 +16,11 @@ Every command takes `--cwd <dir>` (the repo; default `.`) and `--help`, exits **
 | Command                                                                                                       | What it does                                                                                                   |
 | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `rexezuge doctor [--json] [--strict]`                                                                         | Family conformance report with a score. Exit 1 when an ERROR check fails (`--strict`: a WARN too).             |
+| `rexezuge manifest [--json]`                                                                                  | The validated manifest and the CI/CD plan derived from it (what the reusable workflows switch on).             |
 | `rexezuge sync [--write] [--json]`                                                                            | Repairs what doctor found. A dry run unless `--write`.                                                         |
 | `rexezuge prepare-wrangler`                                                                                   | Materialize `wrangler.jsonc` from the template and provision the resources it names (env-driven, see tooling). |
 | `rexezuge init-secrets`                                                                                       | Create the Secrets Store entries `wrangler.jsonc` declares, generate-if-absent.                                |
+| `rexezuge backup d1 check\|resolve-target\|encrypt\|upload s3\|upload webdav`                                 | The steps of the reusable `backup-d1` workflow: preflight, target, compress and encrypt, upload and prune.     |
 | `rexezuge migrations verify [--dir <d>] [--json]`                                                             | Names, numbering and digests against `migrations.lock.json`. Read-only: the CI gate.                           |
 | `rexezuge migrations lock [--dir <d>] [--json]`                                                               | Add-only lock write, then a re-check from disk, so an edited applied migration still exits 1.                  |
 | `rexezuge migrations add-identity [--dir <d>] [--dry-run] [--json]`                                           | Write the next numbered `NNNN_user_identity.sql` from `@rexezuge/identity`.                                    |
@@ -111,8 +113,22 @@ before and after. **Dry run by default**; `--write` applies it. Fixes compose in
 because replacing a local hook or base class is a code change, not a config change (the codemods in `codemods/` cover the import rewrites).
 A fix that declines (a Pages function that is not the proxy, a `.prettierrc` with custom options) leaves the check failing and `sync` exits 1.
 
-The caller workflows target the SDK's reusable workflows, tagged `v1` (`uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-ci.yml@v1`). Those land in a later phase;
-the callers are the contract until then.
+The caller workflows target the SDK's reusable workflows, tagged `v1` (`uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-ci.yml@v1`); see
+[`docs/workflows.md`](../../docs/workflows.md) for the inputs, secrets and the `extra-gates` extension point. A caller is replaced only when the file is not already one,
+so inputs a repo adds under `with:` survive a later `sync`.
+
+## `rexezuge manifest`
+
+`rexezuge manifest [--json]` prints the validated `.rexezuge.jsonc` and the plan derived from it: `d1`, `d1Binding`, `web`, `pages`, `spaShell`, `background`, `backupD1`,
+plus two facts read from the repo (`locales`: `apps/web/src/locales` has files; `integration` / `webTests`: the root `package.json` defines `test:integration` / `test:web`),
+`webFilter` (`<scope>/web`), `pagesProject` (`<name>-web`) and the `jobs` list. The reusable workflows' `plan` job runs it and publishes every non-array field as an output.
+It exits 1 when the manifest is missing or invalid.
+
+## `rexezuge backup d1`
+
+The steps of the reusable `backup-d1` workflow, secrets from the environment: `check` (the manifest's `features.backupD1` and the destination secrets; fail-closed without `BACKUP_ENCRYPTION_KEY`),
+`resolve-target` (the database from `wrangler.jsonc`, refusing one created in the same run), `encrypt` (compress, then AES-GCM, removing the plaintext) and
+`upload s3|webdav` (store under `<manifest name>/production`, then prune by `BACKUP_RETENTION_DAYS`).
 
 ## Programmatic use
 
