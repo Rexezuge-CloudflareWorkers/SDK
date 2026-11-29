@@ -119,3 +119,16 @@ export function kitDependencies(json: Record<string, unknown> | null): Map<strin
   }
   return out;
 }
+
+/**
+ * A specifier that points at local files rather than a registry version (`link:`, `file:`, `workspace:`).
+ * pnpm refuses these inside a catalog, and `sync` never rewrites them.
+ */
+export const isLocalSpec = (spec: string): boolean => /^(?:link|file|workspace):/.test(spec);
+
+/**
+ * The one local specifier doctor tolerates (as a warning): a `link:` to a local `@rexezuge/*` checkout in the
+ * root `package.json`, used while a fix is unreleased and swapped to `catalog:` after the release.
+ */
+export const isTempLink = (file: string, name: string, spec: string): boolean =>
+  file === 'package.json' && name.startsWith('@rexezuge/') && spec.startsWith('link:');

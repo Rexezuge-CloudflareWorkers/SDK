@@ -23,3 +23,25 @@ export function parseVersion(spec: string): [number, number, number] | null {
 export function atLeastMinor(a: readonly number[], b: readonly number[]): boolean {
   return a[0] === b[0] ? (a[1] ?? 0) >= (b[1] ?? 0) : (a[0] ?? 0) > (b[0] ?? 0);
 }
+
+/**
+ * The packages this SDK publishes, which is what `sync` may write a catalog entry for: it knows their version
+ * (the CLI's own, since they release in lockstep). Any other `@rexezuge/*` name is unknown here and left alone.
+ */
+export const KIT_PACKAGES: ReadonlySet<string> = new Set(
+  [
+    'errors',
+    'runtime',
+    'shared',
+    'i18n',
+    'd1',
+    'identity',
+    'web',
+    'http',
+    'contracts',
+    'tooling',
+    'testing',
+    'cli',
+    'create-worker',
+  ].map((name) => `@rexezuge/${name}`),
+);

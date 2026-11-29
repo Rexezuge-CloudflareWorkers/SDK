@@ -1,4 +1,4 @@
-import { kitDependencies } from '../../repo.ts';
+import { isTempLink, kitDependencies } from '../../repo.ts';
 import type { Repo } from '../../repo.ts';
 import { atLeastMinor, CLI_VERSION, parseVersion } from '../../version.ts';
 import type { Check } from '../types.ts';
@@ -9,6 +9,8 @@ import type { Check } from '../types.ts';
 export function kitEdges(repo: Repo): Array<{ file: string; name: string; spec: string }> {
   return repo.packages.flatMap((pkg) => [...kitDependencies(pkg.json)].map(([name, spec]) => ({ file: pkg.path, name, spec })));
 }
+
+const isTempLinkEdge = (edge: { file: string; name: string; spec: string }): boolean => isTempLink(edge.file, edge.name, edge.spec);
 
 function catalogNames(repo: Repo): Set<string> {
   const names = new Set(repo.workspace?.catalog.keys());
@@ -53,7 +55,7 @@ export const catalogChecks: readonly Check[] = [
     run: (repo) => {
       const used = new Set(
         kitEdges(repo)
-          .filter((edge) => !edge.spec.startsWith('workspace:'))
+          .filter((edge) => !edge.spec.startsWith('workspace:') && !isTempLinkEdge(edge))
           .map((edge) => edge.name),
       );
       if (used.size === 0) return { skipped: 'no @rexezuge/* dependencies' };
@@ -61,6 +63,18 @@ export const catalogChecks: readonly Check[] = [
       const have = catalogNames(repo);
       const missing = [...used].filter((name) => !have.has(name)).sort((a, b) => a.localeCompare(b));
       return missing.length === 0 ? { ok: true } : { ok: false, details: missing.map((name) => `${name} is not in the catalog`) };
+    },
+  },
+  {
+    id: 'catalog.temp-link',
+    severity: 'warn',
+    title: 'No @rexezuge/* dependency is a temporary local link',
+    message: 'The root package.json links a @rexezuge/* package to a local checkout (pnpm rejects `link:` inside a catalog).',
+    fix: 'Temporary local link; swap to `catalog:` after release.',
+    autoFixable: false,
+    run: (repo) => {
+      const links = kitEdges(repo).filter(isTempLinkEdge);
+      return links.length === 0 ? { ok: true } : { ok: false, details: links.map((edge) => `${edge.file}: ${edge.name} is "${edge.spec}"`) };
     },
   },
   {
@@ -83,7 +97,9 @@ export const catalogChecks: readonly Check[] = [
     fix: 'Replace the range with `catalog:` (rexezuge sync --write).',
     autoFixable: true,
     run: (repo) => {
-      const bad = kitEdges(repo).filter((edge) => !edge.spec.startsWith('catalog:') && !edge.spec.startsWith('workspace:'));
+      const bad = kitEdges(repo).filter(
+        (edge) => !edge.spec.startsWith('catalog:') && !edge.spec.startsWith('workspace:') && !isTempLinkEdge(edge),
+      );
       return bad.length === 0 ? { ok: true } : { ok: false, details: bad.map((edge) => `${edge.file}: ${edge.name} is "${edge.spec}"`) };
     },
   },

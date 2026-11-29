@@ -20,6 +20,7 @@ export async function syncCommand(args: readonly string[], io: Io): Promise<numb
     }
     if (result.changes.length === 0) io.out('  nothing to change');
     for (const id of result.unfixed) io.out(`  ! ${id}: needs a human (the file is repo code, not a safe replacement)`);
+    for (const note of result.notes) io.out(`  - ${note}`);
     io.out(`Score: ${result.before.score}${result.after === null ? '' : ` -> ${result.after.score}`}/100`);
   }
   return result.unfixed.length > 0 ? 1 : 0;
