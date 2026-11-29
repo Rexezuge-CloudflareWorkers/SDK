@@ -1,5 +1,12 @@
 # @rexezuge/d1
 
+## 1.13.0
+
+### Patch Changes
+
+- @rexezuge/errors@1.13.0
+  - @rexezuge/shared@1.13.0
+
 ## 1.12.0
 
 ### Patch Changes
