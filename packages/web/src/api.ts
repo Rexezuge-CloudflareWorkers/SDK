@@ -2,6 +2,7 @@ import {
   BadGatewayError,
   BadRequestError,
   ConflictError,
+  DatabaseError,
   ForbiddenError,
   InternalServerError,
   MethodNotAllowedError,
@@ -10,6 +11,7 @@ import {
   PayloadTooLargeError,
   PreconditionFailedError,
   RateLimitedError,
+  INTERNAL_ERROR_TYPE,
   ServiceError,
   ServiceUnavailableError,
   UnauthorizedError,
@@ -149,15 +151,13 @@ Default truncation for a server-provided message.
 */
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 
+type ErrorClass = new (message?: string) => ServiceError;
+
 /**
- * Statuses the family taxonomy has a class for, mapped to it.
- *
- * The map is keyed by status rather than by the server's `Exception.Type`
- * because the status is the fact that survives a rolling deploy: a body from an
- * older Worker build still carries today's status, while a `Type` may be
- * spelled either way.
+ * Statuses the family taxonomy has a class for, mapped to it. The fallback when the server's `Type` is
+ * missing or not one the catalog knows: the status is the fact that survives a rolling deploy.
  */
-const HTTP_ERROR_CLASSES: Readonly<Record<number, new (message?: string) => ServiceError>> = {
+const HTTP_ERROR_CLASSES: Readonly<Record<number, ErrorClass>> = {
   400: BadRequestError,
   401: UnauthorizedError,
   403: ForbiddenError,
@@ -172,6 +172,29 @@ const HTTP_ERROR_CLASSES: Readonly<Record<number, new (message?: string) => Serv
   501: NotImplementedError,
   502: BadGatewayError,
   503: ServiceUnavailableError,
+};
+
+/**
+ * The server's `Exception.Type` values the catalog has a class for. `InternalError` is the wire type of an
+ * untyped throw (`ServiceError.from`) and decodes to the same 500 class as `InternalServerError`.
+ */
+const TYPE_ERROR_CLASSES: Readonly<Record<string, ErrorClass>> = {
+  BadRequest: BadRequestError,
+  Unauthorized: UnauthorizedError,
+  Forbidden: ForbiddenError,
+  NotFound: NotFoundError,
+  MethodNotAllowed: MethodNotAllowedError,
+  Conflict: ConflictError,
+  PreconditionFailed: PreconditionFailedError,
+  PayloadTooLarge: PayloadTooLargeError,
+  UnsupportedMediaType: UnsupportedMediaTypeError,
+  RateLimited: RateLimitedError,
+  InternalServerError,
+  [INTERNAL_ERROR_TYPE]: InternalServerError,
+  NotImplemented: NotImplementedError,
+  BadGateway: BadGatewayError,
+  ServiceUnavailable: ServiceUnavailableError,
+  DatabaseError,
 };
 
 /**
@@ -276,6 +299,47 @@ function decodeErrorBody(text: string, status: number, maxLength: number): Decod
   } catch {
     return { message: isProbablyProse(trimmed, maxLength) ? truncate(trimmed, maxLength) : null, type: null };
   }
+}
+
+interface ServiceErrorFromResponseOptions {
+  /**
+  Truncation limit for a server-provided message. Defaults to 500.
+  */
+  maxErrorMessageLength?: number;
+}
+
+/**
+ * A failed response as the `ServiceError` {@link createApiClient} throws, for planes the client cannot read
+ * itself (an XML WebDAV multistatus, a download). Reads the body once, in any of the three dialects.
+ *
+ * The server's `Exception.Type` is kept on `error.type` verbatim. The class is chosen by that `Type` when the
+ * catalog knows it (so a `DatabaseError` stays a `DatabaseError`), else by status; `error.status` is always
+ * the response's. A `DatabaseError` answered with 503 is the server's "transient, retry" verdict, so it
+ * comes back `retryable`.
+ */
+async function serviceErrorFromResponse(response: Response, options: ServiceErrorFromResponseOptions = {}): Promise<ServiceError> {
+  let text = '';
+  try {
+    text = await response.text();
+  } catch {
+    // The body could not be read at all — a reset after the headers. The
+    // status is still the one true thing about the request, and the catalog
+    // default message says more than anything this could invent.
+  }
+  const decoded = decodeErrorBody(text, response.status, options.maxErrorMessageLength ?? MAX_ERROR_MESSAGE_LENGTH);
+  const { status } = response;
+  const byType = decoded.type !== null && Object.hasOwn(TYPE_ERROR_CLASSES, decoded.type) ? TYPE_ERROR_CLASSES[decoded.type] : undefined;
+  const ErrorClass = byType ?? (Object.hasOwn(HTTP_ERROR_CLASSES, status) ? HTTP_ERROR_CLASSES[status] : undefined);
+  if (ErrorClass === undefined) {
+    return new HttpStatusError(status, decoded.message ?? `Request failed with status ${status}.`, decoded.type);
+  }
+  // A `null` message leaves the catalog's default in place, which is a
+  // better sentence than anything the client could invent.
+  const error = new ErrorClass(decoded.message ?? undefined);
+  error.status = status;
+  if (decoded.type !== null) error.type = decoded.type;
+  if (error instanceof DatabaseError && status === 503) error.retryable = true;
+  return error;
 }
 
 function mergeHeaders(base: HeadersInit | undefined, overrides?: HeadersInit): Headers {
@@ -391,28 +455,9 @@ function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {})
       bookmarks.set(nextBookmark);
     }
     if (!response.ok) {
-      throw await toServiceError(response);
+      throw await serviceErrorFromResponse(response, { maxErrorMessageLength });
     }
     return readJson<T>(response, context);
-  }
-
-  async function toServiceError(response: Response): Promise<ServiceError> {
-    let text = '';
-    try {
-      text = await response.text();
-    } catch {
-      // The body could not be read at all — a reset after the headers. The
-      // status is still the one true thing about the request, and the catalog
-      // default message says more than anything this could invent.
-    }
-    const decoded = decodeErrorBody(text, response.status, maxErrorMessageLength);
-    if (Object.hasOwn(HTTP_ERROR_CLASSES, response.status)) {
-      const ErrorClass = HTTP_ERROR_CLASSES[response.status];
-      // A `null` message leaves the catalog's default in place, which is a
-      // better sentence than anything the client could invent.
-      return new ErrorClass(decoded.message ?? undefined);
-    }
-    return new HttpStatusError(response.status, decoded.message ?? `Request failed with status ${response.status}.`, decoded.type);
   }
 
   async function readJson<T>(response: Response, context: string): Promise<T> {
@@ -449,5 +494,5 @@ function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {})
   };
 }
 
-export { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH };
-export type { ApiClient, ApiRequestInit, CreateApiClientOptions, FetchFn, QueryParams, QueryValue };
+export { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH, serviceErrorFromResponse };
+export type { ApiClient, ApiRequestInit, CreateApiClientOptions, ServiceErrorFromResponseOptions, FetchFn, QueryParams, QueryValue };
