@@ -29,19 +29,7 @@ export function atLeastMinor(a: readonly number[], b: readonly number[]): boolea
  * (the CLI's own, since they release in lockstep). Any other `@rexezuge/*` name is unknown here and left alone.
  */
 export const KIT_PACKAGES: ReadonlySet<string> = new Set(
-  [
-    'errors',
-    'runtime',
-    'shared',
-    'i18n',
-    'd1',
-    'identity',
-    'web',
-    'http',
-    'contracts',
-    'tooling',
-    'testing',
-    'cli',
-    'create-worker',
-  ].map((name) => `@rexezuge/${name}`),
+  ['errors', 'runtime', 'shared', 'i18n', 'd1', 'identity', 'web', 'http', 'contracts', 'tooling', 'testing', 'cli', 'create-worker'].map(
+    (name) => `@rexezuge/${name}`,
+  ),
 );

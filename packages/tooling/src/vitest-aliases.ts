@@ -113,7 +113,7 @@ export interface WorkspaceAliasesOptions {
    * (each layer `dir` is aliased as `<scope>/<package or basename of dir>`), else {@link DEFAULT_WORKSPACE_PACKAGES}.
    * An explicit list always wins.
    */
-  readonly packages?: readonly string[] | undefined;
+  readonly packages?: readonly string[];
   /**
    * Which `cloudflare:*` mocks to alias. Defaults to {@link DEFAULT_CLOUDFLARE_MOCKS}.
    */
@@ -178,8 +178,7 @@ export function workspaceAliases(options: WorkspaceAliasesOptions): VitestAlias[
       : defaultTargets(scope, options.packages);
   const mocks = options.mocks ?? DEFAULT_CLOUDFLARE_MOCKS;
   const at = (relative: string): string => fileURLToPath(new URL(relative, root));
-  const aliases: VitestAlias[] = [];
-  for (const target of targets) aliases.push({ find: target.find, replacement: at(target.dir) });
+  const aliases: VitestAlias[] = Array.from(targets, (target) => ({ find: target.find, replacement: at(target.dir) }));
   for (const mock of mocks) {
     const local = at(`test/mocks/cloudflare-${mock}.ts`);
     // A repo with no copy of its own gets the kit's: the `workers` mock is a

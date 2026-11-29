@@ -28,7 +28,8 @@ const catalogPresent: Fix = (repo, plan) => {
   for (const pkg of repo.packages) {
     for (const [name, spec] of kitDependencies(pkg.json)) {
       if (isLocalSpec(spec)) continue; // a link/file/workspace specifier never goes through the catalog
-      if (KIT_PACKAGES.has(name)) wanted.set(name, CLI_VERSION); // exact, not a range: the packages release in lockstep
+      if (KIT_PACKAGES.has(name))
+        wanted.set(name, CLI_VERSION); // exact, not a range: the packages release in lockstep
       else plan.note(`${name}: not a package this SDK publishes, so no catalog entry was written for it`);
     }
   }

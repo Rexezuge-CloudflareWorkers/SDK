@@ -74,7 +74,9 @@ export const catalogChecks: readonly Check[] = [
     autoFixable: false,
     run: (repo) => {
       const links = kitEdges(repo).filter(isTempLinkEdge);
-      return links.length === 0 ? { ok: true } : { ok: false, details: links.map((edge) => `${edge.file}: ${edge.name} is "${edge.spec}"`) };
+      return links.length === 0
+        ? { ok: true }
+        : { ok: false, details: links.map((edge) => `${edge.file}: ${edge.name} is "${edge.spec}"`) };
     },
   },
   {

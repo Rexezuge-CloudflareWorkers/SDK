@@ -40,8 +40,9 @@ export class Plan {
 
   write(rel: string, content: string, note: string): void {
     // Every file sync writes ends with exactly one newline (an empty file stays empty).
-    const body = content.replace(/\n+$/, '');
-    this.changes.set(rel, { op: 'write', path: rel, content: body === '' ? '' : `${body}\n`, note });
+    let end = content.length;
+    while (end > 0 && content[end - 1] === '\n') end -= 1;
+    this.changes.set(rel, { op: 'write', path: rel, content: end === 0 ? '' : `${content.slice(0, end)}\n`, note });
   }
 
   symlink(rel: string, target: string, note: string): void {

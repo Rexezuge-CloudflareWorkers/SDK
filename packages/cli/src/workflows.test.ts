@@ -211,10 +211,9 @@ describe('manifest-driven web build, Pages project and auto-merge', () => {
     const text = readFileSync(path.join(WORKFLOWS, `${name}.yml`), 'utf8');
     const used = [...text.matchAll(/needs\.plan\.outputs\.(\w+)/g)].map((match) => match[1] ?? '');
     const planJob = Object.keys(reusable(name).jobs.plan?.outputs ?? {});
-    for (const output of planJob.filter((key) => !['active', 'extraGates', 'deploy', 'ref', 'branch'].includes(key))) {
-      expect(plan, `${name} plan output ${output}`).toContain(output);
-    }
-    for (const output of used) expect(Object.keys(reusable(name).jobs.plan?.outputs ?? {}), `${name} uses ${output}`).toContain(output);
+    const fromManifest = planJob.filter((key) => !['active', 'extraGates', 'deploy', 'ref', 'branch'].includes(key));
+    for (const output of fromManifest) expect(plan, `${name} plan output ${output}`).toContain(output);
+    for (const output of used) expect(planJob, `${name} uses ${output}`).toContain(output);
   });
 
   it('builds the SPA through the manifest build script or the package build, in CI and CD', () => {

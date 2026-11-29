@@ -47,10 +47,17 @@ describe('temporary local links', () => {
 
   it('keeps links in a non-root package, and links to non-@rexezuge packages, as errors', async () => {
     const inApp = makeRepo(
-      linked({ 'apps/api/package.json': JSON.stringify({ name: '@demo/api', dependencies: { '@rexezuge/http': 'link:../../../SDK/packages/http' } }) }),
+      linked({
+        'apps/api/package.json': JSON.stringify({
+          name: '@demo/api',
+          dependencies: { '@rexezuge/http': 'link:../../../SDK/packages/http' },
+        }),
+      }),
     );
     expect(await idsFailing(inApp)).toContain('catalog.protocol');
-    const foreign = makeRepo(linked({ 'apps/api/package.json': JSON.stringify({ name: '@demo/api', dependencies: { '@rexezuge/http': 'file:../x' } }) }));
+    const foreign = makeRepo(
+      linked({ 'apps/api/package.json': JSON.stringify({ name: '@demo/api', dependencies: { '@rexezuge/http': 'file:../x' } }) }),
+    );
     expect(await idsFailing(foreign)).toContain('catalog.protocol');
   });
 
@@ -80,7 +87,8 @@ describe('temporary local links', () => {
 
 describe('tsconfig sync', () => {
   it('puts extends first, keeps the repo formatting and drops only entries equal to the preset', () => {
-    const text = '{\n    // keep me\n    "compilerOptions": { "strict": true, "types": ["node"], "target": "ES2020", "lib": ["ES2022", "DOM"] },\n    "include": ["src"]\n}\n';
+    const text =
+      '{\n    // keep me\n    "compilerOptions": { "strict": true, "types": ["node"], "target": "ES2020", "lib": ["ES2022", "DOM"] },\n    "include": ["src"]\n}\n';
     const next = applyPreset(text, 'worker');
     expect(next.indexOf('"extends"')).toBeLessThan(next.indexOf('"compilerOptions"'));
     expect(next).toContain('// keep me');
@@ -130,7 +138,10 @@ describe('stale family actions', () => {
     });
     expect(await idsFailing(root)).toEqual(['workflows.stale-actions']);
     const result = await runSync(root, true);
-    expect(result.changes.map((change) => change.path).sort()).toEqual(['.github/actions/retry-step/action.yml', '.github/actions/setup-env/action.yml']);
+    expect(result.changes.map((change) => change.path).sort()).toEqual([
+      '.github/actions/retry-step/action.yml',
+      '.github/actions/setup-env/action.yml',
+    ]);
     expect(existsSync(path.join(root, '.github/actions/setup-env'))).toBe(false);
     expect(existsSync(path.join(root, '.github/actions/my-own/action.yml'))).toBe(true);
   });

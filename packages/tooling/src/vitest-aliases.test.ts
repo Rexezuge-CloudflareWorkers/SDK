@@ -74,7 +74,9 @@ describe('workspaceAliases', () => {
         ],
       }),
     );
-    const byFind = new Map(workspaceAliases({ scope: '@fixture', root, mocks: [] }).map((alias) => [String(alias.find), alias.replacement]));
+    const byFind = new Map(
+      workspaceAliases({ scope: '@fixture', root, mocks: [] }).map((alias) => [String(alias.find), alias.replacement]),
+    );
     expect(byFind.get('@fixture/contracts')).toBe(path.join(dir, 'packages/contracts/src'));
     expect(byFind.get('@fixture/core')).toBe(path.join(dir, 'packages/backend-core/src'));
     expect(byFind.get('@fixture/web')).toBe(path.join(dir, 'apps/web/src'));

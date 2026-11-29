@@ -10,4 +10,11 @@ import type { Check } from './types.ts';
  * Every check the CLI ships, in report order. A repo adds its own through `extensions.doctor.checks`
  * (see `extensions.ts`); it never edits this list.
  */
-export const BUILTIN_CHECKS: readonly Check[] = [...manifestChecks, ...catalogChecks, ...vendoredChecks, ...presetChecks, ...fileChecks, ...actionChecks];
+export const BUILTIN_CHECKS: readonly Check[] = [
+  ...manifestChecks,
+  ...catalogChecks,
+  ...vendoredChecks,
+  ...presetChecks,
+  ...fileChecks,
+  ...actionChecks,
+];

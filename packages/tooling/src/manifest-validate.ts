@@ -94,9 +94,15 @@ function checkFeatures(c: Check, value: unknown): void {
       c.keys('features.web', web, ['pages', 'spaShell', 'buildScript', 'pagesProject']);
       c.bool('features.web.pages', web.pages);
       c.bool('features.web.spaShell', web.spaShell);
-      if (web.buildScript !== undefined) c.str('features.web.buildScript', web.buildScript, /^[\w:.-]+$/, 'a root package.json script name');
+      if (web.buildScript !== undefined)
+        c.str('features.web.buildScript', web.buildScript, /^[\w:.-]+$/, 'a root package.json script name');
       if (web.pagesProject !== undefined) {
-        c.str('features.web.pagesProject', web.pagesProject, /^[a-z0-9][a-z0-9-]{0,57}$/, 'lower-case letters, digits and hyphens, at most 58');
+        c.str(
+          'features.web.pagesProject',
+          web.pagesProject,
+          /^[a-z0-9][a-z0-9-]{0,57}$/,
+          'lower-case letters, digits and hyphens, at most 58',
+        );
       }
     }
   }

@@ -100,10 +100,7 @@ export interface IntegrationVitestConfigOptions {
  */
 export function defineIntegrationVitestConfig(options: IntegrationVitestConfigOptions): ReturnType<typeof defineConfig> {
   const root = options.root ?? new URL('.', import.meta.url).href;
-  const aliases = [
-    ...workspaceAliases({ scope: options.scope, root, packages: options.packages, mocks: [] }),
-    ...(options.aliases ?? []),
-  ];
+  const aliases = [...workspaceAliases({ scope: options.scope, root, packages: options.packages, mocks: [] }), ...(options.aliases ?? [])];
 
   return defineConfig({
     ...(options.define !== undefined && { define: { ...options.define } }),

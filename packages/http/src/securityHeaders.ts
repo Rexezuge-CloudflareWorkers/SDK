@@ -173,5 +173,8 @@ export {
   securityHeaders,
   sensitivePaths,
   sensitivePathMatcher,
-  CONTENT_SECURITY_POLICY, SECURITY_HEADERS, STRICT_TRANSPORT_SECURITY };
+  CONTENT_SECURITY_POLICY,
+  SECURITY_HEADERS,
+  STRICT_TRANSPORT_SECURITY,
+};
 export type { HeaderContext, SensitivePath };

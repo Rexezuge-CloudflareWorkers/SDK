@@ -32,7 +32,7 @@ export function staleActions(repo: Repo): Array<{ name: string; files: string[] 
   while (queue.length > 0) {
     const next: string[] = [];
     for (const name of present) {
-      if (used.has(name) || !queue.some((text) => mentions(text, name))) continue;
+      if (used.has(name) || queue.every((text) => !mentions(text, name))) continue;
       used.add(name);
       next.push(...filesOf(name).map((file) => repo.read(file) ?? ''));
     }

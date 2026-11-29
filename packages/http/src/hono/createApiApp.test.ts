@@ -76,7 +76,10 @@ describe('createApiApp — the boundary', () => {
   it('adds the class name and the taxonomy code of a ServiceError, still without its message', async () => {
     const lines: unknown[][] = [];
     const logger = { ...silent, error: (...args: unknown[]): void => void lines.push(args) };
-    const app = build({ logger: () => logger, routes: (a) => a.get('/db/:id', () => Promise.reject(new DatabaseError('no such table: users'))) });
+    const app = build({
+      logger: () => logger,
+      routes: (a) => a.get('/db/:id', () => Promise.reject(new DatabaseError('no such table: users'))),
+    });
     await app.request('/db/7');
     const fields = lines[0]?.[1] as Record<string, unknown>;
     expect(fields).toMatchObject({ errorName: 'DatabaseError', route: '/db/:id', method: 'GET' });
