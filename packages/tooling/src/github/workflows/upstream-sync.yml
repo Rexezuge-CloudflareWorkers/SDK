@@ -1,0 +1,15 @@
+# A thin caller: the pipeline lives in Rexezuge-CloudflareWorkers/SDK/.github/workflows/upstream-sync.yml (tag v1).
+# Jobs switch on .rexezuge.jsonc features; change behaviour there or in the SDK, not here.
+name: Upstream Sync
+
+on:
+  schedule:
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+
+jobs:
+  upstream-sync:
+    permissions:
+      contents: write
+    uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/upstream-sync.yml@v1
+    secrets: inherit

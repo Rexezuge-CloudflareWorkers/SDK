@@ -1,0 +1,19 @@
+# A thin caller: the pipeline lives in Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-cd.yml (tag v1).
+# Jobs switch on .rexezuge.jsonc features; change behaviour there or in the SDK, not here.
+name: Continuous Deployment
+
+on:
+  workflow_run:
+    workflows: ['Continuous Integration']
+    types: [completed]
+    branches: [main]
+  repository_dispatch:
+    types: [upstream-sync]
+  workflow_dispatch:
+
+jobs:
+  worker-cd:
+    permissions:
+      contents: read
+    uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-cd.yml@v1
+    secrets: inherit
