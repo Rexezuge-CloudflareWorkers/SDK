@@ -41,11 +41,11 @@ repos adapt to it.**
 Packages are versioned in lockstep via Changesets; a single version covers all
 nine. See `.changeset/README.md` for how to add a changeset.
 
-`@rexezuge/http` is the one package that breaks the zero-framework-dependency
-rule the other eight keep, and that is the point of it: the rate limiter, the
-security headers, and the route bases are Hono- and chanfana-shaped. Converging
-them into a framework-free package would have bent the kit's design to preserve
-a rule those files could not satisfy anyway.
+`@rexezuge/http` is the one framework-shaped package, and that is the point of
+it: the rate limiter, the security headers, and the route bases are Hono- and
+chanfana-shaped. It does not import either framework, though — its context types
+are structural — so `hono` and `chanfana` are optional peer dependencies the app
+supplies, and `jose` is its only third-party runtime dependency.
 
 ## Layout
 

@@ -11,9 +11,15 @@ framework. The pieces in here cannot be framework-free — they are Hono- and
 chanfana-shaped — and the zero-dependency rule silently prevented the fix while
 four repos each shipped four copies.
 
-So this is the one package that breaks the rule, deliberately. Nothing in the
+So this is the one package that is framework-shaped, deliberately. Nothing in the
 other eight imports it, so a repo that wants the framework-free core can keep
 taking only that.
+
+It is shaped for Hono and chanfana, but it does not import either: every entry
+point takes a structural context type (see below). `hono` and `chanfana` are
+therefore **optional peer dependencies** — the app brings its own copy, and this
+package never pins or duplicates it. The only third-party runtime dependency is
+`jose` (Cloudflare Access JWT verification).
 
 ## What converged here
 
