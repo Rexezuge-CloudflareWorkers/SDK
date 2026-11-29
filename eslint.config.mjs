@@ -32,6 +32,9 @@ const FRAMEWORK_DIRS = [
   'codemods',
 ];
 
+const HTTP_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')];
+const HTTP_KIT_MESSAGE = 'http may only import errors and shared';
+
 export default [
   ...defineRepoLintConfig({
     scope: SCOPE,
@@ -70,8 +73,8 @@ export default [
       },
       {
         dir: 'packages/http',
-        ban: [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')],
-        message: 'http may only import errors and shared',
+        ban: HTTP_KIT_BANS,
+        message: HTTP_KIT_MESSAGE,
       },
       {
         dir: 'packages/web',
@@ -95,6 +98,29 @@ export default [
       },
     ],
   }),
+
+  // Inside `http`, only the `/hono` subpath (`src/hono/**`) may import the
+  // framework: the root barrel is structural-types-only, so a bare-`Request`
+  // dispatcher can take it without `hono`/`chanfana` installed. A later
+  // `no-restricted-imports` entry replaces an earlier one for the same file,
+  // so the kit-layer bans are restated here rather than lost.
+  {
+    files: ['packages/http/src/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            ...HTTP_KIT_BANS.map((group) => ({ group: [group, `${group}/*`], message: HTTP_KIT_MESSAGE })),
+            ...['hono', 'chanfana'].map((group) => ({
+              group: [group, `${group}/*`],
+              message: 'the @rexezuge/http root barrel is framework-free; hono and chanfana imports belong in src/hono (the /hono subpath)',
+            })),
+          ],
+        },
+      ],
+    },
+  },
 
   // The UI kit runs under jsdom (see its vitest setup) and in browsers, so
   // `window` and `document` are environment, not undefined globals.

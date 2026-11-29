@@ -19,23 +19,18 @@
  * Method takes {@link createRouteHandler}; a repo that does not takes the statics
  * directly. Neither pays for the other's abstraction.
  *
- * ## What this does not ship, and why that is not a gap
+ * ## The chanfana half lives in `/hono`
  *
- * Six of the nine repos build routes as chanfana `OpenAPIRoute` subclasses with
- * file-based routing and a zod schema registry. This header used to claim
- * "both are here — `IBaseRoute` is the chanfana shape". There is no
- * `IBaseRoute` in this package: not exported, not defined, not in the barrel.
- * Nothing chanfana-shaped was ever converged, so the paragraph named a symbol a
- * consumer could not import and would have spent an afternoon looking for.
- *
- * It is recorded here rather than dropped so the next repo to read this knows the
- * chanfana half is genuinely **unconverged** and not something it missed. A
- * shared statics block genuinely can be adopted underneath an `OpenAPIRoute`
- * subclass — `readJson`/`requireString` are framework-free — so the shape is
- * available to those six repos without a base class they would have to extend.
+ * Six of the nine repos build routes as chanfana `OpenAPIRoute` subclasses. That
+ * shape is converged as `FamilyRoute` in `@rexezuge/http/hono` (from the seven
+ * `endpoints/IBaseRoute.ts` copies): the closed `handle()` validates through the
+ * route's own chanfana schema, runs `handleRequest`, and maps failures through
+ * the same mapper as this module. It lives in the subpath because it imports
+ * `chanfana`, and this barrel stays framework-free. The statics here remain for
+ * plain-Hono and bare-`Request` handlers.
  */
 import { BadRequestError } from '@rexezuge/errors';
-import { toErrorResponse } from './ErrorMapper.ts';
+import { errorResponseFromUnknown } from './ErrorMapper.ts';
 
 /**
 The slice of a Hono context a route handler reads.
@@ -60,7 +55,7 @@ interface RouteHandlerOptions {
 }
 
 function defaultOnError(error: unknown, c: RouteContext): Response {
-  return toErrorResponse(error, c.json.bind(c));
+  return errorResponseFromUnknown(error, c.json.bind(c));
 }
 
 /**
