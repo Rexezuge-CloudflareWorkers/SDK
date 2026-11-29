@@ -3,8 +3,8 @@
   "display": "Rexezuge family: React SPA (apps/web)",
   "extends": "./base.json",
   "compilerOptions": {
-    "target": "ES2020",
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx"
   }
 }

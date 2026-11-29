@@ -185,7 +185,7 @@ The family carried thirteen identical root `tsconfig.json` copies, near-identica
 
 - `base.json`: ES2022, `module: ES2022`, `moduleResolution: Bundler`, `strict`, `isolatedModules`, `noEmit`, `resolveJsonModule`, `skipLibCheck`.
 - `worker.json`: base, `lib: [ES2022, DOM]`. The Workers types come from the repo's generated `worker-configuration.d.ts`, which the repo adds to `include` (the preset cannot know its path).
-- `web.json`: base with ES2020, `lib: [ES2020, DOM, DOM.Iterable]` and `jsx: react-jsx`.
+- `web.json`: base with `lib: [ES2022, DOM, DOM.Iterable]` (never behind the base: the SPA type-checks the shared `contracts` package) and `jsx: react-jsx`.
 - Prettier: `"prettier": "@rexezuge/tooling/prettier"` in `package.json` (140 columns, single quotes, semicolons, spaces), then delete `.prettierrc`.
   A package that needs a tweak imports the config and spreads it from a `prettier.config.mjs`.
 
