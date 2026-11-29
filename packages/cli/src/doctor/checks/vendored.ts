@@ -52,14 +52,14 @@ export const VENDORED_RULES: readonly VendoredRule[] = [
     key: 'init-secrets',
     title: 'No vendored init-secrets',
     hint: 'Delete it and run `rexezuge init-secrets`.',
-    autoFixable: false,
+    autoFixable: true,
     path: /(^|\/)scripts\/(?:.+\/)?init-secrets\.(?:ts|mts|mjs|js)$/,
   },
   {
     key: 'prepare-wrangler',
     title: 'No vendored prepare-wrangler-config',
     hint: 'Delete it and run `rexezuge prepare-wrangler`.',
-    autoFixable: false,
+    autoFixable: true,
     path: /(^|\/)prepare-wrangler-config\.(?:ts|mts|mjs|js)$/,
   },
   {

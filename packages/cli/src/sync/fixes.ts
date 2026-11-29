@@ -8,7 +8,8 @@ import { extendsPreset } from '../doctor/checks/presets.ts';
 import { vendoredFiles, VENDORED_RULES } from '../doctor/checks/vendored.ts';
 import { applyPreset } from './tsconfig.ts';
 import { staleActions } from '../doctor/checks/actions.ts';
-import { workflowFixes } from './workflows.ts';
+import { backupMainFix, workflowFixes } from './workflows.ts';
+import { vendoredScriptFixes } from './scripts.ts';
 import type { Plan } from './plan.ts';
 
 /**
@@ -187,6 +188,9 @@ export const FIXES: Readonly<Record<string, Fix>> = {
   'scripts.canonical': canonicalScripts,
   'vendored.pages-function': pagesFunction,
   'vendored.cloudflare-workers-mock': workersMock,
+  'vendored.prepare-wrangler': vendoredScriptFixes(['prepare-wrangler']),
+  'vendored.init-secrets': vendoredScriptFixes(['init-secrets']),
   'workflows.callers': workflowFixes,
+  'workflows.backup-main': backupMainFix,
   'workflows.stale-actions': staleActionsFix,
 };

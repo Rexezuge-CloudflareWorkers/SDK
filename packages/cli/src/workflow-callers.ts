@@ -88,10 +88,10 @@ export function renderCaller(kind: CallerKind): string {
 }
 
 /**
- * The callers a repo with these features carries: CI, CD and the version bump always; the nightly D1 backup with `backupD1`.
+ * The callers a repo with these features carries: CI, CD, the version bump and the `main` mirror (secrets-gated: it skips with no `BACKUP_REPO_*` secret) always; the nightly D1 backup with `backupD1`.
  */
 export function callersFor(manifest: FamilyManifest | null): Array<{ path: string; content: string }> {
-  const kinds: CallerKind[] = ['ci', 'cd', 'version-update'];
+  const kinds: CallerKind[] = ['ci', 'cd', 'version-update', 'backup-main'];
   if (manifest?.features?.backupD1 === true) kinds.push('backup-d1');
   return kinds.map((kind) => ({ path: `.github/workflows/${SPECS[kind].file}`, content: renderCaller(kind) }));
 }
