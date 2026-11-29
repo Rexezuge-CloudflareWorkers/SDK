@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Write a placeholder `apps/api/src/generated/spa-shell.ts` when it is absent.
  *
@@ -20,15 +19,24 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from './lib/entrypoint.ts';
 import { ensureSpaShellStub } from './spa-shell.ts';
 
-const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const root = process.argv[2] === undefined ? REPOSITORY_ROOT : path.resolve(process.argv[2]);
+/**
+ * Run the stub writer. `args[0]` is the repo root (default: the repo this file sits in).
+ */
+export function main(args: readonly string[] = process.argv.slice(2)): number {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const root = args[0] === undefined ? repositoryRoot : path.resolve(args[0]);
+  const result = ensureSpaShellStub({ root });
+  console.log(
+    result.created
+      ? `ensure-spa-shell-stub: created stub at ${result.path}`
+      : `ensure-spa-shell-stub: ${result.path} already present, left untouched`,
+  );
+  return 0;
+}
 
-const result = ensureSpaShellStub({ root });
-
-console.log(
-  result.created
-    ? `ensure-spa-shell-stub: created stub at ${result.path}`
-    : `ensure-spa-shell-stub: ${result.path} already present, left untouched`,
-);
+if (isEntrypoint(import.meta.url)) {
+  process.exit(main());
+}
