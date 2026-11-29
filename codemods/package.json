@@ -7,7 +7,8 @@
   "description": "Codemods that migrate a consumer repo onto the @rexezuge SDK. Clients adapt to the kit.",
   "scripts": {
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@types/node": "26.6.4",

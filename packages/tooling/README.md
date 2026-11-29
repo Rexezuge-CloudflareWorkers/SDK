@@ -307,12 +307,13 @@ Known limit, stated in the module: a _stale but self-consistent_ pair passes.
 
 ### The backup helpers
 
-`backup/{d1-target,destination-config,naming,retention,encrypt-backup}.ts` are the
+`backup/{d1-target,destination-config,naming,encrypt-backup}.ts` are the
 generic half of Edge-Sonic's backup suite — the rules, not the upload jobs.
 `d1-target.ts` refuses to export a database that was auto-provisioned moments ago,
 `destination-config.ts` fails closed on an unencrypted destination, `naming.ts`
 pins the artifact format (the workflow's upload glob and this prefix are one fact in
-two places), `retention.ts` rejects a bad window rather than defaulting one, and
+two places) and owns the retention window — `requireRetentionDays` rejects a bad
+`BACKUP_RETENTION_DAYS` rather than defaulting one — and
 `encrypt-backup.ts` does the crypto in-process with the kit's own AES-GCM.
 
 **Left local, deliberately:** `s3-prune.ts`, `upload-s3.ts`, `upload-webdav.ts`,
@@ -333,6 +334,7 @@ src/github/
   workflows/continuous-deployment.yml       # workflow_run-gated deploy, worker + pages
   workflows/scheduled-version-update.yml   # .github/.version bump
   workflows/backup-main.yml                # secret-gated mirrors to Azure DevOps / GitLab
+  workflows/upstream-sync.yml              # a fork's weekly pull from its upstream, then CI dispatch
   actions/setup-env/action.yml             # pnpm + node store cache
   actions/retry-step/action.yml            # retry a bash command, annotate the attempts
   dependabot.yml                           # weekly, with the @rexezuge/* group
@@ -341,7 +343,8 @@ src/github/
 Copy the tree to the repo root. Placeholders are marked `REPLACE` and listed at the
 top of each file; the one that must change for the workflows to run at all is the
 `pnpm --filter @<scope>/web build` invocation in `continuous-integration.yml` and
-`continuous-deployment.yml`.
+`continuous-deployment.yml`. `upstream-sync.yml` needs its `REPLACE_ME_ORG/REPLACE_ME_REPO`
+upstream; `backup-main.yml` has no placeholders (every value is a secret).
 
 ---
 

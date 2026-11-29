@@ -92,6 +92,15 @@ await cache.putText('session', 'sess:abc', 'payload', { ttlSeconds: 300 });
 
 `KV_DOMAINS` / `buildKvKey` / `clampTtl` keep every repo's key shapes and TTL ceilings identical.
 
+The logger's installed level and the KV circuit breaker are module-global. Suites
+reset them with the test seams from the `/testing` subpath:
+
+```ts
+import { resetBreakerForTests, resetLogLevelForTests } from '@rexezuge/runtime/testing';
+```
+
+The same names on the root barrel are deprecated and removed in 2.0.
+
 ---
 
 ## Verifying this package
