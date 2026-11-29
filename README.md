@@ -52,7 +52,7 @@ supplies, and `jose` is its only third-party runtime dependency.
 ```
 packages/errors/      packages/runtime/     packages/shared/      packages/i18n/
 packages/d1/          packages/identity/    packages/web/         packages/http/
-packages/tooling/     codemods/             # ts-morph codemods used by consumer repos to adopt the kit
+packages/tooling/     codemods/             # text/regex codemods consumer repos run to adopt the kit
 ```
 
 ## Development

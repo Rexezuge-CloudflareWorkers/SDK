@@ -3,7 +3,7 @@
  * Migrate a consumer repo onto @rexezuge/*.
  *
  * Usage:
- *   tsx src/adopt.ts <consumer-root> --scope @my-app [--dry-run] [--remove-packages]
+ *   tsx src/adopt.ts <consumer-root> --scope @my-app [--rules overrides.json] [--write] [--remove-packages]
  *
  * What it does, in order:
  *   1. Rewrites every `@scope/<pkg>` import to the kit specifier.
@@ -24,7 +24,8 @@
  * no keys for, a `users` table carrying a column the kit's DAO does not model)
  * otherwise has to fork the kit's tables to migrate at all.
  *
- * `--dry-run` (the default in CI) writes nothing.
+ * A dry run is the default: without `--write` nothing is written, only reported.
+ * There is no `--dry-run` flag.
  */
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
