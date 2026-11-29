@@ -39,7 +39,9 @@
  *    packages, so web tests reach shared logic the same way backend tests do.
  */
 
-import { defineConfig, type Plugin } from 'vitest/config';
+import { defineConfig } from 'vitest/config';
+import { asVitePlugins } from './plugin-option.ts';
+import type { PluginOption } from './plugin-option.ts';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
@@ -68,7 +70,7 @@ export interface WebVitestConfigOptions {
    * by the consumer rather than imported here, because the kit must stay
    * zero-dependency and the plugin belongs to the app, not the harness.
    */
-  readonly plugins?: readonly Plugin[];
+  readonly plugins?: readonly PluginOption[];
   /**
    * Extra resolver entries, applied after the canonical ones.
    */
@@ -163,7 +165,7 @@ export function defineWebVitestConfig(options: WebVitestConfigOptions = {}): Ret
   ];
 
   return defineConfig({
-    ...(options.plugins !== undefined && { plugins: [...options.plugins] }),
+    ...(options.plugins !== undefined && { plugins: asVitePlugins(options.plugins) }),
     resolve: { alias: aliases, noExternal: [...KIT_NO_EXTERNAL, ...(options.noExternal ?? [])] },
     test: {
       globals: true,

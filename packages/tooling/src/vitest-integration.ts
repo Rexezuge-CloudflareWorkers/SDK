@@ -17,7 +17,9 @@
  * `node:sqlite`, no coverage); the workerd suites pass all three.
  */
 
-import { defineConfig, type Plugin } from 'vitest/config';
+import { defineConfig } from 'vitest/config';
+import { asVitePlugins } from './plugin-option.ts';
+import type { PluginOption } from './plugin-option.ts';
 import type { Pool } from 'vitest/node';
 import { DEFAULT_WORKSPACE_PACKAGES, workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
@@ -54,7 +56,7 @@ export interface IntegrationVitestConfigOptions {
    * runner's own plugin so a workerd plugin is accepted and nothing new is
    * imported — this package stays dependency-free.
    */
-  readonly plugins?: readonly Plugin[];
+  readonly plugins?: readonly PluginOption[];
   /**
    * The pool (the workerd `cloudflarePool()`). The runner's own `Pool` type,
    * so a custom pool is accepted without importing its provider.
@@ -105,7 +107,7 @@ export function defineIntegrationVitestConfig(options: IntegrationVitestConfigOp
 
   return defineConfig({
     ...(options.define !== undefined && { define: { ...options.define } }),
-    ...(options.plugins !== undefined && { plugins: [...options.plugins] }),
+    ...(options.plugins !== undefined && { plugins: asVitePlugins(options.plugins) }),
     resolve: { alias: aliases },
     test: {
       globals: true,
