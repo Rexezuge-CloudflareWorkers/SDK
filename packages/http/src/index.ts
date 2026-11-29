@@ -61,7 +61,11 @@ export type { RouteContext, RouteHandler, RouteHandlerOptions } from './routeBas
 // Test seams, re-exported from the root barrel only for compatibility. Bound as
 // consts rather than re-export specifiers so the @deprecated tag reaches callers.
 
-/** @deprecated Import from '@rexezuge/http/testing'. Removed in 2.0. */
+/**
+ * @deprecated Import from '@rexezuge/http/testing'. Removed in 2.0.
+ */
 export const resetRateLimitForTests: typeof resetRateLimitForTestsSeam = resetRateLimitForTestsSeam;
-/** @deprecated Import from '@rexezuge/http/testing'. Removed in 2.0. */
+/**
+ * @deprecated Import from '@rexezuge/http/testing'. Removed in 2.0.
+ */
 export const getRateLimitBucketCountForTests: typeof getRateLimitBucketCountForTestsSeam = getRateLimitBucketCountForTestsSeam;

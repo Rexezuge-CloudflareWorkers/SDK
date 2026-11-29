@@ -54,7 +54,11 @@ export type {
 // Test seams, re-exported from the root barrel only for compatibility. Bound as
 // consts rather than re-export specifiers so the @deprecated tag reaches callers.
 
-/** @deprecated Import from '@rexezuge/runtime/testing'. Removed in 2.0. */
+/**
+ * @deprecated Import from '@rexezuge/runtime/testing'. Removed in 2.0.
+ */
 export const resetBreakerForTests: typeof resetBreakerForTestsSeam = resetBreakerForTestsSeam;
-/** @deprecated Import from '@rexezuge/runtime/testing'. Removed in 2.0. */
+/**
+ * @deprecated Import from '@rexezuge/runtime/testing'. Removed in 2.0.
+ */
 export const resetLogLevelForTests: typeof resetLogLevelForTestsSeam = resetLogLevelForTestsSeam;
