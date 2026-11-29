@@ -1,5 +1,9 @@
 # @rexezuge/i18n
 
+## 1.13.0
+
+No changes in this release.
+
 ## 1.12.0
 
 No changes in this release.
