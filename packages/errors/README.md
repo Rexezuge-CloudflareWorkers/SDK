@@ -49,6 +49,8 @@ One class per row of `CATALOG`, so a status can never disagree with its code or 
 | `ServiceUnavailableError`   | 503    | yes             |
 | `DatabaseError`             | 500    | no              |
 
+**Two 500 wire types, both published.** `InternalServerError` is the catalog class (a 500 someone threw on purpose). `InternalError` (`INTERNAL_ERROR_TYPE`) is what `ServiceError.from` yields for a throw nobody classified. Consumers' suites pin each value, so neither is renamed; a client treats both as a 500 (`@rexezuge/web` decodes either to `InternalServerError`, keeping the server's `type`).
+
 `HttpServiceError` is the generic carrier when only a catalog entry is needed. `DatabaseError` carries the D1 classifier's verdict in its `retryable` flag. Its status is **500**, inherited from the `InternalServerError` catalog entry rather than restated — the whole point of the catalog is that status, code and default message cannot drift apart, so a row that re-declared its own status would be the one entry that could disagree with the table.
 
 ## 3. Outcome errors
