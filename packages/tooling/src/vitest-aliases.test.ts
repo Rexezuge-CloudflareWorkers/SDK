@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
 
@@ -29,6 +33,25 @@ describe('workspaceAliases', () => {
     expect(finds(aliases)).toContain('cloudflare:workers');
     expect(aliases.some((alias) => alias.find instanceof RegExp && alias.find.source === String.raw`^@\/`)).toBe(true);
     expect(aliases.some((alias) => alias.find instanceof RegExp && alias.find.source === String.raw`^~\/`)).toBe(true);
+  });
+
+  it('falls back to the kit mock when the repo has none, and prefers the repo copy when it has one', () => {
+    const replacement = (root: string): string | undefined =>
+      workspaceAliases({ scope: '@fixture', root, packages: [], mocks: ['workers', 'sockets'] }).find(
+        (alias) => alias.find === 'cloudflare:workers',
+      )?.replacement;
+    const bare = mkdtempSync(path.join(tmpdir(), 'aliases-bare-'));
+    expect(replacement(pathToFileURL(`${bare}/`).href)).toMatch(/testing[/\\]dist[/\\]cloudflare-workers\.js$/);
+    rmSync(bare, { recursive: true, force: true });
+    const dir = mkdtempSync(path.join(tmpdir(), 'aliases-'));
+    mkdirSync(path.join(dir, 'test/mocks'), { recursive: true });
+    writeFileSync(path.join(dir, 'test/mocks/cloudflare-workers.ts'), 'export {};');
+    expect(replacement(pathToFileURL(`${dir}/`).href)).toBe(path.join(dir, 'test/mocks/cloudflare-workers.ts'));
+    rmSync(dir, { recursive: true, force: true });
+    const sockets = workspaceAliases({ scope: '@fixture', root: ROOT, packages: [], mocks: ['sockets'] }).find(
+      (alias) => alias.find === 'cloudflare:sockets',
+    );
+    expect(sockets?.replacement).toMatch(/test[/\\]mocks[/\\]cloudflare-sockets\.ts$/);
   });
 
   it('lets a repo narrow the package and mock sets', () => {

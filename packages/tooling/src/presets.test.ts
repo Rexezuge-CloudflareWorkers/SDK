@@ -51,7 +51,7 @@ describe('package exports', () => {
       const target = pkg.exports[key];
       const file = typeof target === 'string' ? target : (target as { default: string }).default;
       expect(existsSync(here(file)), `${key} -> ${file}`).toBe(true);
-      expect(pkg.files).toContain(file.split('/')[1]);
+      expect(pkg.files).toContain(file.split('/', 2)[1]);
     }
   });
 

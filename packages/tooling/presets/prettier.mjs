@@ -3,7 +3,9 @@
  * Use it from `package.json`: `"prettier": "@rexezuge/tooling/prettier"`.
  */
 
-/** @type {import('prettier').Config} */
+/**
+@type {import('prettier').Config}
+*/
 const config = {
   printWidth: 140,
   singleQuote: true,

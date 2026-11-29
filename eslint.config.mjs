@@ -17,10 +17,10 @@ const SCOPE = '@rexezuge';
 const at = (name) => `${SCOPE}/${name}`;
 const ANY = `${SCOPE}/*`;
 
-const HTTP_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')];
+const HTTP_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n'), at('testing')];
 const HTTP_KIT_MESSAGE = 'http may only import errors, shared and contracts';
 
-const WEB_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')];
+const WEB_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n'), at('testing')];
 const WEB_KIT_MESSAGE = 'web may only import errors, shared and contracts';
 
 // The i18n runtime is reachable only through `@rexezuge/web/i18n` (src/i18n.ts):
@@ -58,12 +58,12 @@ export default [
       },
       {
         dir: 'packages/d1',
-        ban: [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')],
+        ban: [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n'), at('testing')],
         message: 'd1 may only import errors and shared',
       },
       {
         dir: 'packages/identity',
-        ban: [at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')],
+        ban: [at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n'), at('testing')],
         message: 'identity may only import d1, errors and shared',
       },
       {
@@ -82,6 +82,7 @@ export default [
           at('tooling'),
           at('runtime'),
           at('i18n'),
+          at('testing'),
           'react',
           'react-dom',
         ],
@@ -93,9 +94,14 @@ export default [
         message: WEB_KIT_MESSAGE,
       },
       {
+        dir: 'packages/testing',
+        ban: [at('d1'), at('identity'), at('web'), at('tooling'), at('i18n'), at('contracts'), at('testing')],
+        message: 'testing may only import shared, runtime, http and errors, and is a dev-only leaf: nothing imports it but tooling',
+      },
+      {
         dir: 'packages/tooling',
         ban: [at('errors'), at('shared'), at('runtime'), at('i18n'), at('identity'), at('http'), at('web'), at('tooling')],
-        message: 'tooling must stay dependency-free except d1 (backup encryption)',
+        message: 'tooling must stay dependency-free except d1 (backup encryption) and testing (the cloudflare:workers mock it re-exports)',
       },
       {
         dir: 'packages/web',

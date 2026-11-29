@@ -1,0 +1,44 @@
+{
+  "name": "@rexezuge/testing",
+  "version": "1.11.0",
+  "private": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rexezuge-CloudflareWorkers/SDK.git",
+    "directory": "packages/testing"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node ../../scripts/minify-dist.mjs",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.4",
+    "typescript": "6.0.3",
+    "vitest": "4.1.11"
+  },
+  "description": "Test doubles for the Rexezuge family: the cloudflare:workers mock, in-memory D1 and KV, an Access JWT forger, and createApiApp test helpers. Dev-only.",
+  "dependencies": {
+    "@rexezuge/http": "workspace:*",
+    "@rexezuge/runtime": "workspace:*",
+    "@rexezuge/shared": "workspace:*"
+  }
+}

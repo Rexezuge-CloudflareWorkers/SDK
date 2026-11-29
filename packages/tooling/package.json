@@ -54,7 +54,8 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@rexezuge/d1": "workspace:*"
+    "@rexezuge/d1": "workspace:*",
+    "@rexezuge/testing": "workspace:*"
   },
   "peerDependencies": {
     "eslint": "^10.0.0",
