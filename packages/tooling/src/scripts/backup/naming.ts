@@ -54,8 +54,8 @@ export function retentionCutoff(now: Date, days: number): string {
  * `Number()` rather than `parseInt()`: `parseInt('30d')` yields 30, which would
  * silently accept a mistyped value and prune against the wrong window.
  */
-export function requireRetentionDays(): number {
-  const raw = process.env['BACKUP_RETENTION_DAYS'];
+export function requireRetentionDays(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env['BACKUP_RETENTION_DAYS'];
   const days = Number(raw);
   if (!Number.isFinite(days) || days <= 0) {
     throw new Error(`BACKUP_RETENTION_DAYS must be a positive number, got ${JSON.stringify(raw)}.`);
