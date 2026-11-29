@@ -69,9 +69,26 @@ export interface ManifestWeb {
   readonly pagesProject?: string;
 }
 
+/**
+ * One worker `prepare-wrangler` materializes: the committed template and the config it writes. Declared as
+ * `features.workers`; absent means one worker (`apps/api/wrangler.template.jsonc` to `wrangler.jsonc`). List every
+ * entry's `config` in `worker-cd.yml`'s `worker-configs` input as well, so each one is also deployed.
+ */
+export interface ManifestWorker {
+  /**
+  Repo-relative path of the committed template.
+  */
+  readonly template: string;
+  /**
+  Repo-relative path of the config written from it. Defaults to `wrangler.jsonc`; unique across `workers`.
+  */
+  readonly config?: string;
+}
+
 export interface ManifestFeatures {
   readonly d1?: ManifestD1;
   readonly kv?: ManifestKv;
+  readonly workers?: readonly ManifestWorker[];
   readonly web?: ManifestWeb;
   readonly background?: boolean;
   readonly backupD1?: boolean;

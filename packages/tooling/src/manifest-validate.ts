@@ -74,10 +74,38 @@ function checkKv(c: Check, value: unknown): void {
   }
 }
 
+function checkRepoPath(c: Check, at: string, value: unknown): value is string {
+  if (!c.str(at, value)) return false;
+  if (/[*?{}]/.test(value) || value.startsWith('/') || value.split('/').includes('..')) {
+    c.fail(at, `${JSON.stringify(value)} must be a repo-relative file path without globs or '..'`);
+    return false;
+  }
+  return true;
+}
+
+function checkWorkers(c: Check, value: unknown): void {
+  if (!Array.isArray(value) || value.length === 0) {
+    c.fail('features.workers', 'must be a non-empty array');
+    return;
+  }
+  const configs = new Set<string>();
+  value.forEach((entry: unknown, index) => {
+    const at = `features.workers[${index}]`;
+    const worker = c.obj(at, entry);
+    if (!worker) return;
+    c.keys(at, worker, ['template', 'config']);
+    checkRepoPath(c, `${at}.template`, worker.template);
+    const config = worker.config === undefined ? 'wrangler.jsonc' : worker.config;
+    if (worker.config !== undefined && !checkRepoPath(c, `${at}.config`, worker.config)) return;
+    if (configs.has(config as string)) c.fail(`${at}.config`, `${JSON.stringify(config)} is written by another worker`);
+    configs.add(config as string);
+  });
+}
+
 function checkFeatures(c: Check, value: unknown): void {
   const features = c.obj('features', value);
   if (!features) return;
-  c.keys('features', features, ['d1', 'kv', 'web', 'background', 'backupD1', 'durableObjects', 'queues', 'workflows', 'email', 'android']);
+  c.keys('features', features, ['d1', 'kv', 'workers', 'web', 'background', 'backupD1', 'durableObjects', 'queues', 'workflows', 'email', 'android']);
   if (features.d1 !== undefined) {
     const d1 = c.obj('features.d1', features.d1);
     if (d1) {
@@ -88,6 +116,7 @@ function checkFeatures(c: Check, value: unknown): void {
     }
   }
   if (features.kv !== undefined) checkKv(c, features.kv);
+  if (features.workers !== undefined) checkWorkers(c, features.workers);
   if (features.web !== undefined) {
     const web = c.obj('features.web', features.web);
     if (web) {

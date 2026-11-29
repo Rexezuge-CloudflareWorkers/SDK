@@ -38,6 +38,20 @@
             }
           }
         },
+        "workers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Workers prepare-wrangler materializes: a committed template and the config written from it. Absent: apps/api/wrangler.template.jsonc to wrangler.jsonc. List each config in worker-cd.yml's worker-configs too.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["template"],
+            "properties": {
+              "template": { "type": "string", "minLength": 1, "description": "Repo-relative path of the committed template." },
+              "config": { "type": "string", "minLength": 1, "description": "Repo-relative path of the config written from it. Default wrangler.jsonc; unique across workers." }
+            }
+          }
+        },
         "web": {
           "type": "object",
           "additionalProperties": false,

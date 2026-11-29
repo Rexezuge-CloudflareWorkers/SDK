@@ -8,6 +8,9 @@
 #       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-cd.yml@v1
 #       secrets: inherit
 #
+# Wrangler templates: manifest `features.workers` (`template`, `config`; default `apps/api/wrangler.template.jsonc` to
+# `wrangler.jsonc`). List each `config` in `worker-configs` below so it is deployed as well.
+#
 # Order: `rexezuge prepare-wrangler`, `rexezuge init-secrets`, `wrangler d1 migrations apply <binding>` (manifest
 # `features.d1`), the SPA build (manifest `features.web`), a dry run as a gate, the worker deploy(s), and then
 # Cloudflare Pages (manifest `features.web.pages`). Everything deploys the SHA CI approved, not the tip of main.
@@ -28,7 +31,7 @@ on:
         type: string
         default: '24'
       worker-configs:
-        description: Wrangler config files to deploy, one per line. Each gets a dry run, then a deploy.
+        description: Wrangler config files to deploy, one per line. Each gets a dry run, then a deploy. Each must be written by prepare-wrangler (manifest `features.workers[].config`; default `./wrangler.jsonc`).
         type: string
         default: ./wrangler.jsonc
       web-filter:

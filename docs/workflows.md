@@ -93,11 +93,13 @@ Triggered by the caller's `workflow_run` (the CI workflow, named exactly `Contin
 
 | Input                     | Default                            | Meaning                                                                                   |
 | ------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------- |
-| `worker-configs`          | `./wrangler.jsonc`                 | Wrangler configs to deploy, one per line (several workers: list each).                    |
+| `worker-configs`          | `./wrangler.jsonc`                 | Wrangler configs to deploy, one per line (several workers: list each; each is the `config` of a manifest `features.workers` entry). |
 | `web-filter`              | `''`                               | As in CI.                                                                                 |
 | `pages-dir`               | `apps/web/dist`                    | The directory Pages serves.                                                               |
 | `pages-wrangler-template` | `apps/web/wrangler.template.jsonc` | Copied to `wrangler.jsonc` for the Pages deploy (service bindings) when it exists.        |
 | `pre-deploy`              | `''`                               | Commands (one per line) run before the dry run; they see the Cloudflare credentials only. |
+
+**The wrangler template** is the manifest's `features.workers[].template` (default `apps/api/wrangler.template.jsonc`, written to `wrangler.jsonc`); there is no workflow input for it.
 
 **Required secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. **Variables (optional):** `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON` (wrangler config sources; see tooling's `prepare-wrangler`) and `CLOUDFLARE_PAGES_PROJECT_NAME`.
 
