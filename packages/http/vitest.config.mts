@@ -22,7 +22,7 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.test.ts'],
       reporter: ['text-summary'],
-      thresholds: { statements: 94, branches: 90, functions: 96, lines: 94 },
+      thresholds: { statements: 94, branches: 91, functions: 96, lines: 95 },
     },
   },
 });

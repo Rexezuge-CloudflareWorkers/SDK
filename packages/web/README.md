@@ -2,7 +2,7 @@
 
 React UI primitives, hooks, and API client for the family SPAs.
 
-Depends on `@rexezuge/errors` (every rejection is a `ServiceError`) and `@rexezuge/shared`. Peer-depends on `react` + `react-dom` 19 — the kit stays version-agnostic and the app owns the renderer — and on `lucide-react` `^1.49`, which three of the converged components use for their glyphs.
+Depends on `@rexezuge/errors` (every rejection is a `ServiceError`), `@rexezuge/shared` and `@rexezuge/contracts` (for `createContractClient`). Peer-depends on `react` + `react-dom` 19 — the kit stays version-agnostic and the app owns the renderer — and on `lucide-react` `^1.49`, which three of the converged components use for their glyphs.
 
 **Glyphs in, strings out.** No component in this package calls `useTranslation`: every label is a prop, because the app rendering a dialog knows what it says. Icons are the exception — vendoring a glyph's path data freezes it at whatever version was current when it was copied, so `lucide-react` is a peer and the icons come from the app's own copy. `Button` deliberately keeps using this package's own `Spinner` rather than lucide's `Loader2`; chrome is cheap to draw, iconography is not.
 
@@ -14,7 +14,17 @@ pnpm add @rexezuge/web
 
 ## 1. Components
 
-Class-based primitives over the CSS variables every Tailwind consumer already defines (`--color-accent`, `--color-surface-*`, `--color-text-*`, `--color-{success,error,warning,info,neutral}-{bg,text}`); `Spinner` (and `Button`'s busy state) additionally needs `animate-spin`.
+Class-based primitives over the `--color-*` tokens (`--color-accent`, `--color-surface-*`, `--color-text-*`, `--color-{success,error,warning,info,neutral}-{bg,text}`). **Tailwind class helpers are the single styling API.** Import the token sheet once and override only what your palette changes:
+
+```css
+@import 'tailwindcss';
+@import '@rexezuge/web/styles.css'; /* token defaults, the three kit animations, and the @source scan of this package */
+@theme {
+  --color-accent: #7aa2f7;
+}
+```
+
+`styles.css` declares the tokens as Tailwind theme **defaults**, so your own `@theme` or `:root` values win whatever the import order. It carries its own `@source` for this package's `dist`, which replaces the line every repo had to add (and that, when forgotten, rendered the kit's markup unstyled with a green build). Its defaults are the warm-dark palette seven of the ten `globals.css` copies shared.
 
 | Export                                                     | Notes                                                                   |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -36,8 +46,8 @@ Class-based primitives over the CSS variables every Tailwind consumer already de
 | `RefreshButton`                                            | refresh control, `loading` blocks activation                            |
 | `ReadOnlyField`                                            | read-only value with an optional copy button                            |
 | `EmptyState` / `LoadingSpinner`                            | the shared page states                                                  |
-| `theme` (+ `buttonColors`, `inputStyle`, …)                | legacy inline-style escape hatch                                        |
-| `cn`                                                       | conditional class join                                                  |
+| `theme` (+ `buttonColors`, `inputStyle`, …)                | **`@deprecated`, removed in 2.0**; use the class helpers                |
+| `cn`, `configureClassMerge`                                | conditional class join; register `twMerge` for full merging             |
 
 ```tsx
 import { Button, Card, CardHeader, CardTitle, useNotice } from '@rexezuge/web';
@@ -59,7 +69,9 @@ function Panel() {
 
 - **`useNotice`** — one transient message, `{ notice, showNotice, dismissNotice }`. `notice` is `null` when there is nothing to say, which is what `NoticeBar` takes. A new notice replaces the old one's pending dismissal rather than stacking a second timer.
 - **`useCopyToClipboard`** — `{ copied, copy }`, where `copied` becomes true **only** after a write that actually resolved. A denied permission or a plain-HTTP deployment leaves it `false`, which is the answer that matters: there is nothing to undo. Every value the family copies is a credential or an identifier, so a false success sends the operator away believing they have something they do not.
-- **`useSpaLanguage`** — `localStorage`-persisted language with `Accept-Language` default (`DEFAULT_SUPPORTED_LANGUAGES`, `resolveLanguageTag`, `canonicalizeLanguageTag`). Hand the resolved tag to `LanguageSelector`.
+- **`useSpaLanguage`** — `localStorage`-persisted language with `Accept-Language` default (`DEFAULT_SUPPORTED_LANGUAGES`, `resolveLanguageTag`, `canonicalizeLanguageTag`). Hand the resolved tag to `LanguageSelector`. With a `runtime` (the `createSpaI18n` result) and a `persist` (your `PUT /user/me`) it also loads bundles, reports `status` (`loading` / `ready` / `error`) and `pending`, and `changeLanguage(tag)` runs the load → save → commit flow every local copy hand-rolled, resolving `false` on failure so you show your own notice. `resolveLanguageTag` prefers the region, then the stated or implied script: `zh-HK` and `zh-Hant-TW` resolve to a supported `zh-TW` (they used to land on `zh-CN`).
+- **`useResource(loader, deps, { enabled?, keepDataOnError? })`** — `{ data, error, status, isLoading, reload }`. The loader gets an `AbortSignal` that is aborted on a deps change, `reload` and unmount; only the latest run may set state; `error` is an `Error` (a `ServiceError` from the API client, with `status`); `data` and `error` are `null` when absent.
+- **`useMutation(fn)`** — `{ mutate, mutateAsync, data, error, status, isPending, reset }` for writes. `mutate` never produces an unhandled rejection; `mutateAsync` rethrows. The latest call owns the state; unmount aborts and stops updates.
 - **`useCurrentUser`** — fetches `CURRENT_USER_PATH` (`/user`), with loading/error states for shell gating.
 
 ## 3. API client
@@ -71,7 +83,70 @@ const api = createApiClient({ baseUrl: '', fetchFn: fetch });
 const me = await api.get('/user'); // typed JSON; 204/empty bodies resolve to undefined
 ```
 
-Every rejection is a `ServiceError` with `status` / `type` / `retryable`, decoded from the family `{ Exception: { Type, Message } }` envelope first, then the legacy `{ error, message }` shape; markup bodies are treated as absent and messages truncate at `MAX_ERROR_MESSAGE_LENGTH` (500). `buildQuery` encodes `QueryParams`. Deliberately excluded: the D1 bookmark header, the authed-first public fallback, WebDAV `207` handling, and per-app `SUPPORTED_LANGUAGES` — each had exactly one consumer, so each stays with it.
+Every rejection is a `ServiceError` with `status` / `type` / `retryable`, decoded from the family `{ Exception: { Type, Message } }` envelope first, then the legacy `{ error, message }` shape; markup bodies are treated as absent and messages truncate at `MAX_ERROR_MESSAGE_LENGTH` (500). `buildQuery` encodes `QueryParams`. Deliberately excluded: the authed-first public fallback, WebDAV `207` handling, and per-app `SUPPORTED_LANGUAGES` — each had exactly one consumer, so each stays with it.
+
+**D1 session bookmarks** (`x-d1-bookmark`, converged from the CalDAV-Bridge / Mail-Meow / Mail-Otter `apiFetch` copies) are **on by default**, which is safe: the client only echoes a value the server sent, so against a Worker without D1 sessions nothing is ever sent. The store belongs to the client (no module state, no `resetD1Bookmark()` test seam), keeps the **newest** bookmark so a slow response cannot move the session backwards, and is read from error responses too. `bookmarks: false` turns it off; `createBookmarkStore()` passed to several clients shares one session.
+
+### Contract client
+
+```ts
+import { createContractClient } from '@rexezuge/web';
+import { itemsContract } from '@my-repo/contracts';
+
+export const api = createContractClient(itemsContract, { validateResponses: import.meta.env.DEV });
+const item = await api.getItem({ params: { id } }); // typed from the endpoint; a 204 endpoint resolves null
+```
+
+A typed layer over `createApiClient` (same errors, credentials, envelope decoding and bookmarks). Pass `fetchFn` and any `createApiClient` option, or an existing `apiClient` to share its transport (combining both throws). Each call takes `{ signal, headers }` as a second argument, so `useResource((signal) => api.listItems({}, { signal }), [])` aborts correctly. `validateResponses` (off by default) parses through the response schema and fails as `BadGatewayError` without quoting the body.
+
+## 4. i18n bootstrap: `@rexezuge/web/i18n`
+
+```ts
+// apps/web/src/i18n.ts
+import { bundlesByTag, createSpaI18n } from '@rexezuge/web/i18n';
+import en from './locales/en/translation.json';
+
+export const spaI18n = createSpaI18n({
+  supported: ['en', 'de', 'fr', 'ja', 'zh-CN', 'zh-TW'],
+  fallback: 'en',
+  resources: { en }, // or bundlesByTag(import.meta.glob(..., { eager: true }))
+  loaders: bundlesByTag(import.meta.glob('./locales/*/translation.json')),
+  storageKey: 'my-app-lng',
+});
+export const { t } = spaI18n;
+
+// SpaApp.tsx
+const { language, changeLanguage, status, pending } = useSpaLanguage({
+  supported: spaI18n.supported,
+  storageKey: spaI18n.storageKey,
+  preferred: user?.preferredLanguage,
+  runtime: spaI18n,
+  persist: (tag) => updatePreferredLanguage(tag),
+});
+```
+
+Replaces the ten `apps/web/src/i18n.ts` copies. `i18next` and `react-i18next` are **optional peers**, imported only by this subpath; the root barrel never touches them, and the components still take every label as a prop (glyph in, string out). Tag resolution is the kit's `resolveLanguageTag` over `@rexezuge/shared`'s canonicalizer. A supported language with no resource and no loader, or a fallback that is not eager, throws at creation.
+
+## Extending
+
+| You want                                     | Door                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------ |
+| Your palette                                 | override `--color-*` in your `@theme` / `:root` after `styles.css` |
+| Full tailwind-merge semantics in kit classes | `configureClassMerge(twMerge)` once at startup                     |
+| Your busy glyph on `Button`                  | `loadingIcon={<Loader2 className="h-3.5 w-3.5 animate-spin" />}`   |
+| A link styled as a button                    | `className={buttonClass({ variant: 'primary', size: 'sm' })}`      |
+| The compact sidebar language picker          | `<LanguageSelector compact icon={<Globe aria-hidden />} … />`      |
+| A URL-seeded notice                          | `useNotice({ initial: () => noticeFromUrl() })` (called once)      |
+| Bundles, the backend save                    | `useSpaLanguage({ runtime, persist })`                             |
+| Your i18next instance / options              | `createSpaI18n({ instance, initOptions, namespace })`              |
+| Share a D1 session across clients            | `bookmarks: createBookmarkStore()`, or your own `BookmarkStore`    |
+| Typed calls for your API                     | `createContractClient(contract, options)`                          |
+
+Closed: component behaviour and accessibility, the error decoding, `useCurrentUser`'s failure-is-`error` contract, tag resolution, the bookmark ordering, the abort and stale-response guards of the data hooks.
+
+### Adoption gaps closed in this release
+
+The local `Button` / `Card` / `LanguageSelector` / `useNotice` copies (CalDAV-Bridge, Edge-Git, Mail-Otter, Agent-Router, …) matched the kit on variants and sizes. What kept them was: their `cn` was `twMerge(clsx(…))`, so a colour in `className` replaced the variant's (`configureClassMerge`); their spinner was lucide's `Loader2` (`loadingIcon`); the language picker's `compact` + globe row and `className` (`compact`, `icon`, `className`); and a URL-seeded notice re-read on every render (lazy `initial`). `Card` was already drop-in. No copy had `asChild`, so none was added; `buttonClass()` covers a link. The `{ type, text }` → `{ kind, message }` notice rename is kept (Mail-Otter adopted it): it is what lets `useNotice` feed `NoticeBar` directly.
 
 ---
 
