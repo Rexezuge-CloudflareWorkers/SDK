@@ -1,11 +1,13 @@
 import { applyEdits, modify } from 'jsonc-parser';
-import { kitDependencies } from '../repo.ts';
+import { isLocalSpec, kitDependencies } from '../repo.ts';
 import type { Repo } from '../repo.ts';
 import { removeOverrides, setCatalogEntries } from '../workspace-yaml.ts';
-import { CLI_VERSION } from '../version.ts';
+import { CLI_VERSION, KIT_PACKAGES } from '../version.ts';
 import { CANONICAL_SCRIPTS } from '../doctor/checks/files.ts';
 import { extendsPreset } from '../doctor/checks/presets.ts';
 import { vendoredFiles, VENDORED_RULES } from '../doctor/checks/vendored.ts';
+import { applyPreset } from './tsconfig.ts';
+import { staleActions } from '../doctor/checks/actions.ts';
 import { workflowFixes } from './workflows.ts';
 import type { Plan } from './plan.ts';
 
@@ -24,7 +26,12 @@ function editJson(text: string, path: Array<string | number>, value: unknown): s
 const catalogPresent: Fix = (repo, plan) => {
   const wanted = new Map<string, string>();
   for (const pkg of repo.packages) {
-    for (const [name, spec] of kitDependencies(pkg.json)) if (!spec.startsWith('workspace:')) wanted.set(name, `^${CLI_VERSION}`);
+    for (const [name, spec] of kitDependencies(pkg.json)) {
+      if (isLocalSpec(spec)) continue; // a link/file/workspace specifier never goes through the catalog
+      if (KIT_PACKAGES.has(name))
+        wanted.set(name, CLI_VERSION); // exact, not a range: the packages release in lockstep
+      else plan.note(`${name}: not a package this SDK publishes, so no catalog entry was written for it`);
+    }
   }
   const have = new Set(repo.workspace?.catalog.keys());
   const missing = new Map([...wanted].filter(([name]) => !have.has(name)));
@@ -56,7 +63,7 @@ const catalogProtocol: Fix = (repo, plan) => {
     for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
       const block = pkg.json?.[field] as Record<string, unknown> | undefined;
       for (const [name, spec] of Object.entries(block ?? {})) {
-        if (isKit(name) && typeof spec === 'string' && !spec.startsWith('catalog:') && !spec.startsWith('workspace:')) {
+        if (isKit(name) && typeof spec === 'string' && !spec.startsWith('catalog:') && !isLocalSpec(spec)) {
           text = editJson(text, [field, name], 'catalog:');
         }
       }
@@ -71,7 +78,7 @@ const tsconfigPreset: Fix = (repo, plan) => {
     const text = plan.read(file) ?? '{}\n';
     if (extendsPreset(text)) continue;
     const preset = file === 'tsconfig.json' ? 'base' : /apps\/web\//.test(file) ? 'web' : 'worker';
-    plan.write(file, editJson(text, ['extends'], `@rexezuge/tooling/tsconfig/${preset}.json`), `extends the ${preset} preset`);
+    plan.write(file, applyPreset(text, preset), `extends the ${preset} preset`);
   }
 };
 
@@ -158,6 +165,15 @@ const workersMock: Fix = (repo, plan) => {
 };
 
 /**
+ * Removes the family's deleted composite actions (`setup-env`, `retry-step`) when nothing references them; no other action.
+ */
+const staleActionsFix: Fix = (repo, plan) => {
+  for (const { name, files } of staleActions(repo)) {
+    for (const file of files) plan.delete(file, `unreferenced family action ${name}`);
+  }
+};
+
+/**
  * Auto-fixes by check id. Ids absent here are reported by doctor and left to a human.
  */
 export const FIXES: Readonly<Record<string, Fix>> = {
@@ -172,4 +188,5 @@ export const FIXES: Readonly<Record<string, Fix>> = {
   'vendored.pages-function': pagesFunction,
   'vendored.cloudflare-workers-mock': workersMock,
   'workflows.callers': workflowFixes,
+  'workflows.stale-actions': staleActionsFix,
 };

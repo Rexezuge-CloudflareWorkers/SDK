@@ -1,0 +1,15 @@
+# A thin caller: the pipeline lives in Rexezuge-CloudflareWorkers/SDK/.github/workflows/backup-d1.yml (tag v1).
+# Jobs switch on .rexezuge.jsonc features; change behaviour there or in the SDK, not here.
+name: Backup D1
+
+on:
+  schedule:
+    - cron: '15 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  backup-d1:
+    permissions:
+      contents: read
+    uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/backup-d1.yml@v1
+    secrets: inherit

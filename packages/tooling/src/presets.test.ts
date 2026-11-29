@@ -32,7 +32,11 @@ describe('tsconfig presets', () => {
     expect(worker.extends).toBe('./base.json');
     expect(web.extends).toBe('./base.json');
     expect(worker.compilerOptions['lib']).toEqual(['ES2022', 'DOM']);
-    expect(web.compilerOptions).toMatchObject({ jsx: 'react-jsx', target: 'ES2020', lib: ['ES2020', 'DOM', 'DOM.Iterable'] });
+    expect(web.compilerOptions).toMatchObject({ jsx: 'react-jsx', target: 'ES2022', lib: ['ES2022', 'DOM', 'DOM.Iterable'] });
+    // The SPA type-checks the shared contracts package, so it may never be behind the base on target or lib.
+    expect(web.compilerOptions['target']).toBe(base['target']);
+    expect(web.compilerOptions['lib']).toEqual(expect.arrayContaining(base['lib'] as string[]));
+    expect(worker.compilerOptions['lib']).toEqual(base['lib']);
   });
 });
 

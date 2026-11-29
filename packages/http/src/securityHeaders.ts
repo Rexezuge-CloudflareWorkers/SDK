@@ -134,5 +134,47 @@ function sensitivePaths(...prefixes: readonly string[]): (pathname: string) => b
   return (pathname: string): boolean => normalized.some((prefix) => pathname.startsWith(prefix));
 }
 
-export { applySecurityHeaders, securityHeaders, sensitivePaths, CONTENT_SECURITY_POLICY, SECURITY_HEADERS, STRICT_TRANSPORT_SECURITY };
-export type { HeaderContext };
+/**
+ * One private-path entry: a string, a `RegExp` tested against the pathname, or a predicate.
+ *
+ * - `'/generate-totp'` matches that path **exactly** (and its one-trailing-slash form), nothing under it.
+ * - `'/user/'` (ends with `/`) and `'/user/*'` match the **prefix**: everything under `/user/`
+ *   (`'/user/*'` also matches `/user` itself). A string ending in `/` was a prefix before exact
+ *   matching existed, and stays one.
+ * - a `RegExp` or `(path) => boolean` decides for itself.
+ */
+type SensitivePath = string | RegExp | ((pathname: string) => boolean);
+
+function matcherFor(entry: SensitivePath): (pathname: string) => boolean {
+  if (typeof entry === 'function') return entry;
+  if (entry instanceof RegExp) {
+    // `test` on a global/sticky regex is stateful (`lastIndex`); a fresh clone per call keeps it pure.
+    return (pathname) => new RegExp(entry.source, entry.flags.replaceAll(/[gy]/g, '')).test(pathname);
+  }
+  if (entry.endsWith('/*')) {
+    const prefix = entry.slice(0, -1);
+    return (pathname) => pathname.startsWith(prefix) || pathname === prefix.slice(0, -1);
+  }
+  if (entry.endsWith('/')) return (pathname) => pathname.startsWith(entry);
+  return (pathname) => pathname === entry || pathname === `${entry}/`;
+}
+
+/**
+ * Build the no-store predicate from {@link SensitivePath} entries (what `createApiApp({ sensitivePaths })` takes).
+ * Empty means nothing is private, and says so rather than guessing.
+ */
+function sensitivePathMatcher(...entries: readonly SensitivePath[]): (pathname: string) => boolean {
+  const matchers = entries.map((entry) => matcherFor(entry));
+  return (pathname) => matchers.some((matches) => matches(pathname));
+}
+
+export {
+  applySecurityHeaders,
+  securityHeaders,
+  sensitivePaths,
+  sensitivePathMatcher,
+  CONTENT_SECURITY_POLICY,
+  SECURITY_HEADERS,
+  STRICT_TRANSPORT_SECURITY,
+};
+export type { HeaderContext, SensitivePath };

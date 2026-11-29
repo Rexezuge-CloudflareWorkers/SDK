@@ -54,6 +54,39 @@ describe('workspaceAliases', () => {
     expect(sockets?.replacement).toMatch(/test[/\\]mocks[/\\]cloudflare-sockets\.ts$/);
   });
 
+  it('includes the shared contracts package by default', () => {
+    expect(DEFAULT_WORKSPACE_PACKAGES).toContain('contracts');
+    expect(finds(workspaceAliases({ scope: '@fixture', root: ROOT }))).toContain('@fixture/contracts');
+  });
+
+  it('derives the aliases from the manifest layers when there is one, and lets explicit packages win', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'aliases-manifest-'));
+    const root = pathToFileURL(`${dir}/`).href;
+    writeFileSync(
+      path.join(dir, '.rexezuge.jsonc'),
+      JSON.stringify({
+        name: 'demo',
+        scope: '@fixture',
+        layers: [
+          { name: 'contracts', dir: 'packages/contracts', mayImport: [] },
+          { name: 'core', dir: 'packages/backend-core', package: 'core', mayImport: [] },
+          { name: 'web', dir: 'apps/web', mayImport: [] },
+        ],
+      }),
+    );
+    const byFind = new Map(
+      workspaceAliases({ scope: '@fixture', root, mocks: [] }).map((alias) => [String(alias.find), alias.replacement]),
+    );
+    expect(byFind.get('@fixture/contracts')).toBe(path.join(dir, 'packages/contracts/src'));
+    expect(byFind.get('@fixture/core')).toBe(path.join(dir, 'packages/backend-core/src'));
+    expect(byFind.get('@fixture/web')).toBe(path.join(dir, 'apps/web/src'));
+    expect(byFind.has('@fixture/shared')).toBe(false); // not a layer of this repo
+    expect(finds(workspaceAliases({ scope: '@fixture', root, packages: ['shared'], mocks: [] }))).toContain('@fixture/shared');
+    writeFileSync(path.join(dir, '.rexezuge.jsonc'), '{ "name": 1 }');
+    expect(finds(workspaceAliases({ scope: '@fixture', root, mocks: [] }))).toContain('@fixture/shared'); // invalid manifest: family list
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('lets a repo narrow the package and mock sets', () => {
     const aliases = workspaceAliases({ scope: '@fixture', root: ROOT, packages: ['shared'], mocks: ['workers'] });
     expect(finds(aliases)).toContain('@fixture/shared');

@@ -24,11 +24,38 @@
             "migrationsDir": { "type": "string", "minLength": 1 }
           }
         },
+        "kv": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bindings"],
+          "description": "KV bindings prepare-wrangler provisions. Absent: no KV binding or namespace is added.",
+          "properties": {
+            "bindings": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } },
+            "namespaceNames": {
+              "type": "object",
+              "description": "Binding to namespace name, for namespaces that predate the <worker>-<binding> convention.",
+              "additionalProperties": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "web": {
           "type": "object",
           "additionalProperties": false,
           "required": ["pages", "spaShell"],
-          "properties": { "pages": { "type": "boolean" }, "spaShell": { "type": "boolean" } }
+          "properties": {
+            "pages": { "type": "boolean" },
+            "spaShell": { "type": "boolean" },
+            "buildScript": {
+              "type": "string",
+              "pattern": "^[\\w:.-]+$",
+              "description": "A root package.json script that builds the SPA; CI and CD run it instead of pnpm --filter <web> run build."
+            },
+            "pagesProject": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,57}$",
+              "description": "The Cloudflare Pages project, when it is not <name>-web. Wins over CLOUDFLARE_PAGES_PROJECT_NAME."
+            }
+          }
         },
         "background": { "type": "boolean" },
         "backupD1": { "type": "boolean" },

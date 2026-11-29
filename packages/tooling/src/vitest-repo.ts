@@ -28,7 +28,7 @@ import { asVitePlugins } from './plugin-option.ts';
 import type { PluginOption } from './plugin-option.ts';
 import { fileURLToPath } from 'node:url';
 import { manifestCoverageThresholds } from './manifest.ts';
-import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
+import { DEFAULT_CLOUDFLARE_MOCKS, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
 import type { CoverageThresholds } from './vitest.ts';
 
@@ -211,7 +211,7 @@ const INDEX_BARREL_EXCLUDE = '**/index.ts';
 export function defineRepoVitestConfig(options: RepoVitestConfigOptions): ReturnType<typeof defineConfig> {
   const root = options.root ?? new URL('.', import.meta.url).href;
   const thresholds = options.thresholds ?? manifestCoverageThresholds(root);
-  const packages = options.packages ?? DEFAULT_WORKSPACE_PACKAGES;
+  const packages = options.packages;
   const mocks = options.mocks ?? DEFAULT_CLOUDFLARE_MOCKS;
   const noExternal = [...KIT_NO_EXTERNAL, ...(options.noExternal ?? [])];
   const backend = options.backend ?? {};

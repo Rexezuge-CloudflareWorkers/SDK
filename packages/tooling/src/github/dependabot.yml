@@ -1,7 +1,13 @@
-# Dependabot — weekly dependency updates, grouped so one PR covers the
-# toolchain rather than twelve separate ones. @rexezuge/* updates land in
-# their own group, which is the kit's upgrade path: a bump PR per repo, and
-# the repo's own CI is the gate.
+# Dependabot: weekly dependency updates, grouped so one PR covers a concern instead of a dozen.
+#
+# The npm ecosystem at `/` reads the pnpm workspace's `catalog:` in pnpm-workspace.yaml, so a bump edits the
+# catalog entry once instead of every package.json that uses it. Groups:
+#   kit         @rexezuge/*, the family SDK.
+#   toolchain   the compiler, test runner, bundler, linters and wrangler.
+#   cloudflare  @cloudflare/*.
+# worker-ci.yml auto-merges a PR of these three groups once CI is green, and only when every update in it is a patch
+# or a minor (never a major). It reads the group from Dependabot itself (dependabot/fetch-metadata's `dependency-group`),
+# so renaming a group here changes what is auto-merged: keep the names.
 
 version: 2
 updates:
@@ -20,8 +26,12 @@ updates:
         patterns:
           - 'typescript'
           - 'vitest'
+          - '@vitest/*'
           - 'vite'
+          - '@vitejs/*'
           - 'eslint'
+          - 'eslint-*'
+          - '@eslint/*'
           - 'typescript-eslint'
           - 'prettier'
           - 'wrangler'

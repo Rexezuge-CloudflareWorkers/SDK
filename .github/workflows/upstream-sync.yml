@@ -1,0 +1,86 @@
+# Upstream Sync: the family's reusable fork sync (RFC 0001, "Repo workflows").
+#
+# A fork pulls the upstream repository's branch; when it brought new commits it sends the `upstream-sync`
+# repository dispatch, which the fork's CI runs (and whose success CI answers with the deploy stage). The upstream
+# is read from the fork relationship, so the caller names nothing. Skipped on a repository that is not a fork.
+# The caller needs `contents: write`:
+#
+#   jobs:
+#     sync:
+#       permissions: { contents: write }
+#       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/upstream-sync.yml@v1
+name: Upstream Sync
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: Branch synced from the upstream into the fork.
+        type: string
+        default: main
+      upstream:
+        description: Upstream `owner/repo`. Defaults to the fork's parent repository.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-sync-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync From Upstream
+    if: ${{ github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Resolve Upstream
+        id: upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OVERRIDE: ${{ inputs.upstream }}
+        run: |
+          repo="$OVERRIDE"
+          if [ -z "$repo" ]; then
+            repo="$(gh api "repos/$GH_REPO" --jq '.parent.full_name // empty')"
+          fi
+          if [ -z "$repo" ]; then
+            echo "::error::Could not resolve the upstream repository; pass the \`upstream\` input." >&2
+            exit 1
+          fi
+          echo "repo=$repo" >> "$GITHUB_OUTPUT"
+
+      - name: Sync Changes
+        id: sync
+        uses: aormsby/Fork-Sync-With-Upstream-action@9e2e4fd0829a2fe8ca4b13693faac9230c414d51 # v3.4
+        with:
+          upstream_sync_repo: ${{ steps.upstream.outputs.repo }}
+          upstream_sync_branch: ${{ inputs.branch }}
+          target_sync_branch: ${{ inputs.branch }}
+          target_repo_token: ${{ secrets.GITHUB_TOKEN }}
+          test_mode: false
+
+      - name: Trigger Continuous Integration
+        if: ${{ steps.sync.outputs.has_new_commits == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for attempt in 1 2; do
+            if gh api "repos/$GH_REPO/dispatches" --method POST -f event_type=upstream-sync; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1

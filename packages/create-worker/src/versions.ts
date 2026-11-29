@@ -4,7 +4,7 @@ import { CLI_VERSION } from '@rexezuge/cli';
  * The `catalog:` of a scaffolded repo. The `@rexezuge/*` entries follow this CLI (the packages release in lockstep);
  * the rest are the toolchain pins the family converged on.
  */
-const KIT = `^${CLI_VERSION}`;
+const KIT = CLI_VERSION; // exact, like `rexezuge sync`: the kit packages release in lockstep
 
 export const CATALOG: Readonly<Record<string, string>> = {
   '@rexezuge/cli': KIT,

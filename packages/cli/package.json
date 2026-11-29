@@ -44,7 +44,8 @@
   "devDependencies": {
     "@types/node": "26.6.4",
     "typescript": "6.0.3",
-    "vitest": "4.1.11"
+    "vitest": "4.1.11",
+    "yaml": "2.9.1"
   },
   "description": "The rexezuge command line: family scripts, doctor (conformance score) and sync (auto-fix) for Rexezuge-CloudflareWorkers repos. Dev-only."
 }

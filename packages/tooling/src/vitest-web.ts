@@ -43,7 +43,7 @@ import { defineConfig } from 'vitest/config';
 import { asVitePlugins } from './plugin-option.ts';
 import type { PluginOption } from './plugin-option.ts';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
+import { DEFAULT_CLOUDFLARE_MOCKS, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
 import type { CoverageThresholds } from './vitest.ts';
 
@@ -154,7 +154,7 @@ export function defineWebVitestConfig(options: WebVitestConfigOptions = {}): Ret
   const scopePart = workspaceAliases({
     scope: options.scope ?? '@unused',
     root,
-    packages: options.packages ?? DEFAULT_WORKSPACE_PACKAGES,
+    packages: options.packages,
     mocks: options.mocks ?? DEFAULT_CLOUDFLARE_MOCKS,
   }).filter((alias) => typeof alias.find === 'string' && !alias.find.startsWith('@unused'));
   const aliases: VitestAlias[] = [

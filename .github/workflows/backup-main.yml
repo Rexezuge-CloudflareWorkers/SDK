@@ -4,6 +4,9 @@ permissions:
   contents: read
 
 on:
+  # Reusable: a consumer's caller sets its own triggers. This file serves both roles, so it uses no composite
+  # action (a relative `./` path resolves against the caller's repository when called from another repo).
+  workflow_call:
   push:
     branches:
       - main
@@ -14,6 +17,9 @@ jobs:
   check-secrets:
     name: Check Secrets
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       azure-configured: ${{ steps.check.outputs.azure }}
       gitlab-configured: ${{ steps.check.outputs.gitlab }}
@@ -44,12 +50,16 @@ jobs:
           needs.check-secrets.outputs.azure-configured == 'true' }}
     name: Azure DevOps
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout Source Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Configure Git
         run: |
@@ -76,10 +86,12 @@ jobs:
         run: git remote add backup "$REPO_URL"
 
       - name: Push main Branch to Azure DevOps
-        uses: ./.github/actions/retry-step
-        with:
-          command: git push --force backup main:main
-          max_attempts: '3'
+        run: |
+          for attempt in 1 2 3; do
+            if git push --force backup main:main; then exit 0; fi
+            sleep 10
+          done
+          exit 1
 
   backup-gitlab:
     needs: check-secrets
@@ -88,12 +100,16 @@ jobs:
           needs.check-secrets.outputs.gitlab-configured == 'true' }}
     name: GitLab
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout Source Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Configure Git
         run: |
@@ -116,7 +132,9 @@ jobs:
         run: git remote add backup "$REPO_URL"
 
       - name: Push main Branch to GitLab
-        uses: ./.github/actions/retry-step
-        with:
-          command: git push --force backup main:main
-          max_attempts: '3'
+        run: |
+          for attempt in 1 2 3; do
+            if git push --force backup main:main; then exit 0; fi
+            sleep 10
+          done
+          exit 1

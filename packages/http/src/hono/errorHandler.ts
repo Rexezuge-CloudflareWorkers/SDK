@@ -10,23 +10,58 @@
  * whichever layer caught it.
  */
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono';
-import { NotFoundError } from '@rexezuge/errors';
+import { routePath } from 'hono/route';
+import { CATALOG, NotFoundError, ServiceError } from '@rexezuge/errors';
 import { mapError } from '../ErrorMapper.ts';
 import type { ErrorMapperOptions, MappedError } from '../ErrorMapper.ts';
 import type { HttpLogger } from './types.ts';
 
 /**
+What a {@link ErrorBoundaryOptions.reportUnhandled} sink is told about the request, beside the raw error.
+*/
+interface UnhandledContext {
+  readonly status: number;
+  readonly requestId: string | undefined;
+  readonly method: string;
+  /**
+  The registered route pattern (`/user/:id`), not the concrete URL.
+  */
+  readonly route: string;
+}
+
+/**
+ * The error boundary's options: the mapper's, plus the one open door for diagnosis.
+ *
+ * Closed: the kit's own log line never carries the caught value, its message or its stack. Open: `reportUnhandled`
+ * receives the **raw** error for every 5xx, for an app that ships to a log sink it controls (and has decided what may
+ * reach it). A sink that throws is swallowed: reporting must never change the response.
+ */
+interface ErrorBoundaryOptions extends ErrorMapperOptions {
+  reportUnhandled?(error: unknown, context: UnhandledContext): void;
+}
+
+/**
+ * The class name of what was thrown, never its message; the `typeof` of a value that is not an object.
+ */
+function errorNameOf(error: unknown): string {
+  if (typeof error !== 'object' || error === null) return typeof error;
+  const name: unknown = (error as { constructor?: { name?: unknown } }).constructor?.name;
+  return typeof name === 'string' && name !== '' ? name : 'Object';
+}
+
+/**
  * Log one mapped failure. Static message, plain fields: the caught value and its
  * message never reach the sink (a D1 message names tables; an upstream body can
- * carry a token).
+ * carry a token). What it does carry is enough to find the failure: the class name,
+ * the taxonomy code of a `ServiceError`, the request id, the method and the route pattern.
  */
-function logMapped(logger: HttpLogger | undefined, mapped: MappedError, requestId: string | undefined): void {
+function logMapped(logger: HttpLogger | undefined, mapped: MappedError, fields: Record<string, unknown>): void {
   if (!logger) return;
-  const fields = { type: mapped.error.type, status: mapped.status, requestId };
+  const all = { type: mapped.error.type, status: mapped.status, ...fields };
   if (mapped.status >= 500) {
-    logger.error('Request failed with a server error', fields);
+    logger.error('Request failed with a server error', all);
   } else {
-    logger.warn('Request rejected', fields);
+    logger.warn('Request rejected', all);
   }
 }
 
@@ -34,14 +69,25 @@ function logMapped(logger: HttpLogger | undefined, mapped: MappedError, requestI
  * Map, log and answer one failure on a Hono context. Shared by `onError` and
  * `FamilyRoute`, so both produce byte-identical envelopes.
  */
-function respondWithError(c: Context, error: unknown, options: ErrorMapperOptions = {}): Response {
+function respondWithError(c: Context, error: unknown, options: ErrorBoundaryOptions = {}): Response {
   const mapped = mapError(error, options);
   const custom = options.toResponse?.(mapped.error, mapped.status);
-  logMapped(c.get('logger') as HttpLogger | undefined, mapped, c.get('requestId') as string | undefined);
+  const requestId = c.get('requestId') as string | undefined;
+  const route = routePath(c);
+  const fields: Record<string, unknown> = { requestId, method: c.req.method, route, errorName: errorNameOf(error) };
+  if (error instanceof ServiceError) fields['errorCode'] = CATALOG[error.type as keyof typeof CATALOG]?.code ?? error.type;
+  logMapped(c.get('logger') as HttpLogger | undefined, mapped, fields);
+  if (mapped.status >= 500 && options.reportUnhandled !== undefined) {
+    try {
+      options.reportUnhandled(error, { status: mapped.status, requestId, method: c.req.method, route });
+    } catch {
+      // A failing sink must not turn a mapped failure into a second one.
+    }
+  }
   return custom ?? Response.json(mapped.body, { status: mapped.status, headers: mapped.headers });
 }
 
-function createErrorHandler(options: ErrorMapperOptions = {}): ErrorHandler {
+function createErrorHandler(options: ErrorBoundaryOptions = {}): ErrorHandler {
   return (error: unknown, c: Context): Response => respondWithError(c, error, options);
 }
 
@@ -54,3 +100,4 @@ function createNotFoundHandler(): NotFoundHandler {
 }
 
 export { createErrorHandler, createNotFoundHandler, respondWithError };
+export type { ErrorBoundaryOptions, UnhandledContext };

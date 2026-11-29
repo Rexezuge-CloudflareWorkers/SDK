@@ -18,6 +18,10 @@ export interface SyncResult {
   Failing auto-fixable checks whose fix declined to act (a file that is the repo's own).
   */
   readonly unfixed: readonly string[];
+  /**
+  What a fix deliberately left alone (an unpublished package, a `link:` specifier).
+  */
+  readonly notes: readonly string[];
 }
 
 /**
@@ -40,7 +44,7 @@ export async function runSync(root: string, write: boolean): Promise<SyncResult>
     if (change.op !== 'write') return change;
     return { ...change, ...lineDelta(repo.read(change.path), change.content) };
   });
-  if (!write) return { root: repo.root, write, before, after: null, changes, unfixed };
+  if (!write) return { root: repo.root, write, before, after: null, changes, unfixed, notes: plan.reported };
   plan.apply();
-  return { root: repo.root, write, before, after: await diagnose(loadRepo(root)), changes, unfixed };
+  return { root: repo.root, write, before, after: await diagnose(loadRepo(root)), changes, unfixed, notes: plan.reported };
 }

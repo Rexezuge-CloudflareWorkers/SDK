@@ -5,6 +5,7 @@ import { conformantFiles, makeRepo } from '../../test-support/fixture.ts';
 import { runDoctor } from '../doctor/run.ts';
 import { lineDelta } from './plan.ts';
 import { runSync } from './run.ts';
+import { CLI_VERSION } from '../version.ts';
 import { WORKFLOW_REF } from '../workflow-callers.ts';
 
 const DRIFTED: Record<string, string> = {
@@ -17,7 +18,7 @@ const DRIFTED: Record<string, string> = {
     pnpm: { overrides: { '@rexezuge/errors': '1.9.0', lodash: '1' } },
   }),
   'apps/api/package.json': JSON.stringify({ name: '@demo/api', dependencies: { '@rexezuge/http': '^1.9.0' } }),
-  'tsconfig.json': '{ "compilerOptions": { "strict": true } }',
+  'tsconfig.json': '{ "compilerOptions": { "strict": true, "types": ["node"] } }',
   'apps/api/tsconfig.json': '{ "include": ["src"] }',
   'apps/web/tsconfig.json': '{ "include": ["src"] }',
   '.prettierrc': '{ "printWidth": 140, "singleQuote": true }',
@@ -58,7 +59,7 @@ describe('sync', () => {
 
     const workspace = read('pnpm-workspace.yaml');
     expect(workspace).not.toContain('overrides');
-    expect(workspace).toContain("'@rexezuge/tooling': ^");
+    expect(workspace).toContain(`'@rexezuge/tooling': ${CLI_VERSION}\n`);
     const pkg = JSON.parse(read('package.json')) as Record<string, any>;
     expect(pkg.devDependencies['@rexezuge/tooling']).toBe('catalog:');
     expect(pkg.pnpm.overrides).toEqual({ lodash: '1' });
@@ -72,7 +73,8 @@ describe('sync', () => {
     expect(read('tsconfig.json')).toContain('@rexezuge/tooling/tsconfig/base.json');
     expect(read('apps/api/tsconfig.json')).toContain('@rexezuge/tooling/tsconfig/worker.json');
     expect(read('apps/web/tsconfig.json')).toContain('@rexezuge/tooling/tsconfig/web.json');
-    expect(read('tsconfig.json')).toContain('"strict": true'); // keeps what the repo wrote
+    expect(read('tsconfig.json')).toContain('"types": ["node"]'); // keeps what the repo wrote
+    expect(read('tsconfig.json')).not.toContain('"strict"'); // the preset already sets it
 
     expect(existsSync(path.join(root, '.prettierrc'))).toBe(false); // redundant with the preset
     expect(read('.nvmrc')).toBe('24\n');
@@ -115,7 +117,7 @@ describe('sync', () => {
     delete (files as Record<string, string | undefined>)['pnpm-workspace.yaml'];
     const root = makeRepo(files);
     await runSync(root, true);
-    expect(readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8')).toContain("'@rexezuge/http': ^");
+    expect(readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8')).toContain(`'@rexezuge/http': ${CLI_VERSION}\n`);
   });
 
   it('counts added and removed lines', () => {

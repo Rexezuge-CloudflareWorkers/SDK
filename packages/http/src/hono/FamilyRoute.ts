@@ -28,6 +28,7 @@ import type { Context } from 'hono';
 import { assertFinalMembers } from '@rexezuge/shared';
 import type { ErrorMapperOptions } from '../ErrorMapper.ts';
 import { respondWithError } from './errorHandler.ts';
+import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import type { FamilyEnv } from './types.ts';
 
 /**
@@ -35,6 +36,11 @@ import type { FamilyEnv } from './types.ts';
  * a non-JSON body); `null` is `204 No Content`; anything else is JSON with 200.
  */
 type RouteResult<T> = T | Response | null;
+
+/**
+A value or a promise of it: a handler with nothing to await need not be `async`.
+*/
+type MaybePromise<T> = T | Promise<T>;
 
 abstract class FamilyRoute<
   S extends OpenAPIRouteSchema = OpenAPIRouteSchema,
@@ -59,7 +65,7 @@ abstract class FamilyRoute<
       if (result === null) return c.body(null, 204);
       return c.json(result as object);
     } catch (error: unknown) {
-      const appOptions = c.get('errorMapperOptions' as never) as ErrorMapperOptions | undefined;
+      const appOptions = c.get('errorMapperOptions' as never) as ErrorBoundaryOptions | undefined;
       return respondWithError(c, error, { ...appOptions, ...this.errorMapping() });
     }
   }
@@ -69,7 +75,7 @@ abstract class FamilyRoute<
    * headers, body }` for this route's `schema`; `c` is the typed family context
    * (bindings, `AuthenticatedUserId`, `logger`, …).
    */
-  protected abstract handleRequest(input: ValidatedData<S>, c: Context<FamilyEnv<E, V>>): Promise<RouteResult<TOutput>>;
+  protected abstract handleRequest(input: ValidatedData<S>, c: Context<FamilyEnv<E, V>>): MaybePromise<RouteResult<TOutput>>;
 
   /**
    * Open: per-route mapper options, merged over the app's. The hook for a
@@ -81,4 +87,4 @@ abstract class FamilyRoute<
 }
 
 export { FamilyRoute };
-export type { RouteResult };
+export type { MaybePromise, RouteResult };

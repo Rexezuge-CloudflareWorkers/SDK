@@ -21,7 +21,7 @@ export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions } from '.
 export { DOCS_CONTENT_SECURITY_POLICY } from './docs.ts';
 
 export { FamilyRoute } from './FamilyRoute.ts';
-export type { RouteResult } from './FamilyRoute.ts';
+export type { MaybePromise, RouteResult } from './FamilyRoute.ts';
 
 export { registerContract, routeFromEndpoint, schemaFromEndpoint } from './contracts.ts';
 export type { ContractHandlers, EndpointHandler, EndpointRoute } from './contracts.ts';
@@ -39,6 +39,7 @@ export { rateLimitRule } from './rateLimits.ts';
 export type { NativeRateLimiter, RateLimitRule } from './rateLimits.ts';
 
 export { createErrorHandler, createNotFoundHandler, respondWithError } from './errorHandler.ts';
+export type { ErrorBoundaryOptions, UnhandledContext } from './errorHandler.ts';
 
 export { consoleLogger, requestContext, REQUEST_ID_HEADER } from './requestContext.ts';
 export type { RequestContextOptions } from './requestContext.ts';

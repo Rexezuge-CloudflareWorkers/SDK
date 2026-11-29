@@ -30,12 +30,13 @@ import type { HonoOpenAPIRouterType, RouterOptions } from 'chanfana';
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
-import { securityHeaders, sensitivePaths } from '../securityHeaders.ts';
-import type { ErrorMapperOptions } from '../ErrorMapper.ts';
+import { securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
+import type { SensitivePath } from '../securityHeaders.ts';
 import { d1Bookmarks } from './bookmarks.ts';
 import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath } from './docs.ts';
 import type { D1BookmarkOptions } from './bookmarks.ts';
 import { createErrorHandler, createNotFoundHandler } from './errorHandler.ts';
+import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
 import type { HardeningOptions } from './hardening.ts';
 import { rateLimitRule } from './rateLimits.ts';
@@ -65,10 +66,16 @@ interface DocsOptions {
 
 interface ApiAppOptions<E extends object, V extends object = object> extends RequestContextOptions<E> {
   /**
-   * The paths whose responses get `Cache-Control: no-store`. Defaults to
-   * `['/user/', '/api/']`: both surfaces carry credentials or account data.
+   * The paths whose responses get `Cache-Control: no-store`, on **every** response for them: success, the IP
+   * rate limiter's 429, the error envelope and a 404. Applied in the kit's own early middleware, which no hook
+   * can bypass. Defaults to `['/user/', '/api/']`: both surfaces carry credentials or account data.
+   *
+   * Entries are `string | RegExp | ((path: string) => boolean)`. A string is an **exact** path (`'/generate-totp'`),
+   * unless it ends in `/` or `/*`, which makes it a **prefix** (`'/user/'`, `'/user/*'`). Strings ending in `/`
+   * were prefixes before exact matching existed and stay so; a bare `'/user'` is now the exact path, not
+   * `/user/*`.
    */
-  sensitivePaths?: readonly string[];
+  sensitivePaths?: readonly SensitivePath[];
   /**
   Hono `cors()` options. Off unless given. `X-Request-Id` is always exposed.
   */
@@ -98,9 +105,9 @@ interface ApiAppOptions<E extends object, V extends object = object> extends Req
     afterAuth?: readonly AppHook<E, V>[];
   };
   /**
-  Options for the error boundary (`dailyLimit`, `headers`, a surface `toResponse`).
+  Options for the error boundary (`dailyLimit`, `headers`, a surface `toResponse`) and `reportUnhandled`, the sink that receives the raw error of a 5xx.
   */
-  errors?: ErrorMapperOptions;
+  errors?: ErrorBoundaryOptions;
   /**
   `/docs` and `/openapi.json`. Pass `false` to serve neither.
   */
@@ -149,7 +156,7 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
     (c as unknown as Context).set(ERROR_OPTIONS_KEY, options.errors ?? {});
     await next();
   });
-  const headers = securityHeaders(sensitivePaths(...(options.sensitivePaths ?? ['/user/', '/api/']))) as unknown as MiddlewareHandler;
+  const headers = securityHeaders(sensitivePathMatcher(...(options.sensitivePaths ?? ['/user/', '/api/']))) as unknown as MiddlewareHandler;
   const docsUrl = options.docs === false ? null : (options.docs?.url ?? '/docs');
   hono.use('*', async (c, next) => {
     await headers(c, next);

@@ -65,7 +65,7 @@ const handlers: ContractHandlers<typeof items, Env> = {
     expect(body.name).toBe('B');
     return null;
   },
-  health: async () => ({ ok: true }),
+  health: () => ({ ok: true }), // not async: a handler may return the value directly
   unguarded: async () => ({ secret: 'leaked' }),
 };
 

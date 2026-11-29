@@ -93,3 +93,52 @@ jobs:
           echo "workflow_ref=${{ github.workflow_ref }}"
       - name: Publish
         run: pnpm changeset publish
+
+  # The reusable workflows and composite actions are consumed as `Rexezuge-CloudflareWorkers/SDK/...@v1`, so the
+  # floating major tag has to follow each release or consumers never see a workflow fix.
+  #
+  # Guarded, because moving a tag is the one irreversible-looking thing this workflow does:
+  #   * only the tag of the released version's own major (`1.14.0` moves `v1`, never `v2`);
+  #   * only a stable `X.Y.Z` of at least 1.0.0;
+  #   * only once npm actually has that version, so a failed or no-op publish moves nothing;
+  #   * only forward: if the tag already points at a commit that is not an ancestor of the released SHA, it is left alone.
+  move-major-tag:
+    needs: publish
+    if: ${{ needs.publish.result == 'success' }}
+    name: Move Major Tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Move Major Tag
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          version="$(jq -r .version packages/cli/package.json)"
+          if ! printf '%s' "$version" | grep -Eq '^[1-9][0-9]*\.[0-9]+\.[0-9]+$'; then
+            echo "Version $version is not a stable release of at least 1.0.0; no major tag to move."
+            exit 0
+          fi
+          if [ "$(npm view "@rexezuge/cli@$version" version 2>/dev/null)" != "$version" ]; then
+            echo "@rexezuge/cli@$version is not on npm; leaving the major tag alone."
+            exit 0
+          fi
+          tag="v${version%%.*}"
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            if ! git merge-base --is-ancestor "refs/tags/$tag" "$RELEASE_SHA"; then
+              echo "::warning::$tag points at a commit that is not an ancestor of $RELEASE_SHA; not moving it backwards."
+              exit 0
+            fi
+          fi
+          git tag -f "$tag" "$RELEASE_SHA"
+          git push --force origin "refs/tags/$tag"
+          echo "$tag now points at $RELEASE_SHA ($version)."

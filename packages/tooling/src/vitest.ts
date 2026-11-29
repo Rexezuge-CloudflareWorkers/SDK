@@ -37,7 +37,7 @@ import { defineConfig } from 'vitest/config';
 import { asVitePlugins } from './plugin-option.ts';
 import type { PluginOption } from './plugin-option.ts';
 import { manifestCoverageThresholds } from './manifest.ts';
-import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_DEDUPE, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
+import { DEFAULT_CLOUDFLARE_MOCKS, KIT_DEDUPE, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
 
 export type { VitestAlias } from './vitest-aliases.ts';
@@ -47,7 +47,7 @@ export type { VitestAlias } from './vitest-aliases.ts';
 // kit's components. Exporting it only from the root meant that import failed with
 // `does not provide an export named 'KIT_DEDUPE'` at config-load time, which is a
 // build failure before any test runs and no error that names the install.
-export { KIT_DEDUPE, KIT_NO_EXTERNAL } from './vitest-aliases.ts';
+export { DEFAULT_WORKSPACE_PACKAGES, KIT_DEDUPE, KIT_NO_EXTERNAL } from './vitest-aliases.ts';
 
 /**
  * Coverage thresholds, in the four figures Vitest gates on.
@@ -230,7 +230,7 @@ export function defineUnitVitestConfig(options: UnitVitestConfigOptions = {}): R
   const baseAliases = workspaceAliases({
     scope: options.scope ?? '@unused',
     root,
-    packages: options.scope === undefined ? [] : (options.packages ?? DEFAULT_WORKSPACE_PACKAGES),
+    packages: options.scope === undefined ? [] : options.packages,
     mocks: options.mocks ?? DEFAULT_CLOUDFLARE_MOCKS,
   });
   // A placeholder scope contributes no `@unused/*` entries; the mocks plus

@@ -1,6 +1,6 @@
 import { getSwaggerUI } from 'chanfana';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DatabaseError } from '@rexezuge/errors';
+import { BadRequestError, DatabaseError } from '@rexezuge/errors';
 import { resetRateLimitForTests } from '../testing.ts';
 import { apiKeyAuth } from './auth.ts';
 import { CONTENT_SECURITY_POLICY } from '../securityHeaders.ts';
@@ -64,7 +64,54 @@ describe('createApiApp — the boundary', () => {
     const logger = { ...silent, error: (...args: unknown[]): void => void lines.push(args) };
     const app = build({ logger: () => logger, routes: (a) => a.get('/boom', () => Promise.reject(new Error('token=abc'))) });
     await app.request('/boom');
-    expect(lines).toEqual([['Request failed with a server error', { type: 'InternalError', status: 500, requestId: 'req-1' }]]);
+    expect(lines).toEqual([
+      [
+        'Request failed with a server error',
+        { type: 'InternalError', status: 500, requestId: 'req-1', method: 'GET', route: '/boom', errorName: 'Error' },
+      ],
+    ]);
+    expect(JSON.stringify(lines)).not.toContain('token=abc');
+  });
+
+  it('adds the class name and the taxonomy code of a ServiceError, still without its message', async () => {
+    const lines: unknown[][] = [];
+    const logger = { ...silent, error: (...args: unknown[]): void => void lines.push(args) };
+    const app = build({
+      logger: () => logger,
+      routes: (a) => a.get('/db/:id', () => Promise.reject(new DatabaseError('no such table: users'))),
+    });
+    await app.request('/db/7');
+    const fields = lines[0]?.[1] as Record<string, unknown>;
+    expect(fields).toMatchObject({ errorName: 'DatabaseError', route: '/db/:id', method: 'GET' });
+    expect(typeof fields['errorCode']).toBe('string');
+    expect(JSON.stringify(lines)).not.toContain('users');
+    expect(JSON.stringify(lines)).not.toContain('/db/7');
+  });
+
+  it('hands the raw error of a 5xx (only) to reportUnhandled, and survives a sink that throws', async () => {
+    const seen: Array<[unknown, unknown]> = [];
+    const app = build({
+      errors: { reportUnhandled: (error, context) => void seen.push([error, context]) },
+      routes: (a) => {
+        a.get('/boom', () => Promise.reject(new Error('token=abc')));
+        a.get('/bad', () => Promise.reject(new BadRequestError('nope')));
+      },
+    });
+    await app.request('/bad');
+    expect(seen).toEqual([]);
+    expect((await app.request('/boom')).status).toBe(500);
+    expect(seen).toHaveLength(1);
+    expect((seen[0]?.[0] as Error).message).toBe('token=abc');
+    expect(seen[0]?.[1]).toEqual({ status: 500, requestId: 'req-1', method: 'GET', route: '/boom' });
+    const throwing = build({
+      errors: {
+        reportUnhandled: () => {
+          throw new Error('sink down');
+        },
+      },
+      routes: (a) => a.get('/boom', () => Promise.reject(new Error('x'))),
+    });
+    expect((await throwing.request('/boom')).status).toBe(500);
   });
 
   it('maps a retryable DatabaseError to 503 and a spent allowance to 503 + Retry-After', async () => {
@@ -314,5 +361,58 @@ describe('requestContext defaults', () => {
     const frozen = Response.redirect('https://example.com/', 302);
     const app = build({ routes: (a) => a.get('/x', () => frozen) });
     expect((await app.request('/x')).status).toBe(302);
+  });
+});
+
+describe('createApiApp — sensitivePaths', () => {
+  const noStore = (response: Response): string | null => response.headers.get('Cache-Control');
+
+  it('matches a string exactly, a trailing-slash string as a prefix, and keeps the default prefixes', async () => {
+    const app = build({
+      sensitivePaths: ['/generate-totp', '/private/'],
+      routes: (a) => {
+        a.get('/generate-totp', (c) => c.json({}));
+        a.get('/generate-totp/extra', (c) => c.json({}));
+        a.get('/private/x', (c) => c.json({}));
+        a.get('/public', (c) => c.json({}));
+      },
+    });
+    expect(noStore(await app.request('/generate-totp'))).toBe('no-store');
+    expect(noStore(await app.request('/generate-totp/'))).toBe('no-store');
+    expect(noStore(await app.request('/generate-totp/extra'))).toBeNull();
+    expect(noStore(await app.request('/private/x'))).toBe('no-store');
+    expect(noStore(await app.request('/public'))).toBeNull();
+  });
+
+  it('accepts a RegExp, a predicate and a /* prefix', async () => {
+    const app = build({ sensitivePaths: [/^\/r-\d+$/, (path) => path === '/fn', '/pre/*'] });
+    for (const path of ['/r-1', '/fn', '/pre/a', '/pre']) expect(noStore(await app.request(path))).toBe('no-store');
+    for (const path of ['/r-x', '/fn2', '/prefix']) expect(noStore(await app.request(path))).toBeNull();
+    const sticky = build({ sensitivePaths: [/\/s$/g] });
+    expect(noStore(await sticky.request('/s'))).toBe('no-store');
+    expect(noStore(await sticky.request('/s'))).toBe('no-store');
+  });
+
+  it('puts no-store on the IP limiter 429, error envelopes, a 404 and a hook failure', async () => {
+    const throwing: FamilyMiddleware<Env> = async () => {
+      throw new Error('boom');
+    };
+    const app = build({
+      sensitivePaths: ['/secret', '/missing', '/boom'],
+      rateLimits: [{ path: '/secret', keyPrefix: 'ip', windowMs: 60_000, max: 1, key: 'ip' }],
+      hooks: { beforeAuth: [{ path: '/boom', handler: throwing }] },
+      routes: (a) => a.get('/secret', (c) => c.json({ ok: true })),
+    });
+    expect(noStore(await app.request('/secret'))).toBe('no-store');
+    const limited = await app.request('/secret');
+    expect(limited.status).toBe(429);
+    expect(noStore(limited)).toBe('no-store');
+    expect(noStore(await app.request('/missing'))).toBe('no-store');
+    const failed = await app.request('/boom');
+    expect(failed.status).toBe(500);
+    expect(noStore(failed)).toBe('no-store');
+    const oversized = await app.request('/secret', { method: 'DELETE' });
+    expect(oversized.status).toBeGreaterThanOrEqual(400);
+    expect(noStore(oversized)).toBe('no-store');
   });
 });

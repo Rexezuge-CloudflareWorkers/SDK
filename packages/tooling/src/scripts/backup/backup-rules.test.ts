@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveD1Target } from './d1-target.ts';
 import { evaluateConfig } from './destination-config.ts';
+import { backupPrefix, isBackupArtifact, parseS3ListRow, shouldDeleteBackup, webdavTargetDir } from './destinations.ts';
 import { backupFileName, backupStamp, requireRetentionDays, retentionCutoff } from './naming.ts';
 
 describe('resolveD1Target', () => {
@@ -101,5 +102,26 @@ describe('naming', () => {
       if (before === undefined) delete process.env['BACKUP_RETENTION_DAYS'];
       else process.env['BACKUP_RETENTION_DAYS'] = before;
     }
+  });
+});
+
+describe('destinations', () => {
+  it('prefixes every backup with the repo name, and only prunes backup artifacts older than the cutoff', () => {
+    expect(backupPrefix('mail-meow')).toBe('mail-meow/production');
+    expect(parseS3ListRow('2026-01-02 03:04:05  123 backup_prod_x.sql.xz.enc')).toStrictEqual({
+      fileDate: '2026-01-02',
+      fileName: 'backup_prod_x.sql.xz.enc',
+    });
+    expect(parseS3ListRow('PRE nested/')).toBeUndefined();
+    const old = { fileDate: '2026-01-01', fileName: 'a.sql.xz.enc' };
+    expect(shouldDeleteBackup(old, '2026-01-02')).toBe(true);
+    expect(shouldDeleteBackup(old, '2026-01-01')).toBe(false);
+    expect(shouldDeleteBackup({ fileDate: '2020-01-01', fileName: 'notes.txt' }, '2026-01-02')).toBe(false);
+    expect(isBackupArtifact('a.sql.gz')).toBe(true);
+  });
+
+  it('resolves the WebDAV directory, falling back to the repo name', () => {
+    expect(webdavTargetDir('', 'mail-meow')).toBe('webdav:mail-meow/production');
+    expect(webdavTargetDir('custom', 'mail-meow')).toBe('webdav:custom/production');
   });
 });

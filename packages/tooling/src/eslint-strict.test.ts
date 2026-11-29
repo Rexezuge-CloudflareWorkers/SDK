@@ -104,3 +104,32 @@ describe('defineRepoLintConfig integration', () => {
     expect(() => defineRepoLintConfig({ manifest: false })).toThrow(/scope/);
   });
 });
+
+describe('strict: task markers', () => {
+  const lintTodo = (code: string): string[] => lint(code, 'apps/api/src/a.ts');
+  it.each([
+    '// TODO(sdk): replace this with the kit helper',
+    '// FIXME(totp-generator): the proxy drops the header',
+    '/**\n * TODO(pilot.1): a block comment\n */',
+    '// the TODO list is kept in the README',
+    '// TODOS are tracked elsewhere',
+  ])('allows %s', (code) => {
+    expect(lintTodo(code)).toEqual([]);
+  });
+  it.each(['// TODO', '// TODO: later', '// FIXME fix it', '// TODO(sdk)', '// TODO(sdk):', '/*\n * some text\n * TODO( ): x\n */'])(
+    'refuses %s',
+    (code) => {
+      expect(lintTodo(code)[0]).toContain('rexezuge/todo-format');
+    },
+  );
+  it('names the tag and the form in the message, and also lints scripts', () => {
+    expect(lintTodo('// FIXME')[0]).toContain('FIXME(<scope>): <what is to be done>');
+    expect(lint('// TODO', 'scripts/a.mjs')[0]).toContain('rexezuge/todo-format');
+  });
+  it('turns the stock sonarjs tags off in the repo config', () => {
+    const rules = Object.assign({}, ...(defineRepoLintConfig({ scope: '@x' }) as Array<{ rules?: object }>).map((entry) => entry.rules));
+    expect((rules as Record<string, unknown>)['sonarjs/todo-tag']).toBe('off');
+    expect((rules as Record<string, unknown>)['sonarjs/fixme-tag']).toBe('off');
+    expect((rules as Record<string, unknown>)['rexezuge/todo-format']).toBe('error');
+  });
+});

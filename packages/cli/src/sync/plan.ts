@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readlinkSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Repo } from '../repo.ts';
 
@@ -14,7 +14,20 @@ export type Change =
 export class Plan {
   private readonly changes = new Map<string, Change>();
 
+  private readonly notes = new Set<string>();
+
   constructor(private readonly repo: Repo) {}
+
+  /**
+  Something a fix left alone on purpose and the report should say.
+  */
+  note(message: string): void {
+    this.notes.add(message);
+  }
+
+  get reported(): readonly string[] {
+    return [...this.notes];
+  }
 
   /**
   The file as it will be after the plan, or null.
@@ -26,7 +39,10 @@ export class Plan {
   }
 
   write(rel: string, content: string, note: string): void {
-    this.changes.set(rel, { op: 'write', path: rel, content, note });
+    // Every file sync writes ends with exactly one newline (an empty file stays empty).
+    let end = content.length;
+    while (end > 0 && content[end - 1] === '\n') end -= 1;
+    this.changes.set(rel, { op: 'write', path: rel, content: end === 0 ? '' : `${content.slice(0, end)}\n`, note });
   }
 
   symlink(rel: string, target: string, note: string): void {
@@ -49,6 +65,7 @@ export class Plan {
       const full = path.join(this.repo.root, change.path);
       if (change.op === 'delete') {
         rmSync(full, { force: true });
+        pruneEmptyDirs(path.dirname(full), this.repo.root);
         continue;
       }
       mkdirSync(path.dirname(full), { recursive: true });
@@ -60,6 +77,21 @@ export class Plan {
         rmSync(full, { force: true });
       if (readlinkSyncSafe(full) !== change.target) symlinkSync(change.target, full);
     }
+  }
+}
+
+/**
+Remove `dir` and its parents while they are empty, never `root` itself.
+*/
+function pruneEmptyDirs(dir: string, root: string): void {
+  let current = dir;
+  try {
+    while (current !== root && current.startsWith(root) && readdirSync(current).length === 0) {
+      rmdirSync(current);
+      current = path.dirname(current);
+    }
+  } catch {
+    // The directory is already gone or not ours to remove: nothing to prune.
   }
 }
 
