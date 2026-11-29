@@ -37,11 +37,11 @@ import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath } from './docs.ts';
 import type { D1BookmarkOptions } from './bookmarks.ts';
 import { createErrorHandler, createNotFoundHandler } from './errorHandler.ts';
 import type { ErrorBoundaryOptions } from './errorHandler.ts';
-import { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
+import { bodyLimitGuard, contentTypeGuard, describeMatchers, methodGuard, originGuard, unlessExcluded } from './hardening.ts';
 import type { HardeningOptions } from './hardening.ts';
 import { rateLimitRule } from './rateLimits.ts';
 import type { RateLimitRule } from './rateLimits.ts';
-import { requestContext } from './requestContext.ts';
+import { consoleLogger, requestContext } from './requestContext.ts';
 import type { RequestContextOptions } from './requestContext.ts';
 import type { FamilyEnv } from './types.ts';
 
@@ -114,8 +114,17 @@ interface ApiAppOptions<E extends object, V extends object = object> extends Req
   docs?: DocsOptions | false;
   /**
   Register your routes. Runs last, after every kit slot.
+
+  The second argument carries the raw Hono instance (`{ hono }`) for what chanfana's router cannot
+  express: custom verbs (`hono.on(['PROPFIND', 'MKCOL'], '/dav/*', handler)`), `all`, sub-app mounts. A
+  route on it sits at the same position, after every guard, limiter and auth step, and inside the
+  same error boundary. It is not in the OpenAPI document.
   */
-  routes?: (app: ApiApp<E, V>) => void;
+  routes?: (app: ApiApp<E, V>, raw: RawRoutes<E, V>) => void;
+}
+
+interface RawRoutes<E extends object, V extends object = object> {
+  hono: Hono<FamilyEnv<E, V>>;
 }
 
 type AppHook<E extends object, V extends object> =
@@ -148,6 +157,18 @@ function routerOptions(docs: DocsOptions | false | undefined): RouterOptions {
 }
 
 /**
+ * A guard's `exclude` is a loosening, so it is announced: once per app, as a static message listing the
+ * configured patterns (never a request value).
+ */
+function logExcludedGuardPaths(hardening: HardeningOptions<never>): void {
+  const logger = consoleLogger('startup');
+  const contentType = hardening.contentType?.exclude ?? [];
+  const origin = hardening.origin?.exclude ?? [];
+  if (contentType.length > 0) logger.warn(`hardening.contentType.exclude: the content-type guard skips ${describeMatchers(contentType)}`);
+  if (origin.length > 0) logger.warn(`hardening.origin.exclude: the origin guard skips ${describeMatchers(origin)}`);
+}
+
+/**
  * Slots 1–5: identity of the request, headers, CORS, the guards, the session.
  */
 function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<E, V>>, options: ApiAppOptions<E, V>): void {
@@ -175,11 +196,12 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
   hono.use('*', methodGuard(hardening.methods));
   hono.use('*', bodyLimitGuard(hardening.maxBodyBytes));
   for (const path of hardening.contentType?.paths ?? DEFAULT_CONTENT_TYPE_PATHS) {
-    hono.use(path, contentTypeGuard(hardening.contentType?.allowed));
+    hono.use(path, unlessExcluded(contentTypeGuard(hardening.contentType?.allowed), hardening.contentType?.exclude));
   }
   for (const path of hardening.origin?.paths ?? DEFAULT_ORIGIN_PATHS) {
-    hono.use(path, originGuard<E>(hardening.origin));
+    hono.use(path, unlessExcluded(originGuard<E>(hardening.origin), hardening.origin?.exclude));
   }
+  logExcludedGuardPaths(hardening);
 
   if (options.d1) {
     for (const path of options.d1.paths ?? ['*']) hono.use(path, d1Bookmarks<E>(options.d1));
@@ -208,9 +230,9 @@ function createApiApp<E extends object, V extends object = object>(options: ApiA
   mountHooks(hono, options.hooks?.afterAuth);
 
   const app = fromHono(hono, routerOptions(options.docs)) as ApiApp<E, V>;
-  options.routes?.(app);
+  options.routes?.(app, { hono });
   return app;
 }
 
 export { createApiApp, ERROR_OPTIONS_KEY };
-export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions };
+export type { ApiApp, ApiAppOptions, AppHook, RawRoutes, CorsOptions, DocsOptions };

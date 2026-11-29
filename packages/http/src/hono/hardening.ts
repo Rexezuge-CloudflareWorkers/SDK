@@ -19,6 +19,8 @@ import {
   DEFAULT_ALLOWED_METHODS,
   DEFAULT_MAX_BODY_BYTES,
 } from '../requestGuards.ts';
+import { sensitivePathMatcher } from '../securityHeaders.ts';
+import type { PathMatcher } from '../securityHeaders.ts';
 import { resolveFromEnv } from './types.ts';
 import type { FromEnv } from './types.ts';
 
@@ -35,6 +37,12 @@ interface OriginPolicy<E> {
   Admit a mutation carrying neither `Origin` nor `Referer`. Off by default.
   */
   allowMissingOrigin?: boolean;
+  /**
+   * Paths **inside** `paths` that skip this guard (a session-authenticated surface that cross-origin
+   * clients legitimately call). Same matcher semantics as `sensitivePaths`. The patterns are logged
+   * once at startup so the loosening is visible. There is deliberately no way to switch the guard off.
+   */
+  exclude?: readonly PathMatcher[];
 }
 
 interface ContentTypePolicy {
@@ -46,6 +54,21 @@ interface ContentTypePolicy {
   The accepted media types. Defaults to `['application/json']`; add `multipart/form-data` for uploads.
   */
   allowed?: readonly string[];
+  /**
+   * Paths **inside** `paths` that skip this guard (an XML or binary plane under a JSON prefix). Same
+   * matcher semantics as `sensitivePaths`. The patterns are logged once at startup so the loosening is
+   * visible. There is deliberately no way to switch the guard off.
+   */
+  exclude?: readonly PathMatcher[];
+}
+
+/**
+ * Per-path body ceilings. The first rule whose `match` accepts the request path wins; `default`
+ * applies to every other path.
+ */
+interface BodyLimitPolicy {
+  default: number;
+  paths: ReadonlyArray<{ match: PathMatcher; maxBytes: number }>;
 }
 
 interface HardeningOptions<E> {
@@ -54,9 +77,11 @@ interface HardeningOptions<E> {
   */
   methods?: readonly string[];
   /**
-  The request body ceiling in bytes, declared or streamed. Defaults to 1 MiB.
+  The request body ceiling in bytes, declared or streamed. Defaults to 1 MiB. Pass `{ default, paths }` to
+  give some paths (an upload route) a different ceiling; the first matching rule wins. Every ceiling is
+  validated at construction, and the cap applies to bodies chanfana parses too.
   */
-  maxBodyBytes?: number;
+  maxBodyBytes?: number | BodyLimitPolicy;
   contentType?: ContentTypePolicy;
   origin?: OriginPolicy<E>;
 }
@@ -69,14 +94,14 @@ function methodGuard(methods: readonly string[] = DEFAULT_ALLOWED_METHODS): Midd
   };
 }
 
-/**
- * The declared-length check first (cheap, no read), then Hono's streaming cap
- * for a chunked body that declares nothing.
- */
-function bodyLimitGuard(maxBytes: number = DEFAULT_MAX_BODY_BYTES): MiddlewareHandler {
+function assertMaxBytes(maxBytes: number): void {
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
     throw new Error(`Invalid maxBodyBytes: ${String(maxBytes)} (must be a positive integer)`);
   }
+}
+
+function capGuard(maxBytes: number): MiddlewareHandler {
+  assertMaxBytes(maxBytes);
   const streamed = bodyLimit({
     maxSize: maxBytes,
     onError: (): never => {
@@ -88,6 +113,40 @@ function bodyLimitGuard(maxBytes: number = DEFAULT_MAX_BODY_BYTES): MiddlewareHa
     if (rejection) throw rejection;
     return streamed(c, next);
   };
+}
+
+/**
+ * The declared-length check first (cheap, no read), then Hono's streaming cap
+ * for a chunked body that declares nothing. The streaming cap replaces the
+ * request body, so a body chanfana parses afterwards is capped too.
+ *
+ * With a `{ default, paths }` policy the ceiling is chosen per request path.
+ */
+function bodyLimitGuard(limit: number | BodyLimitPolicy = DEFAULT_MAX_BODY_BYTES): MiddlewareHandler {
+  if (typeof limit === 'number') return capGuard(limit);
+  const fallback = capGuard(limit.default);
+  const rules = limit.paths.map((rule) => ({ matches: sensitivePathMatcher(rule.match), guard: capGuard(rule.maxBytes) }));
+  return async (c, next): Promise<Response | void> => {
+    const rule = rules.find((entry) => entry.matches(c.req.path));
+    return (rule?.guard ?? fallback)(c, next);
+  };
+}
+
+/**
+ * Skip `guard` on the paths `exclude` matches. Used for the guards' `exclude` option; the guard itself
+ * stays unconditional everywhere else.
+ */
+function unlessExcluded(guard: MiddlewareHandler, exclude: readonly PathMatcher[] | undefined): MiddlewareHandler {
+  if (exclude === undefined || exclude.length === 0) return guard;
+  const excluded = sensitivePathMatcher(...exclude);
+  return async (c, next): Promise<Response | void> => (excluded(c.req.path) ? next() : guard(c, next));
+}
+
+/**
+A static, loggable form of a matcher: strings and regexes as written, a predicate as a placeholder.
+*/
+function describeMatchers(entries: readonly PathMatcher[]): string {
+  return entries.map((entry) => (typeof entry === 'function' ? '[predicate]' : String(entry))).join(', ');
 }
 
 function contentTypeGuard(allowed?: readonly string[]): MiddlewareHandler {
@@ -107,5 +166,5 @@ function originGuard<E extends object>(policy: OriginPolicy<E> = {}): Middleware
   };
 }
 
-export { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard };
-export type { ContentTypePolicy, HardeningOptions, OriginPolicy };
+export { bodyLimitGuard, contentTypeGuard, describeMatchers, methodGuard, originGuard, unlessExcluded };
+export type { BodyLimitPolicy, ContentTypePolicy, HardeningOptions, OriginPolicy };

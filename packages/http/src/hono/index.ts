@@ -16,7 +16,7 @@
  * | `registerContract`, `routeFromEndpoint` | a route class + hand-copied `apps/web/src/types.ts` per endpoint  |
  */
 export { createApiApp } from './createApiApp.ts';
-export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions } from './createApiApp.ts';
+export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions, RawRoutes } from './createApiApp.ts';
 
 export { DOCS_CONTENT_SECURITY_POLICY } from './docs.ts';
 
@@ -30,7 +30,7 @@ export { accessAuth, apiKeyAuth } from './auth.ts';
 export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiPrincipal, ResolvedUser } from './auth.ts';
 
 export { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
-export type { ContentTypePolicy, HardeningOptions, OriginPolicy } from './hardening.ts';
+export type { BodyLimitPolicy, ContentTypePolicy, HardeningOptions, OriginPolicy } from './hardening.ts';
 
 export { d1Bookmarks } from './bookmarks.ts';
 export type { BookmarkPort, BookmarkSession, BookmarkSource, D1BookmarkOptions } from './bookmarks.ts';
