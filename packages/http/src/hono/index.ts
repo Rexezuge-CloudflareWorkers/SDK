@@ -21,7 +21,7 @@ export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions } from '.
 export { DOCS_CONTENT_SECURITY_POLICY } from './docs.ts';
 
 export { FamilyRoute } from './FamilyRoute.ts';
-export type { RouteResult } from './FamilyRoute.ts';
+export type { MaybePromise, RouteResult } from './FamilyRoute.ts';
 
 export { registerContract, routeFromEndpoint, schemaFromEndpoint } from './contracts.ts';
 export type { ContractHandlers, EndpointHandler, EndpointRoute } from './contracts.ts';

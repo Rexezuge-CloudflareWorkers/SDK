@@ -37,18 +37,18 @@ import type { Contract, ContractEndpoints, Endpoint, EndpointResult, EndpointSer
 import { errorResponses } from '../openApiErrors.ts';
 import type { ApiApp } from './createApiApp.ts';
 import { FamilyRoute } from './FamilyRoute.ts';
-import type { RouteResult } from './FamilyRoute.ts';
+import type { MaybePromise, RouteResult } from './FamilyRoute.ts';
 import type { FamilyContext } from './types.ts';
 
 /**
  * Your implementation of one endpoint. `input` is the validated request (zod
- * output), and the return value is the response schema's input, `null` for a
- * `204` endpoint, or a `Response` you built yourself.
+ * output), and the return value (or a promise of it: a handler need not be `async`) is the response schema's input,
+ * `null` for a `204` endpoint, or a `Response` you built yourself.
  */
 type EndpointHandler<EP extends Endpoint, E extends object = object, V extends object = object> = (
   input: EndpointServerInput<EP>,
   c: FamilyContext<E, V>,
-) => Promise<RouteResult<EndpointResult<EP>>>;
+) => MaybePromise<RouteResult<EndpointResult<EP>>>;
 
 /**
 One handler per contract endpoint, by name. A missing key is a compile error.

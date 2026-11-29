@@ -37,6 +37,11 @@ import type { FamilyEnv } from './types.ts';
  */
 type RouteResult<T> = T | Response | null;
 
+/**
+A value or a promise of it: a handler with nothing to await need not be `async`.
+*/
+type MaybePromise<T> = T | Promise<T>;
+
 abstract class FamilyRoute<
   S extends OpenAPIRouteSchema = OpenAPIRouteSchema,
   E extends object = object,
@@ -70,7 +75,7 @@ abstract class FamilyRoute<
    * headers, body }` for this route's `schema`; `c` is the typed family context
    * (bindings, `AuthenticatedUserId`, `logger`, …).
    */
-  protected abstract handleRequest(input: ValidatedData<S>, c: Context<FamilyEnv<E, V>>): Promise<RouteResult<TOutput>>;
+  protected abstract handleRequest(input: ValidatedData<S>, c: Context<FamilyEnv<E, V>>): MaybePromise<RouteResult<TOutput>>;
 
   /**
    * Open: per-route mapper options, merged over the app's. The hook for a
@@ -82,4 +87,4 @@ abstract class FamilyRoute<
 }
 
 export { FamilyRoute };
-export type { RouteResult };
+export type { MaybePromise, RouteResult };
