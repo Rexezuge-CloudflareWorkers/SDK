@@ -1,0 +1,278 @@
+# Worker CD: the family's reusable continuous-deployment workflow (RFC 0001, "Repo workflows").
+#
+# Called from a caller that triggers on the CI run's completion (`workflow_run`), a manual dispatch, and the
+# `upstream-sync` repository dispatch:
+#
+#   jobs:
+#     cd:
+#       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-cd.yml@v1
+#       secrets: inherit
+#
+# Order: `rexezuge prepare-wrangler`, `rexezuge init-secrets`, `wrangler d1 migrations apply <binding>` (manifest
+# `features.d1`), the SPA build (manifest `features.web`), a dry run as a gate, the worker deploy(s), and then
+# Cloudflare Pages (manifest `features.web.pages`). Everything deploys the SHA CI approved, not the tip of main.
+#
+# Secrets (pass with `secrets: inherit`):
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   required.
+# Repository variables (read from the caller repository):
+#   WRANGLER_JSONC, WRANGLER_PATCH_JSON, WRANGLER_VARS_PATCH_JSON   optional wrangler config sources.
+#   CLOUDFLARE_PAGES_PROJECT_NAME                                    optional; defaults to `<manifest name>-web`.
+name: Worker CD
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Node.js version for every job.
+        type: string
+        default: '24'
+      worker-configs:
+        description: Wrangler config files to deploy, one per line. Each gets a dry run, then a deploy.
+        type: string
+        default: ./wrangler.jsonc
+      web-filter:
+        description: pnpm filter of the SPA package. Defaults to `<manifest scope>/web`.
+        type: string
+        default: ''
+      pages-dir:
+        description: Directory Pages serves.
+        type: string
+        default: apps/web/dist
+      pages-wrangler-template:
+        description: Config copied to `wrangler.jsonc` for the Pages deploy (service bindings), when the file exists.
+        type: string
+        default: apps/web/wrangler.template.jsonc
+      pre-deploy:
+        description: >-
+          Repo-specific commands, one per line, run after migrations and the SPA build and before the dry run.
+          They see CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID only.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# Deployments queue instead of cancelling: a half-finished deploy must be allowed to finish.
+concurrency:
+  group: worker-cd-${{ github.repository }}-${{ github.event.workflow_run.head_branch || github.event.client_payload.branch || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Gate on what triggered the run: a successful CI for `workflow_run`, the deploy stage of an upstream sync for
+  # `repository_dispatch`, or a human for `workflow_dispatch`. Also reads the manifest.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.trigger.outputs.deploy }}
+      ref: ${{ steps.trigger.outputs.ref }}
+      branch: ${{ steps.trigger.outputs.branch }}
+      d1: ${{ steps.plan.outputs.d1 }}
+      d1Binding: ${{ steps.plan.outputs.d1Binding }}
+      web: ${{ steps.plan.outputs.web }}
+      pages: ${{ steps.plan.outputs.pages }}
+      webFilter: ${{ steps.plan.outputs.webFilter }}
+      pagesProject: ${{ steps.plan.outputs.pagesProject }}
+    steps:
+      - name: Resolve Trigger
+        id: trigger
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          STAGE: ${{ github.event.client_payload.stage }}
+          REF: ${{ github.event.workflow_run.head_sha || github.event.client_payload.sha || github.sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch || github.event.client_payload.branch || github.ref_name }}
+        run: |
+          deploy=false
+          case "$EVENT_NAME" in
+            workflow_dispatch) deploy=true ;;
+            workflow_run) [ "$CONCLUSION" = "success" ] && deploy=true ;;
+            repository_dispatch) [ "$STAGE" = "deploy" ] && deploy=true ;;
+          esac
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Repository
+        if: ${{ steps.trigger.outputs.deploy == 'true' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ steps.trigger.outputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Environment
+        if: ${{ steps.trigger.outputs.deploy == 'true' }}
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Read Manifest
+        id: plan
+        if: ${{ steps.trigger.outputs.deploy == 'true' }}
+        run: |
+          set -euo pipefail
+          pnpm exec rexezuge manifest --json > "$RUNNER_TEMP/manifest.json"
+          jq -r '.plan | to_entries[] | select(.value | type != "array") | "\(.key)=\(.value)"' "$RUNNER_TEMP/manifest.json" >> "$GITHUB_OUTPUT"
+
+  deploy-worker:
+    name: Deploy Cloudflare Worker
+    needs: plan
+    if: ${{ needs.plan.outputs.deploy == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Prepare Wrangler Configuration
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm exec rexezuge prepare-wrangler
+          max_attempts: '3'
+        env:
+          WRANGLER_JSONC: ${{ vars.WRANGLER_JSONC }}
+          WRANGLER_PATCH_JSON: ${{ vars.WRANGLER_PATCH_JSON }}
+          WRANGLER_VARS_PATCH_JSON: ${{ vars.WRANGLER_VARS_PATCH_JSON }}
+
+      # A `secrets_store_secrets` binding fails the deploy unless the named secret already exists, and Cloudflare
+      # will not generate a value. Create-if-absent: an existing value still seals every stored credential and is
+      # never replaced by a redeploy.
+      - name: Initialize Cloudflare Secrets
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm exec rexezuge init-secrets
+          max_attempts: '3'
+
+      - name: Apply Database Migrations
+        if: ${{ needs.plan.outputs.d1 == 'true' }}
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm exec wrangler d1 migrations apply "$D1_BINDING" --remote --config ./wrangler.jsonc
+          max_attempts: '3'
+        env:
+          D1_BINDING: ${{ needs.plan.outputs.d1Binding }}
+
+      # The worker serves the shell this build embeds, so the build is a precondition of the deploy.
+      - name: Build Web App
+        if: ${{ needs.plan.outputs.web == 'true' }}
+        run: pnpm --filter "$WEB_FILTER" build
+        env:
+          WEB_FILTER: ${{ inputs.web-filter || needs.plan.outputs.webFilter }}
+
+      - name: Run Pre-Deploy Commands
+        if: ${{ inputs.pre-deploy != '' }}
+        env:
+          PRE_DEPLOY: ${{ inputs.pre-deploy }}
+        run: bash -euo pipefail -c "$PRE_DEPLOY"
+
+      # A gate, not a rehearsal, and deliberately not retried: a failing dry run is a real defect (a bundle over the
+      # size limit, a binding the template no longer declares).
+      - name: Dry Run Deploy
+        env:
+          WORKER_CONFIGS: ${{ inputs.worker-configs }}
+        run: |
+          while IFS= read -r config; do
+            [ -z "$config" ] && continue
+            pnpm exec wrangler deploy --dry-run --config "$config"
+          done <<< "$WORKER_CONFIGS"
+
+      - name: Deploy With Wrangler
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: >-
+            printf '%s\n' "$WORKER_CONFIGS" | while IFS= read -r config; do
+            [ -z "$config" ] || pnpm exec wrangler deploy --config "$config" || exit 1; done
+          max_attempts: '3'
+        env:
+          WORKER_CONFIGS: ${{ inputs.worker-configs }}
+
+  # Pages serves `dist/` as static files; `functions/[[path]].ts` proxies `/user/...` to the worker, which is why
+  # this runs after the worker deploy.
+  deploy-pages:
+    name: Deploy Cloudflare Pages
+    needs: [plan, deploy-worker]
+    if: ${{ needs.plan.outputs.deploy == 'true' && needs.plan.outputs.pages == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT_NAME || needs.plan.outputs.pagesProject }}
+      DEPLOY_BRANCH: ${{ needs.plan.outputs.branch }}
+      DEPLOY_SHA: ${{ needs.plan.outputs.ref }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Build Frontend
+        run: pnpm --filter "$WEB_FILTER" build
+        env:
+          WEB_FILTER: ${{ inputs.web-filter || needs.plan.outputs.webFilter }}
+
+      - name: Configure Pages Service Bindings
+        env:
+          TEMPLATE: ${{ inputs.pages-wrangler-template }}
+        run: |
+          if [ -f "$TEMPLATE" ]; then cp "$TEMPLATE" wrangler.jsonc; fi
+
+      # Created if absent, then polled until visible: a project that exists but is not yet listed makes the deploy
+      # fail with an error that names the deploy rather than the propagation delay.
+      - name: Ensure Pages Project Exists
+        run: |
+          if CREATE_OUTPUT="$(pnpm exec wrangler pages project create "${PROJECT}" --production-branch "${DEPLOY_BRANCH}" 2>&1)"; then
+            echo "Created Pages project \"${PROJECT}\"."
+          elif echo "${CREATE_OUTPUT}" | grep -qi "already exists"; then
+            echo "Pages project \"${PROJECT}\" already exists."
+          else
+            echo "${CREATE_OUTPUT}"
+            echo "Failed to create Pages project \"${PROJECT}\"." >&2
+            exit 1
+          fi
+          for _ in $(seq 1 18); do
+            if pnpm exec wrangler pages project list 2>/dev/null | grep -qE "(^|[[:space:]])${PROJECT}([[:space:]]|$)"; then
+              echo "Pages project \"${PROJECT}\" is ready."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Pages project \"${PROJECT}\" is still not visible after polling." >&2
+          exit 1
+
+      - name: Deploy With Wrangler Pages
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: >-
+            pnpm exec wrangler pages deploy "$PAGES_DIR"
+            --project-name "${PROJECT}"
+            --branch "${DEPLOY_BRANCH}"
+            --commit-hash "${DEPLOY_SHA}"
+            --commit-message "$(git log -1 --pretty=%s)"
+          max_attempts: '3'
+        env:
+          PAGES_DIR: ${{ inputs.pages-dir }}

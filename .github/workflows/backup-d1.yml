@@ -1,0 +1,218 @@
+# Backup D1: the family's reusable nightly D1 backup (RFC 0001, "Repo workflows").
+#
+# Called from a scheduled caller; runs only when the manifest says `features.backupD1: true`:
+#
+#   jobs:
+#     backup:
+#       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/backup-d1.yml@v1
+#       secrets: inherit
+#
+# Export, then encrypt (compress, then AES-256-GCM; fail-closed without a key), then upload to every configured
+# destination. Nothing configured means every upload job skips and the repository stays green; a destination with
+# no encryption key fails the run rather than uploading plaintext. All the logic is `rexezuge backup d1 <step>`.
+#
+# Secrets (pass with `secrets: inherit`):
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID        required for the export.
+#   BACKUP_ENCRYPTION_KEY                              required once any destination is configured (base64, 32 bytes).
+#   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET  S3 destination; S3_ENDPOINT and S3_REGION are optional.
+#   WEBDAV_URL, WEBDAV_USER, WEBDAV_PASSWORD           WebDAV destination; WEBDAV_VENDOR and WEBDAV_BASE_PATH optional.
+#   BACKUP_RETENTION_DAYS                              optional, default 30.
+name: Backup D1
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Node.js version for every job.
+        type: string
+        default: '24'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-d1-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  BACKUP_RETENTION_DAYS: ${{ secrets.BACKUP_RETENTION_DAYS || 30 }}
+
+jobs:
+  # Gates every other job. Reads the manifest (`backupD1`) and the secrets, and fails closed on a destination
+  # without an encryption key.
+  check-secrets:
+    name: Check Secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      cloudflare: ${{ steps.check.outputs.cloudflare }}
+      encryption: ${{ steps.check.outputs.encryption }}
+      s3: ${{ steps.check.outputs.s3 }}
+      webdav: ${{ steps.check.outputs.webdav }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Detect Configured Destinations
+        id: check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          WEBDAV_URL: ${{ secrets.WEBDAV_URL }}
+          WEBDAV_USER: ${{ secrets.WEBDAV_USER }}
+          WEBDAV_PASSWORD: ${{ secrets.WEBDAV_PASSWORD }}
+        run: pnpm exec rexezuge backup d1 check
+
+  export-d1:
+    name: Export D1 Database
+    needs: check-secrets
+    if: ${{ needs.check-secrets.outputs.cloudflare == 'true' && needs.check-secrets.outputs.encryption == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    outputs:
+      backup-file: ${{ steps.encrypt.outputs.file }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      # Not through the retry-step action: that action has no outputs, and the empty-database guard below needs
+      # `created` (provisioning auto-creates a missing D1 database, and one created moments ago holds no user data).
+      - name: Prepare Wrangler Configuration
+        id: provision
+        env:
+          WRANGLER_JSONC: ${{ vars.WRANGLER_JSONC }}
+          WRANGLER_PATCH_JSON: ${{ vars.WRANGLER_PATCH_JSON }}
+          WRANGLER_VARS_PATCH_JSON: ${{ vars.WRANGLER_VARS_PATCH_JSON }}
+        run: |
+          for attempt in 1 2 3; do
+            if pnpm exec rexezuge prepare-wrangler; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+
+      # Resolved from the same wrangler.jsonc the deploy uses, so the backup covers exactly the database deployed.
+      - name: Resolve D1 Database
+        id: db
+        env:
+          PROVISIONED_RESOURCES: ${{ steps.provision.outputs.created }}
+        run: pnpm exec rexezuge backup d1 resolve-target
+
+      - name: Export D1 Database
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: >-
+            pnpm exec wrangler d1 export "$D1_TARGET" --remote --config ./wrangler.jsonc --skip-confirmation --output=backup.sql
+          max_attempts: '3'
+        env:
+          D1_TARGET: ${{ steps.db.outputs.target }}
+
+      - name: Compress And Encrypt Backup
+        id: encrypt
+        env:
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+        run: pnpm exec rexezuge backup d1 encrypt
+
+      - name: Upload Backup Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: d1-backup
+          path: backup_prod_*.sql.xz.enc
+          if-no-files-found: error
+          retention-days: 1
+
+  backup-s3:
+    name: Upload To S3
+    needs: [check-secrets, export-d1]
+    if: ${{ needs.check-secrets.outputs.s3 == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      # `auto` is what R2 expects; the AWS CLI resolves an empty region to `https://s3..amazonaws.com` and refuses to run.
+      AWS_DEFAULT_REGION: ${{ secrets.S3_REGION || 'auto' }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+      BACKUP_FILE: ${{ needs.export-d1.outputs.backup-file }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Download Backup Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: d1-backup
+
+      - name: Upload To S3
+        run: pnpm exec rexezuge backup d1 upload s3
+
+  backup-webdav:
+    name: Upload To WebDAV
+    needs: [check-secrets, export-d1]
+    if: ${{ needs.check-secrets.outputs.webdav == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      WEBDAV_URL: ${{ secrets.WEBDAV_URL }}
+      WEBDAV_USER: ${{ secrets.WEBDAV_USER }}
+      WEBDAV_PASSWORD: ${{ secrets.WEBDAV_PASSWORD }}
+      WEBDAV_VENDOR: ${{ secrets.WEBDAV_VENDOR || 'other' }}
+      WEBDAV_BASE_PATH: ${{ secrets.WEBDAV_BASE_PATH }}
+      BACKUP_FILE: ${{ needs.export-d1.outputs.backup-file }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Download Backup Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: d1-backup
+
+      - name: Setup rclone
+        uses: AnimMouse/setup-rclone@26ef2133e09fd383329a1d4c1fbe6a71db1976c9 # v1
+
+      - name: Upload To WebDAV
+        run: pnpm exec rexezuge backup d1 upload webdav

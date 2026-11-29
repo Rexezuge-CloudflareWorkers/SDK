@@ -1,0 +1,59 @@
+# Version Update: the family's reusable scheduled version stamp (RFC 0001, "Repo workflows").
+#
+# Writes the current Unix timestamp to `.github/.version` and pushes a `CHORE: Version Update` commit, so a
+# deployment of an otherwise quiet repo still moves. Skipped on forks. The caller needs `contents: write`:
+#
+#   jobs:
+#     version-update:
+#       permissions: { contents: write }
+#       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/version-update.yml@v1
+name: Version Update
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version-update-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  update-version:
+    name: Update Version
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: true
+
+      - name: Write Current Unix Timestamp
+        run: date +%s > .github/.version
+
+      - name: Commit And Push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add .github/.version
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+
+          git commit -m "CHORE: Version Update"
+
+          for attempt in 1 2 3; do
+            if git push; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep 10; fi
+          done
+          exit 1

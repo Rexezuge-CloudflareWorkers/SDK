@@ -1,0 +1,545 @@
+# Worker CI: the family's reusable continuous-integration workflow (RFC 0001, "Repo workflows").
+#
+# Called, never copied:
+#
+#   jobs:
+#     ci:
+#       permissions: { contents: write, pull-requests: write }
+#       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-ci.yml@v1
+#       secrets: inherit
+#
+# Strict side, always on and not switchable by an input: format, lint, typecheck, unit tests (with the
+# coverage floor), god-files and `rexezuge doctor --strict`. Feature-driven side: the `plan` job reads the
+# caller's `.rexezuge.jsonc` through `rexezuge manifest --json`, and the migrations, locales, integration,
+# web-tests and SPA jobs switch on what the manifest (and the repo's scripts) declare. Open side: the
+# `extra-gates` input runs repo-specific commands as their own jobs. See docs/workflows.md.
+#
+# One job per gate, so a red run names the tool that broke and a re-run repeats only that half.
+# Every third-party action is pinned to a commit SHA; SDK composite actions are referenced by their full
+# `Rexezuge-CloudflareWorkers/SDK/...@v1` form because a relative `./` path in a reusable workflow resolves
+# against the caller's repository, not the SDK.
+name: Worker CI
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Node.js version for every job.
+        type: string
+        default: '24'
+      coverage:
+        description: Run `test:coverage` (enforces the manifest coverage floor). Set false only to bisect a failure.
+        type: boolean
+        default: true
+      locales-args:
+        description: Extra arguments for `rexezuge locales validate` (for example `--base en --call-sites apps/web/src`).
+        type: string
+        default: ''
+      web-filter:
+        description: pnpm filter of the SPA package. Defaults to `<manifest scope>/web`.
+        type: string
+        default: ''
+      extra-gates:
+        description: >-
+          Repo-specific gates, one shell command per line (blank lines and lines starting with # are ignored).
+          Each runs as its own job after dependencies are installed, for example `pnpm run check:dead-code`.
+        type: string
+        default: ''
+
+# Held to the minimum; jobs that need more (auto-merge, the deploy dispatch) declare it themselves.
+permissions:
+  contents: read
+
+# A new push to the same ref supersedes a pull request run; main and dispatch runs queue instead of cancelling,
+# because the deploy workflow is keyed off their completion.
+concurrency:
+  group: worker-ci-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Reads the manifest once and publishes what it implies. Also decides `active`: the deploy leg of an
+  # upstream sync re-uses the `upstream-sync` dispatch with `client_payload.stage: deploy`, and CI must not
+  # run (or re-dispatch) for it.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      active: ${{ steps.plan.outputs.active }}
+      extraGates: ${{ steps.plan.outputs.extraGates }}
+      d1: ${{ steps.plan.outputs.d1 }}
+      web: ${{ steps.plan.outputs.web }}
+      pages: ${{ steps.plan.outputs.pages }}
+      spaShell: ${{ steps.plan.outputs.spaShell }}
+      background: ${{ steps.plan.outputs.background }}
+      backupD1: ${{ steps.plan.outputs.backupD1 }}
+      locales: ${{ steps.plan.outputs.locales }}
+      integration: ${{ steps.plan.outputs.integration }}
+      webTests: ${{ steps.plan.outputs.webTests }}
+      webFilter: ${{ steps.plan.outputs.webFilter }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Read Manifest
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          STAGE: ${{ github.event.client_payload.stage }}
+          EXTRA_GATES: ${{ inputs.extra-gates }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "repository_dispatch" ] && [ "$STAGE" = "deploy" ]; then
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
+          pnpm exec rexezuge manifest --json > "$RUNNER_TEMP/manifest.json"
+          jq -r '.plan | to_entries[] | select(.value | type != "array") | "\(.key)=\(.value)"' "$RUNNER_TEMP/manifest.json" >> "$GITHUB_OUTPUT"
+          gates="$(printf '%s\n' "$EXTRA_GATES" | jq -R -s -c 'split("\n") | map(select(test("^\\s*(#|$)") | not))')"
+          echo "extraGates=$gates" >> "$GITHUB_OUTPUT"
+
+  format:
+    name: Format
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Check Formatting
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm run format:check
+          max_attempts: '2'
+
+  lint:
+    name: Lint
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run Lint
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm run lint:check
+          max_attempts: '2'
+
+  typecheck:
+    name: Typecheck
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run Typecheck
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm run typecheck
+          max_attempts: '2'
+
+  test:
+    name: Unit Tests
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run Tests
+        run: ${{ inputs.coverage && 'pnpm run test:coverage' || 'pnpm run test' }}
+
+      - name: Upload Coverage Report
+        if: ${{ always() && inputs.coverage }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage-report
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  integration:
+    name: Integration Tests
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' && needs.plan.outputs.integration == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run Integration Tests
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm run test:integration
+          max_attempts: '2'
+
+  web-tests:
+    name: Web Tests
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' && needs.plan.outputs.webTests == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run SPA Unit Tests
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm run test:web
+          max_attempts: '2'
+
+  god-files:
+    name: God Files
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Check God Files
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm exec rexezuge god-files --fail-on-hard
+          max_attempts: '2'
+
+  migrations:
+    name: Migration Lock
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' && needs.plan.outputs.d1 == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Verify Migration Lock
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm exec rexezuge migrations verify
+          max_attempts: '2'
+
+  locales:
+    name: Locales
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' && needs.plan.outputs.locales == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Validate Locale Bundles
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm exec rexezuge locales validate ${LOCALES_ARGS}
+          max_attempts: '2'
+        env:
+          LOCALES_ARGS: ${{ inputs.locales-args }}
+
+  build-web:
+    name: Build Web App
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' && needs.plan.outputs.web == 'true' && needs.plan.outputs.spaShell != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Build Web App
+        run: pnpm --filter "${WEB_FILTER}" build
+        env:
+          WEB_FILTER: ${{ inputs.web-filter || needs.plan.outputs.webFilter }}
+
+  spa-shell:
+    name: Verify SPA Shell
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' && needs.plan.outputs.web == 'true' && needs.plan.outputs.spaShell == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      # The build is a precondition: a fresh checkout has neither `apps/web/dist/` nor the generated shell, and
+      # verifying without building fails with exactly the message the check exists to give.
+      - name: Build Web App
+        run: pnpm --filter "${WEB_FILTER}" build
+        env:
+          WEB_FILTER: ${{ inputs.web-filter || needs.plan.outputs.webFilter }}
+
+      - name: Verify The SPA Shell
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm exec rexezuge spa-shell verify
+          max_attempts: '2'
+
+  doctor:
+    name: Doctor
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run Doctor
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
+        with:
+          command: pnpm exec rexezuge doctor --strict
+          max_attempts: '2'
+
+  extra-gates:
+    name: Extra Gate (${{ matrix.gate }})
+    needs: plan
+    if: ${{ needs.plan.outputs.active == 'true' && needs.plan.outputs.extraGates != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: ${{ fromJSON(needs.plan.outputs.extraGates) }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Environment
+        uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Run Gate
+        shell: bash
+        env:
+          GATE: ${{ matrix.gate }}
+        run: bash -euo pipefail -c "$GATE"
+
+  # Only after every gate is green, and only for the kit and toolchain groups (Dependabot names the branch
+  # `dependabot/npm_and_yarn/<group>-<hash>`): a bump that breaks the suite waits for a human.
+  dependabot-auto-merge:
+    name: Auto-Merge Dependabot PR
+    needs:
+      [
+        plan,
+        format,
+        lint,
+        typecheck,
+        test,
+        integration,
+        web-tests,
+        god-files,
+        migrations,
+        locales,
+        build-web,
+        spa-shell,
+        doctor,
+        extra-gates,
+      ]
+    if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.state == 'open' && !github.event.repository.fork && needs.plan.outputs.active == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Enable Auto-Merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          case "$HEAD_REF" in
+            dependabot/*/kit-* | dependabot/*/toolchain-*) ;;
+            *)
+              echo "Not a kit or toolchain group PR ($HEAD_REF); leaving it for a human."
+              exit 0
+              ;;
+          esac
+          for attempt in 1 2 3 4 5; do
+            if gh pr merge --auto --merge "$PR_URL"; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+
+  # The second half of the upstream-sync contract: a fork's sync runs CI, and CI, not the sync workflow, is
+  # what authorises the deploy. One event name, two stages: the sync sends `upstream-sync`, this sends it back
+  # with `client_payload.stage: deploy`, which the CD workflow runs and CI skips.
+  dispatch-upstream-sync-deployment:
+    name: Dispatch Upstream Sync Deployment
+    needs:
+      [
+        plan,
+        format,
+        lint,
+        typecheck,
+        test,
+        integration,
+        web-tests,
+        god-files,
+        migrations,
+        locales,
+        build-web,
+        spa-shell,
+        doctor,
+        extra-gates,
+      ]
+    if: ${{ always() && github.event_name == 'repository_dispatch' && github.event.action == 'upstream-sync' && needs.plan.outputs.active == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Dispatch Deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PAYLOAD_BRANCH: ${{ github.event.client_payload.branch || github.event.repository.default_branch }}
+          PAYLOAD_SHA: ${{ github.event.client_payload.sha || github.sha }}
+        run: |
+          for attempt in 1 2; do
+            if gh api "repos/$GH_REPO/dispatches" --method POST \
+              -f event_type=upstream-sync \
+              -f 'client_payload[stage]=deploy' \
+              -f "client_payload[branch]=$PAYLOAD_BRANCH" \
+              -f "client_payload[sha]=$PAYLOAD_SHA"; then exit 0; fi
+            sleep 10
+          done
+          exit 1
