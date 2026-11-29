@@ -4,6 +4,8 @@
  * is type-only, resolved through each consumer's generated wrangler types).
  */
 
+import { resetBreakerForTests as resetBreakerForTestsSeam, resetLogLevelForTests as resetLogLevelForTestsSeam } from './testing.ts';
+
 export { Container } from './di/Container.ts';
 export type { Factory, Token } from './di/Container.ts';
 export { asScopedContext, getRequestScope, tryGetRequestScope, setRequestScope, SCOPE_MISSING_MESSAGE } from './di/RequestScope.ts';
@@ -18,7 +20,7 @@ export { AbstractQueueWorker } from './base/AbstractQueueWorker.ts';
 export { AbstractWorkflowWorker } from './base/AbstractWorkflowWorker.ts';
 export { BASE_WORKER_MESSAGES } from './base/baseWorkerError.ts';
 export type { BaseWorkerOperation } from './base/baseWorkerError.ts';
-export { consoleSink, createLogger, isLogLevel, resetLogLevelForTests, resolveLogLevel, setLogLevel } from './logger.ts';
+export { consoleSink, createLogger, isLogLevel, resolveLogLevel, setLogLevel } from './logger.ts';
 export type { LogLevel, Logger, LogSink } from './logger.ts';
 export {
   COOLDOWN_MS,
@@ -34,7 +36,6 @@ export {
   buildKvKey,
   clampTtl,
   digest128,
-  resetBreakerForTests,
   sanitizeSegment,
   utf8ByteLength,
 } from './kv/index.ts';
@@ -49,3 +50,11 @@ export type {
   TaskRunRecorder,
   TaskRunSummary,
 } from './scheduled/index.ts';
+
+// Test seams, re-exported from the root barrel only for compatibility. Bound as
+// consts rather than re-export specifiers so the @deprecated tag reaches callers.
+
+/** @deprecated Import from '@rexezuge/runtime/testing'. Removed in 2.0. */
+export const resetBreakerForTests: typeof resetBreakerForTestsSeam = resetBreakerForTestsSeam;
+/** @deprecated Import from '@rexezuge/runtime/testing'. Removed in 2.0. */
+export const resetLogLevelForTests: typeof resetLogLevelForTestsSeam = resetLogLevelForTestsSeam;

@@ -72,6 +72,17 @@ A surface with its own wire envelope (Subsonic, CalDAV) supplies `onThrottled`
 and `toResponse`; everything else gets the canonical `{Exception:{Type,Message}}`
 dialect every SPA in the family decodes.
 
+## Test seams
+
+The limiter's buckets are module-global. Suites reset and inspect them through the
+`/testing` subpath, kept off the production barrel:
+
+```ts
+import { getRateLimitBucketCountForTests, resetRateLimitForTests } from '@rexezuge/http/testing';
+```
+
+The same names on the root barrel are deprecated and removed in 2.0.
+
 ## Context types are structural
 
 Every entry point takes a context _shape_ (`RateLimitContext`, `HeaderContext`,
