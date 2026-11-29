@@ -182,6 +182,8 @@ abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTa
    * uncaught is retried by the platform with no record of why. So the record is
    * written **before** the error is re-raised — that ordering is the point of
    * this method, and a subclass that overrides `handle` loses it.
+   *
+   * @final Extend through {@link handleScheduledTask} and the hooks above.
    */
   public async handle(event: ScheduledControllerLike, env: TEnv, ctx: ExecutionContextLike): Promise<void> {
     const taskType = this.getTaskType();

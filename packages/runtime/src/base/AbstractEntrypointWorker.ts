@@ -1,3 +1,5 @@
+import { dispatchCronToDurableObject } from '../cron/dispatchCronToDurableObject.ts';
+import type { DurableObjectNamespaceLike } from '../cron/dispatchCronToDurableObject.ts';
 import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
 
 /**
@@ -33,6 +35,10 @@ abstract class AbstractEntrypointWorker {
    * Nothing needed it — `scheduled()` is wired through the platform by the
    * `triggers.crons` entry in the wrangler config, which is how the cron
    * actually runs.
+   *
+   * @final Owns the error envelope; extend through {@link onRequest}. A
+   * subclass override is not refused at runtime (that would break 1.x
+   * consumers) but is outside the contract — see `docs/design-charter.md`.
    */
   public async fetch(request: Request, env: Env, ctx: WorkerExecutionContext): Promise<Response> {
     try {
@@ -43,6 +49,12 @@ abstract class AbstractEntrypointWorker {
     }
   }
 
+  /**
+   * The cron entry.
+   *
+   * @final Owns the error containment; extend through {@link onScheduled} or,
+   * for the family's standard cron, {@link cronTasksNamespace}.
+   */
   public async scheduled(event: WorkerScheduledController, env: Env, ctx: WorkerExecutionContext): Promise<void> {
     try {
       await this.onScheduled(event, env, ctx);
@@ -66,7 +78,30 @@ abstract class AbstractEntrypointWorker {
 
   protected abstract onRequest(request: Request, env: Env, ctx: WorkerExecutionContext): Promise<Response>;
 
-  protected abstract onScheduled(event: WorkerScheduledController, env: Env, ctx: WorkerExecutionContext): Promise<void>;
+  /**
+   * The cron work. Optional since 1.10.
+   *
+   * The default implements the family pattern — `scheduled → CronTasksDurableObject
+   * → TaskRegistry`: when {@link cronTasksNamespace} names a binding, the tick is
+   * forwarded to its `idFromName('global')` instance inside `ctx.waitUntil`;
+   * otherwise it is a no-op, which is right for a worker with no cron trigger.
+   * Overriding it keeps working exactly as before.
+   */
+  protected onScheduled(event: WorkerScheduledController, env: Env, ctx: WorkerExecutionContext): Promise<void> {
+    const namespace = this.cronTasksNamespace(env);
+    if (namespace !== null) {
+      ctx.waitUntil(dispatchCronToDurableObject(namespace, { cron: event.cron, scheduledTime: event.scheduledTime }));
+    }
+    return Promise.resolve();
+  }
+
+  /**
+   * The cron Durable Object binding the default {@link onScheduled} forwards
+   * to, or `null` (the default) for none. Typically `return env.CRON_TASKS`.
+   */
+  protected cronTasksNamespace(_env: Env): DurableObjectNamespaceLike | null {
+    return null;
+  }
 }
 
 export { AbstractEntrypointWorker };

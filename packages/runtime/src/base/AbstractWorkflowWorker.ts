@@ -25,6 +25,11 @@ import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
  * bindings deliberately.
  */
 abstract class AbstractWorkflowWorker<TPayload = unknown, TResult = unknown, TEnv = Env> extends WorkflowEntrypoint<TEnv, TPayload> {
+  /**
+   * @final Owns the error containment; extend through {@link onWorkflow}. Not
+   * refused at runtime in 1.x (that would break consumers), but outside the
+   * contract — see `docs/design-charter.md`.
+   */
   public async run(event: Readonly<WorkflowEvent<TPayload>>, step: WorkflowStep): Promise<TResult> {
     try {
       return await this.onWorkflow(event, step);
