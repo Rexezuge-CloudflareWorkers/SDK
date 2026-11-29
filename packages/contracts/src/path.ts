@@ -45,7 +45,7 @@ const WILDCARD_DEFAULT_NAME = 'path';
  * or `null` when the template has none.
  */
 function wildcardParamName(template: string): string | null {
-  const last = template.split('/').at(-1) ?? '';
+  const last = template.slice(template.lastIndexOf('/') + 1);
   if (last === '*') return WILDCARD_DEFAULT_NAME;
   return last.startsWith(':') && last.endsWith('*') ? last.slice(1, -1) : null;
 }

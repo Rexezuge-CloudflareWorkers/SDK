@@ -105,7 +105,19 @@ function checkWorkers(c: Check, value: unknown): void {
 function checkFeatures(c: Check, value: unknown): void {
   const features = c.obj('features', value);
   if (!features) return;
-  c.keys('features', features, ['d1', 'kv', 'workers', 'web', 'background', 'backupD1', 'durableObjects', 'queues', 'workflows', 'email', 'android']);
+  c.keys('features', features, [
+    'd1',
+    'kv',
+    'workers',
+    'web',
+    'background',
+    'backupD1',
+    'durableObjects',
+    'queues',
+    'workflows',
+    'email',
+    'android',
+  ]);
   if (features.d1 !== undefined) {
     const d1 = c.obj('features.d1', features.d1);
     if (d1) {

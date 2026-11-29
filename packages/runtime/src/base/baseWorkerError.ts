@@ -49,7 +49,10 @@ const SAFE_CODE = /^[\w.:-]{1,64}$/;
  */
 function reportRedacted(message: string, error: unknown): void {
   const fields: { errorName: string; errorCode?: string } = {
-    errorName: typeof error === 'object' && error !== null ? ((error as { constructor?: { name?: unknown } }).constructor?.name as string) || 'Object' : typeof error,
+    errorName:
+      typeof error === 'object' && error !== null
+        ? ((error as { constructor?: { name?: unknown } }).constructor?.name as string) || 'Object'
+        : typeof error,
   };
   if (typeof error === 'object' && error !== null) {
     const { type, code } = error as { type?: unknown; code?: unknown };

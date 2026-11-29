@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MethodGuardError, checkContentLength, checkContentType, checkMethod, checkOrigin, isMutatingMethod, requestOrigin } from './requestGuards.ts';
+import {
+  MethodGuardError,
+  checkContentLength,
+  checkContentType,
+  checkMethod,
+  checkOrigin,
+  isMutatingMethod,
+  requestOrigin,
+} from './requestGuards.ts';
 
 const URL_BASE = 'https://app.example.com/user/things';
 

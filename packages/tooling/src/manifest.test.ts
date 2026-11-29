@@ -27,7 +27,9 @@ function errorsOf(input: unknown): string[] {
 describe('validateManifest', () => {
   it('validates features.workers', () => {
     const workers = (value: unknown): string[] => errorsOf({ ...MINIMAL, features: { workers: value } });
-    expect(workers([{ template: 'apps/api/wrangler.template.jsonc' }, { template: 'apps/b/t.jsonc', config: 'apps/b/wrangler.jsonc' }])).toEqual([]);
+    expect(
+      workers([{ template: 'apps/api/wrangler.template.jsonc' }, { template: 'apps/b/t.jsonc', config: 'apps/b/wrangler.jsonc' }]),
+    ).toEqual([]);
     expect(workers([])).toEqual([expect.stringContaining('features.workers: must be a non-empty array')]);
     expect(workers([{}])).toEqual([expect.stringContaining('features.workers[0].template')]);
     expect(workers([{ template: '../x.jsonc' }])).toEqual([expect.stringContaining('repo-relative')]);

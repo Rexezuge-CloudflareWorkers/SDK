@@ -17,9 +17,13 @@ function pruneScriptsTooling(repo: Repo, plan: Plan): void {
   const text = plan.read('package.json');
   const scripts = repo.packages.find((pkg) => pkg.path === 'package.json')?.json?.['scripts'] as Record<string, unknown> | undefined;
   if (text === null || scripts?.['typecheck:scripts'] === undefined) return;
-  const edits = modify(text, ['scripts', 'typecheck:scripts'], undefined, { formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' } });
+  const edits = modify(text, ['scripts', 'typecheck:scripts'], undefined, {
+    formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
+  });
   plan.write('package.json', applyEdits(text, edits), 'remove the typecheck:scripts script (scripts/ is empty of TypeScript)');
-  const chained = Object.entries(scripts).filter(([name, value]) => name !== 'typecheck:scripts' && String(value).includes('typecheck:scripts'));
+  const chained = Object.entries(scripts).filter(
+    ([name, value]) => name !== 'typecheck:scripts' && String(value).includes('typecheck:scripts'),
+  );
   for (const [name] of chained) plan.note(`package.json script "${name}" still runs typecheck:scripts; remove that call`);
 }
 
@@ -29,7 +33,8 @@ function pruneScriptsTooling(repo: Repo, plan: Plan): void {
  */
 export function vendoredScriptFixes(keys: readonly string[]): (repo: Repo, plan: Plan) => void {
   return (repo, plan) => {
-    for (const rule of VENDORED_RULES.filter((entry) => keys.includes(entry.key))) {
+    for (const rule of VENDORED_RULES) {
+      if (!keys.includes(rule.key)) continue;
       for (const file of vendoredFiles(repo, rule)) plan.delete(file, `vendored ${rule.key}: replaced by the rexezuge command`);
     }
     pruneScriptsTooling(repo, plan);

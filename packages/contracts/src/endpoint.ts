@@ -256,7 +256,7 @@ function normalizeErrors(definition: EndpointDefinition): EndpointError[] {
 function defineEndpoint<const D extends EndpointDefinition>(definition: D & RequireParams<D>): Endpoint<D> {
   if (!METHODS.includes(definition.method)) fail(definition, `method must be one of ${METHODS.join(', ')}`);
   if (!AUTH_SURFACES.includes(definition.auth)) fail(definition, `auth must be one of ${AUTH_SURFACES.join(', ')}`);
-  if (definition.response === undefined) fail(definition, 'response is required (a schema, { kind: \'text\' }, or null for 204)');
+  if (definition.response === undefined) fail(definition, "response is required (a schema, { kind: 'text' }, or null for 204)");
   if (isTextResponse(definition.response) && !/^text\/[\w.+-]+$/.test(textMediaType(definition.response))) {
     fail(definition, `text response mediaType ${textMediaType(definition.response)} must be text/*`);
   }

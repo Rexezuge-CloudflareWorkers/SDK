@@ -161,7 +161,9 @@ describe('trailing wildcard paths', () => {
   });
 
   it('requires the params schema to name the captured param', () => {
-    expect(() => defineEndpoint({ method: 'GET', path: '/*', auth: 'public', response: { kind: 'text' } } as never)).toThrow(/no params schema/);
+    expect(() => defineEndpoint({ method: 'GET', path: '/*', auth: 'public', response: { kind: 'text' } } as never)).toThrow(
+      /no params schema/,
+    );
     const catchAll = defineEndpoint({
       method: 'GET',
       path: '/*',
@@ -169,6 +171,7 @@ describe('trailing wildcard paths', () => {
       params: z.object({ path: z.string() }),
       response: { kind: 'text' },
     });
+    expect(catchAll.pathParams).toEqual(['path']);
     expectTypeOf<EndpointInput<typeof catchAll>>().toEqualTypeOf<{ params: { path: string } }>();
   });
 });
@@ -185,6 +188,8 @@ describe('text responses', () => {
   });
 
   it('refuses a non-text media type', () => {
-    expect(() => defineEndpoint({ method: 'GET', path: '/x', auth: 'public', response: { kind: 'text', mediaType: 'image/png' } } as never)).toThrow(/text\/\*/);
+    expect(() =>
+      defineEndpoint({ method: 'GET', path: '/x', auth: 'public', response: { kind: 'text', mediaType: 'image/png' } } as never),
+    ).toThrow(/text\/\*/);
   });
 });

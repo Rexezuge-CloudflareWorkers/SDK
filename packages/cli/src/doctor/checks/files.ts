@@ -45,7 +45,9 @@ export const fileChecks: readonly Check[] = [
     run: (repo) => {
       const calls = new RegExp(String.raw`uses:\s*${WORKFLOW_PREFIX.replaceAll('.', String.raw`\.`)}backup-main\.yml`);
       const files = repo.files.filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file));
-      return files.some((file) => calls.test(repo.read(file) ?? '')) ? { ok: true } : { ok: false, details: ['no workflow calls backup-main.yml'] };
+      return files.some((file) => calls.test(repo.read(file) ?? ''))
+        ? { ok: true }
+        : { ok: false, details: ['no workflow calls backup-main.yml'] };
     },
   },
   {
