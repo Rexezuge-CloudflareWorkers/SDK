@@ -1,0 +1,99 @@
+/*
+ * @rexezuge/web/styles.css: the token defaults the kit components read.
+ *
+ * Import it after Tailwind, before your own theme:
+ *
+ *   @import 'tailwindcss';
+ *   @import '@rexezuge/web/styles.css';
+ *   @theme { --color-accent: #7aa2f7; }
+ *
+ * Converged from apps/web/src/globals.css in ten repos. Seven of them carry this
+ * warm-dark palette (CalDAV-Bridge, Durable-DAV, Edge-Git, Edge-Sonic, Mail-Bee,
+ * Mail-Otter, TOTP-Generator; all but CalDAV-Bridge with this accent too), so the
+ * majority is the default. The other three keep theirs by overriding.
+ *
+ * Three things this file does that each copy did by hand:
+ *
+ * 1. The colour variables. They are declared as theme DEFAULTS, so any value you
+ *    set in your own theme block, or in a plain root rule, wins whatever the
+ *    import order. You override a token, never this file.
+ * 2. The three entrance animations the dialog, its backdrop and the notice bar
+ *    use. In Tailwind 4 an animation only becomes a utility when the theme
+ *    registers it, so a bare keyframes block was not enough. The spinner's
+ *    animation is Tailwind's own and is not repeated here.
+ * 3. The source directive below. Tailwind does not scan node_modules, so every
+ *    repo had to add a source line pointing at this package's dist, and a repo
+ *    that forgot it rendered the kit's markup unstyled while the build passed.
+ *    The path is relative to this file, which sits in that dist directory.
+ *
+ * Keep utility class names out of the comments in this file: it is inside the
+ * scanned directory, so a class named here would be generated whether or not a
+ * component uses it.
+ */
+@source './';
+
+@theme default {
+  /* Surfaces and text */
+  --color-surface-base: #100f0d;
+  --color-surface-1: #1a1814;
+  --color-surface-2: #201e1b;
+  --color-surface-3: #2a2722;
+  --color-surface-4: #332f29;
+  --color-border: #2e2a24;
+  --color-border-muted: #3a3530;
+  --color-text-primary: #f5f0eb;
+  --color-text-secondary: #b0a89a;
+  --color-text-muted: #7a7068;
+
+  /* Status pairs: background and the text drawn on it */
+  --color-success-bg: #0e2d22;
+  --color-success-text: #6ee7b7;
+  --color-error-bg: #2d1214;
+  --color-error-text: #fca5a5;
+  --color-warning-bg: #2d2007;
+  --color-warning-text: #fbbf24;
+  --color-info-bg: #0e1e3a;
+  --color-info-text: #93c5fd;
+  --color-neutral-bg: #252219;
+  --color-neutral-text: #b0a89a;
+
+  /* Accent */
+  --color-accent: #6ee7b7;
+  --color-accent-dim: #4fd1a0;
+
+  /* Entrance animations used by the dialog, its backdrop and the notice bar */
+  --animate-fade-in: fade-in 0.2s ease-out both;
+  --animate-backdrop-in: backdrop-in 0.2s ease-out both;
+  --animate-slide-down: slide-down 0.2s ease-out both;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes backdrop-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes slide-down {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

@@ -1,5 +1,7 @@
+import type { ReactElement, ReactNode } from 'react';
 import { LocaleUtil, SUPPORTED_LOCALES } from '@rexezuge/shared';
 import { Select } from './Input.tsx';
+import { cn } from './utils.ts';
 
 /**
  * The language picker.
@@ -31,6 +33,14 @@ import { Select } from './Input.tsx';
  * belongs to `useSpaLanguage`, which already does it; this component takes the
  * resolved tag and normalizes defensively, so a caller passing a raw browser
  * tag (`en-US`) still lands on a real option.
+ *
+ * ## The adoption gap this closes
+ *
+ * Every shell renders the selector twice: full-size in a settings page, and
+ * `compact` with a globe glyph in a narrow sidebar or header. The first kit
+ * version had neither the glyph nor a `className`, so the local copies stayed.
+ * `icon` (glyph in, so the app's own `lucide-react` `Globe`), `compact` and
+ * `className` make the swap drop-in.
  */
 
 interface LanguageSelectorProps {
@@ -58,7 +68,21 @@ interface LanguageSelectorProps {
    */
   supported?: readonly string[];
   disabled?: boolean;
+  /**
+  A glyph rendered before the control (e.g. lucide's `<Globe aria-hidden />`).
+  */
+  icon?: ReactNode;
+  /**
+  The dense variant for a sidebar or header: smaller text, full width.
+  */
+  compact?: boolean;
+  /**
+  Classes for the outer element: the `<label>` row with an `icon`, the `<select>` without.
+  */
+  className?: string;
 }
+
+const COMPACT_SELECT_CLASS = 'px-2 py-1.5 text-xs';
 
 function LanguageSelector({
   value,
@@ -67,27 +91,42 @@ function LanguageSelector({
   unknownLabel,
   supported = SUPPORTED_LOCALES,
   disabled,
-}: Readonly<LanguageSelectorProps>) {
-  if (value === null) {
-    return (
-      <Select aria-label={label} value="" disabled onChange={() => {}}>
+  icon,
+  compact = false,
+  className,
+}: Readonly<LanguageSelectorProps>): ReactElement {
+  // Inside the icon row the select shares the width; on its own it takes `className`.
+  const inRowClass = compact ? 'min-w-0' : 'w-auto';
+  const selectClass = cn(compact && COMPACT_SELECT_CLASS, icon === undefined ? className : inRowClass);
+  const control =
+    value === null ? (
+      <Select aria-label={label} value="" disabled className={selectClass} onChange={() => {}}>
         <option value="">{unknownLabel}</option>
       </Select>
+    ) : (
+      <Select
+        aria-label={label}
+        value={LocaleUtil.normalize(value)}
+        disabled={disabled}
+        className={selectClass}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {supported.map((tag) => (
+          <option key={tag} value={tag}>
+            {/* `displayName` normalizes first, so a supported-but-unspelled tag
+                still resolves against the shared table rather than rendering raw. */}
+            {LocaleUtil.displayName(tag)}
+          </option>
+        ))}
+      </Select>
     );
-  }
 
-  const current = LocaleUtil.normalize(value);
-
+  if (icon === undefined) return control;
   return (
-    <Select aria-label={label} value={current} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
-      {supported.map((tag) => (
-        <option key={tag} value={tag}>
-          {/* `displayName` normalizes first, so a supported-but-unspelled tag
-              still resolves against the shared table rather than rendering raw. */}
-          {LocaleUtil.displayName(tag)}
-        </option>
-      ))}
-    </Select>
+    <label className={cn('flex items-center gap-2 text-sm text-[var(--color-text-muted)]', compact && 'w-full min-w-0', className)}>
+      <span className="shrink-0">{icon}</span>
+      {control}
+    </label>
   );
 }
 

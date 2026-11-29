@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { theme } from './theme.ts';
+import { legacyPalette } from './legacyPalette.ts';
 
 /**
  * The loading ring.
@@ -39,7 +39,13 @@ interface SpinnerProps {
   style?: CSSProperties;
 }
 
-function Spinner({ size = 24, color = theme.spinnerBlue, label, padding = '16px 0', style }: Readonly<SpinnerProps>): React.JSX.Element {
+function Spinner({
+  size = 24,
+  color = legacyPalette.spinnerBlue,
+  label,
+  padding = '16px 0',
+  style,
+}: Readonly<SpinnerProps>): React.JSX.Element {
   return (
     <div style={{ textAlign: 'center', padding, ...style }}>
       <div

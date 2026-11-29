@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, MouseEvent, ReactElement } from 'react';
+import type { ButtonHTMLAttributes, MouseEvent, ReactElement, ReactNode } from 'react';
 import { cn } from './utils.ts';
 import { Spinner } from './Spinner.tsx';
 
@@ -25,6 +25,16 @@ import { Spinner } from './Spinner.tsx';
  *   majority wins.
  * - **`danger` hover.** Four repos use `hover:brightness-125`; Edge-Sonic uses
  *   `hover:opacity-90`. The majority wins.
+ *
+ * ## Adoption
+ *
+ * Variants, sizes, the `secondary` default and the base classes match the
+ * copies one-for-one (CalDAV-Bridge's `primary` default aside). What kept the
+ * copies alive was elsewhere: their `cn` was `twMerge(clsx(...))`, so a colour
+ * in `className` replaced the variant's (register yours with
+ * `configureClassMerge`), and their spinner was lucide's `Loader2`
+ * (`loadingIcon`). A link styled as a button takes `buttonClass()`; no copy
+ * had an `asChild`, so the kit does not add one.
  *
  * ## Loading
  *
@@ -76,6 +86,12 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    * the call site.
    */
   loading?: boolean;
+  /**
+   * The busy glyph, in place of the kit `Spinner`. Glyph in: the local copies
+   * rendered lucide's `<Loader2 className="h-3.5 w-3.5 animate-spin" />`, and
+   * passing it keeps their look on adoption.
+   */
+  loadingIcon?: ReactNode;
 }
 
 function Button({
@@ -83,6 +99,7 @@ function Button({
   variant = 'secondary',
   size = 'md',
   loading = false,
+  loadingIcon,
   disabled = false,
   children,
   onClick,
@@ -107,7 +124,7 @@ function Button({
       onClick={handleClick}
       {...rest}
     >
-      {loading ? <Spinner size={16} color="currentColor" padding="0" /> : null}
+      {loading ? (loadingIcon ?? <Spinner size={16} color="currentColor" padding="0" />) : null}
       {children}
     </button>
   );

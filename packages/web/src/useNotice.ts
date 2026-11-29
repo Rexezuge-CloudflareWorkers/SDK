@@ -57,9 +57,12 @@ interface UseNoticeOptions {
   */
   dismissAfterMs?: number;
   /**
-  A notice to start with — the URL-seeded OAuth result, in a consumer.
-  */
-  initial?: Notice | null;
+   * A notice to start with — the URL-seeded OAuth result, in a consumer. A
+   * function is called once, on mount, like `useState`'s initializer: Mail-Otter
+   * passed `oauthNoticeFromUrl(t)` as a value, which re-read the URL on every
+   * render.
+   */
+  initial?: Notice | null | (() => Notice | null);
 }
 
 interface UseNoticeResult {

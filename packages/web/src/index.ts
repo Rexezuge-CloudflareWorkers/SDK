@@ -12,8 +12,9 @@
  *
  * ## What a consumer must provide
  *
- * - **The CSS variables the class-based components read.** All six Tailwind
- *   repos define the same set, so this is usually already present:
+ * - **The CSS variables the class-based components read.** Import
+ *   `@rexezuge/web/styles.css` for defaults (and the source scan), or define
+ *   them yourself:
  *   `--color-accent`, `--color-accent-dim`, `--color-border`,
  *   `--color-surface-base`, `--color-surface-1..4`,
  *   `--color-text-primary`, `--color-text-secondary`, `--color-text-muted`, and
@@ -124,7 +125,7 @@ export {
   thStyle,
 } from './theme.ts';
 
-export { cn } from './utils.ts';
+export { cn, configureClassMerge } from './utils.ts';
 export type { ClassDictionary, ClassValue } from './utils.ts';
 
 export { COPY_FEEDBACK_TIMEOUT_MS, NOTICE_TIMEOUT_MS, ZERO_TRUST_AUTHENTICATION_PATH } from './constants.ts';
