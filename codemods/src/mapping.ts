@@ -187,6 +187,23 @@ export const IDENTITY_MEMBER_RENAMES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Renames scoped to the **kit package a symbol is imported from**.
+ *
+ * Some kit names are only wrong as imports from one package. `toErrorResponse`
+ * from `@rexezuge/http` is the free mapper that collided with
+ * `ServiceError#toErrorResponse` in `@rexezuge/errors`, and Mail-Meow keeps a
+ * local `toErrorResponse` of its own while every route base has a
+ * `this.toErrorResponse(` method. An un-scoped row would rewrite all three, so
+ * this table only touches an import clause *from that specifier* and the bare
+ * (non-member) uses of the binding it introduced in the same file.
+ */
+export const PACKAGE_SYMBOL_RENAMES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  '@rexezuge/http': {
+    toErrorResponse: 'errorResponseFromUnknown',
+  },
+};
+
+/**
  * A consumer repo's departures from the tables above, loaded from the JSON file
  * passed to `adopt.ts --rules`.
  *
@@ -229,6 +246,10 @@ export interface ConsumerRules {
   Member-scoped renames, merged over `IDENTITY_MEMBER_RENAMES`.
   */
   readonly memberRenames?: Readonly<Record<string, string>>;
+  /**
+  Import-specifier-scoped renames, merged per package over `PACKAGE_SYMBOL_RENAMES`.
+  */
+  readonly packageRenames?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 /**
@@ -244,6 +265,7 @@ export interface MergedRules {
   readonly kitPackageFor: Readonly<Record<string, string>>;
   readonly symbolRenames: Readonly<Record<string, string>>;
   readonly memberRenames: Readonly<Record<string, string>>;
+  readonly packageRenames: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 /**
@@ -255,6 +277,7 @@ export const DEFAULT_RULES: MergedRules = {
   kitPackageFor: KIT_PACKAGE_FOR,
   symbolRenames: { ...DAO_RENAMES, ...CONFIG_RENAMES, ...I18N_RENAMES },
   memberRenames: IDENTITY_MEMBER_RENAMES,
+  packageRenames: PACKAGE_SYMBOL_RENAMES,
 };
 
 /**
@@ -290,5 +313,16 @@ export function mergeRules(overrides?: ConsumerRules): MergedRules {
     kitPackageFor: { ...KIT_PACKAGE_FOR, ...overrides.kitPackageFor },
     symbolRenames: { ...DEFAULT_RULES.symbolRenames, ...overrides.symbolRenames },
     memberRenames: { ...DEFAULT_RULES.memberRenames, ...overrides.memberRenames },
+    packageRenames: mergePackageRenames(overrides.packageRenames),
   };
+}
+
+function mergePackageRenames(
+  overrides?: Readonly<Record<string, Readonly<Record<string, string>>>>,
+): Record<string, Record<string, string>> {
+  const merged: Record<string, Record<string, string>> = {};
+  for (const [specifier, rows] of Object.entries({ ...PACKAGE_SYMBOL_RENAMES, ...overrides })) {
+    merged[specifier] = { ...PACKAGE_SYMBOL_RENAMES[specifier], ...rows };
+  }
+  return merged;
 }
