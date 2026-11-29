@@ -33,6 +33,7 @@ import { cors } from 'hono/cors';
 import { securityHeaders, sensitivePaths } from '../securityHeaders.ts';
 import type { ErrorMapperOptions } from '../ErrorMapper.ts';
 import { d1Bookmarks } from './bookmarks.ts';
+import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath } from './docs.ts';
 import type { D1BookmarkOptions } from './bookmarks.ts';
 import { createErrorHandler, createNotFoundHandler } from './errorHandler.ts';
 import { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
@@ -148,7 +149,16 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
     (c as unknown as Context).set(ERROR_OPTIONS_KEY, options.errors ?? {});
     await next();
   });
-  hono.use('*', securityHeaders(sensitivePaths(...(options.sensitivePaths ?? ['/user/', '/api/']))) as unknown as MiddlewareHandler);
+  const headers = securityHeaders(sensitivePaths(...(options.sensitivePaths ?? ['/user/', '/api/']))) as unknown as MiddlewareHandler;
+  const docsUrl = options.docs === false ? null : (options.docs?.url ?? '/docs');
+  hono.use('*', async (c, next) => {
+    await headers(c, next);
+    // Closed: the docs page (and only it) gets the policy that admits the
+    // Swagger UI assets. Every other HTML response keeps the strict one.
+    if (docsUrl !== null && isDocsPath(c.req.path, docsUrl) && (c.res.headers.get('content-type') ?? '').includes('text/html')) {
+      c.header('Content-Security-Policy', DOCS_CONTENT_SECURITY_POLICY);
+    }
+  });
   if (options.cors) {
     const exposeHeaders = [...new Set([...(options.cors.exposeHeaders ?? []), 'X-Request-Id'])];
     hono.use('*', cors({ ...options.cors, exposeHeaders }));

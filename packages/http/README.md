@@ -165,7 +165,10 @@ messages kept, 5xx masked, zod/chanfana validation → 400, a retryable
 `DatabaseError` → 503, a spent D1 allowance → 503 + `Retry-After`. The log line
 is a static message with `type`, `status` and `requestId` — never the caught value.
 An unmatched path is the `404 NotFound` envelope. `/docs` and `/openapi.json` are
-served unless `docs: false`.
+served unless `docs: false`. The docs page, and only that path, gets
+`DOCS_CONTENT_SECURITY_POLICY`: the strict HTML policy plus the exact Swagger UI
+asset directory chanfana loads (`cdn.jsdelivr.net/npm/swagger-ui-dist@<version>/`).
+That policy is closed. There is no option to widen the CSP for your own pages.
 
 `FamilyVariables` is the typed context: `AuthenticatedUserEmailAddress`,
 `AuthenticatedUserId`, `requestId`, `logger`. Add your own with the second type
@@ -196,8 +199,8 @@ once when it is registered.
 | A protocol dialect (Subsonic, WebDAV)      | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                |
 | More context variables                     | the `V` type parameter                                                                                 |
 
-Closed, with no flag: the slot order, the error envelope and its masking, log
-redaction, `email_verified` enforcement, the origin guard on `/user/*`, the
+Closed, with no flag: the slot order, the error envelope and its masking, the CSP
+(strict everywhere, Swagger UI's directory on the docs page only), log redaction, `email_verified` enforcement, the origin guard on `/user/*`, the
 `@final` route `handle()`.
 
 ## Renamed: `toErrorResponse` → `errorResponseFromUnknown`

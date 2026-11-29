@@ -1,8 +1,11 @@
+import { getSwaggerUI } from 'chanfana';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseError } from '@rexezuge/errors';
 import { resetRateLimitForTests } from '../testing.ts';
 import { apiKeyAuth } from './auth.ts';
+import { CONTENT_SECURITY_POLICY } from '../securityHeaders.ts';
 import { createApiApp } from './createApiApp.ts';
+import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath, SWAGGER_UI_ASSET_SOURCE } from './docs.ts';
 import { consoleLogger } from './requestContext.ts';
 import type { ApiAppOptions } from './createApiApp.ts';
 import type { BookmarkPort, BookmarkSession } from './bookmarks.ts';
@@ -88,6 +91,45 @@ describe('createApiApp — the boundary', () => {
     expect((await app.request('/openapi.json')).status).toBe(200);
     expect((await app.request('/docs')).status).toBe(200);
     expect((await build().request('/openapi.json')).status).toBe(404);
+  });
+
+  it('gives /docs the Swagger UI policy and every other HTML response the strict one', async () => {
+    const app = createApiApp<Env>({
+      logger: () => silent,
+      routes: (a) => {
+        a.get('/page', (c) => c.html('<p>hi</p>'));
+        a.get('/docs-like', (c) => c.html('<p>hi</p>'));
+      },
+    });
+    const docs = await app.request('/docs');
+    expect(docs.headers.get('Content-Security-Policy')).toBe(DOCS_CONTENT_SECURITY_POLICY);
+    expect(docs.headers.get('X-Frame-Options')).toBe('DENY');
+
+    // Every external asset chanfana's page loads must be inside the policy.
+    const html = await docs.text();
+    const assets = [...html.matchAll(/(?:src|href)="(https:\/\/[^"]+)"/g)].map((match) => match[1] ?? '');
+    expect(assets.length).toBeGreaterThan(0);
+    for (const asset of assets) expect(asset.startsWith(SWAGGER_UI_ASSET_SOURCE)).toBe(true);
+    expect(getSwaggerUI('/openapi.json')).toContain(SWAGGER_UI_ASSET_SOURCE);
+
+    for (const path of ['/page', '/docs-like']) {
+      expect((await app.request(path)).headers.get('Content-Security-Policy')).toBe(CONTENT_SECURITY_POLICY);
+    }
+    expect(CONTENT_SECURITY_POLICY).not.toContain('cdn.jsdelivr.net');
+  });
+
+  it('follows a custom docs url and applies no docs policy when docs is off', async () => {
+    const custom = createApiApp<Env>({ logger: () => silent, docs: { url: '/api-docs' } });
+    expect((await custom.request('/api-docs')).headers.get('Content-Security-Policy')).toBe(DOCS_CONTENT_SECURITY_POLICY);
+    const off = build({ routes: (a) => a.get('/docs', (c) => c.html('<p>mine</p>')) });
+    expect((await off.request('/docs')).headers.get('Content-Security-Policy')).toBe(CONTENT_SECURITY_POLICY);
+  });
+
+  it('matches the docs path exactly, with or without one trailing slash', () => {
+    expect(isDocsPath('/docs', '/docs')).toBe(true);
+    expect(isDocsPath('/docs/', '/docs')).toBe(true);
+    expect(isDocsPath('/docs/x', '/docs')).toBe(false);
+    expect(isDocsPath('/', '/')).toBe(true);
   });
 
   it('answers a CORS preflight and exposes X-Request-Id', async () => {

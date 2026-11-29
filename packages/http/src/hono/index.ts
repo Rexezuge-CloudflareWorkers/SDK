@@ -17,6 +17,8 @@
 export { createApiApp } from './createApiApp.ts';
 export type { ApiApp, ApiAppOptions, AppHook, CorsOptions, DocsOptions } from './createApiApp.ts';
 
+export { DOCS_CONTENT_SECURITY_POLICY } from './docs.ts';
+
 export { FamilyRoute } from './FamilyRoute.ts';
 export type { RouteResult } from './FamilyRoute.ts';
 
