@@ -16,6 +16,14 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./manifest.schema.json": "./schema/manifest.schema.json",
+    "./tsconfig/base.json": "./presets/tsconfig/base.json",
+    "./tsconfig/worker.json": "./presets/tsconfig/worker.json",
+    "./tsconfig/web.json": "./presets/tsconfig/web.json",
+    "./prettier": {
+      "types": "./presets/prettier.d.mts",
+      "default": "./presets/prettier.mjs"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -35,7 +43,9 @@
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "schema",
+    "presets"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node ../../scripts/minify-dist.mjs",
@@ -44,7 +54,8 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@rexezuge/d1": "workspace:*"
+    "@rexezuge/d1": "workspace:*",
+    "@rexezuge/testing": "workspace:*"
   },
   "peerDependencies": {
     "eslint": "^10.0.0",

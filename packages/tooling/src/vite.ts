@@ -206,6 +206,7 @@ export function spaShellEmbedPlugin(target: SpaShellTarget): Plugin & { closeBun
             );
 
       if (!existsSync(indexPath)) {
+        // eslint-disable-next-line no-restricted-globals -- build-time Vite plugin, not worker code: there is no logger to inject
         console.warn('spa-shell-embed: dist/index.html not found, skipping');
         return;
       }

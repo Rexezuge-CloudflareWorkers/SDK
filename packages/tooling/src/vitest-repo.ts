@@ -25,6 +25,7 @@
 
 import { defineConfig, type Plugin } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
+import { manifestCoverageThresholds } from './manifest.ts';
 import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
 import type { CoverageThresholds } from './vitest.ts';
@@ -140,7 +141,8 @@ export interface RepoVitestConfigOptions {
    */
   readonly includeIndexBarrels?: boolean;
   /**
-   * Coverage floors. Omitted by default; a repo that wants them sets them.
+   * Coverage floors. Defaults to the manifest's `quality.coverage` (`.rexezuge.jsonc`
+   * at `root`); without one, no floor.
    */
   readonly thresholds?: CoverageThresholds;
   /**
@@ -206,6 +208,7 @@ const INDEX_BARREL_EXCLUDE = '**/index.ts';
  */
 export function defineRepoVitestConfig(options: RepoVitestConfigOptions): ReturnType<typeof defineConfig> {
   const root = options.root ?? new URL('.', import.meta.url).href;
+  const thresholds = options.thresholds ?? manifestCoverageThresholds(root);
   const packages = options.packages ?? DEFAULT_WORKSPACE_PACKAGES;
   const mocks = options.mocks ?? DEFAULT_CLOUDFLARE_MOCKS;
   const noExternal = [...KIT_NO_EXTERNAL, ...(options.noExternal ?? [])];
@@ -275,7 +278,7 @@ export function defineRepoVitestConfig(options: RepoVitestConfigOptions): Return
         exclude: options.includeIndexBarrels
           ? [...CANONICAL_COVERAGE_EXCLUDE.filter((glob) => glob !== INDEX_BARREL_EXCLUDE), ...(options.coverageExclude ?? [])]
           : [...CANONICAL_COVERAGE_EXCLUDE, ...(options.coverageExclude ?? [])],
-        ...(options.thresholds !== undefined && { thresholds: { ...options.thresholds } }),
+        ...(thresholds !== undefined && { thresholds: { ...thresholds } }),
       },
     },
   });

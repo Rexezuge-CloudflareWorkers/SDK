@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -114,7 +116,22 @@ export interface WorkspaceAliasesOptions {
 }
 
 /**
+ * Where the kit's own `cloudflare:workers` mock lives, or `null` when
+ * `@rexezuge/testing` is not resolvable from here.
+ */
+function kitWorkersMock(): string | null {
+  try {
+    return createRequire(import.meta.url).resolve('@rexezuge/testing/cloudflare-workers');
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Build the workspace alias table for a consumer repo.
+ *
+ * `cloudflare:workers` resolves to `<root>/test/mocks/cloudflare-workers.ts` when
+ * that file exists, and otherwise to `@rexezuge/testing/cloudflare-workers`.
  *
  * Aliases point at source rather than at built output, so a test exercises the
  * code the worker would run without a build step. `background` resolves under
@@ -133,7 +150,11 @@ export function workspaceAliases(options: WorkspaceAliasesOptions): VitestAlias[
     aliases.push({ find: `${scope}/${name}`, replacement: at(dir) });
   }
   for (const mock of mocks) {
-    aliases.push({ find: `cloudflare:${mock}`, replacement: at(`test/mocks/cloudflare-${mock}.ts`) });
+    const local = at(`test/mocks/cloudflare-${mock}.ts`);
+    // A repo with no copy of its own gets the kit's: the `workers` mock is a
+    // superset of the thirteen family copies, so deleting yours is safe.
+    const kit = mock === 'workers' && !existsSync(local) ? kitWorkersMock() : null;
+    aliases.push({ find: `cloudflare:${mock}`, replacement: kit ?? local });
   }
   const apiSrc = at('apps/api/src');
   const webSrc = at('apps/web/src');

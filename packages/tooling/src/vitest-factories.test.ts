@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defineUnitVitestConfig } from './vitest.ts';
 import { defineWebVitestConfig } from './vitest-web.ts';
 import { defineRepoVitestConfig } from './vitest-repo.ts';
@@ -123,5 +127,30 @@ describe('defineIntegrationVitestConfig', () => {
     const test = testOf(defineIntegrationVitestConfig({ scope: '@fixture', root: ROOT, include: ['test/integration/**/*.test.ts'] }));
     expect(test['include']).toEqual(['test/integration/**/*.test.ts']);
     expect(test['pool']).toBeUndefined();
+  });
+});
+
+describe('coverage thresholds from the manifest', () => {
+  const coverageOf = (config: unknown): { thresholds?: unknown } => (testOf(config)['coverage'] ?? {}) as { thresholds?: unknown };
+  let dir: string;
+  let root: string;
+  beforeAll(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'vitest-manifest-'));
+    root = pathToFileURL(`${dir}/`).href;
+    writeFileSync(
+      path.join(dir, '.rexezuge.jsonc'),
+      '{ "name": "x", "scope": "@x", "quality": { "coverage": { "lines": 71, "branches": 62, "functions": 73, "statements": 74 } } }',
+    );
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const floor = { lines: 71, branches: 62, functions: 73, statements: 74 };
+  it('defaults the unit and repo factories to the manifest floor', () => {
+    expect(coverageOf(defineUnitVitestConfig({ root })).thresholds).toEqual(floor);
+    expect(coverageOf(defineRepoVitestConfig({ scope: '@x', root })).thresholds).toEqual(floor);
+  });
+  it('lets an explicit option win, and sets none without a manifest', () => {
+    expect(coverageOf(defineUnitVitestConfig({ root, thresholds: { lines: 5 } })).thresholds).toEqual({ lines: 5 });
+    expect(coverageOf(defineUnitVitestConfig({ root: ROOT })).thresholds).toBeUndefined();
   });
 });

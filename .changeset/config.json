@@ -12,6 +12,7 @@
       "@rexezuge/identity",
       "@rexezuge/runtime",
       "@rexezuge/shared",
+      "@rexezuge/testing",
       "@rexezuge/tooling",
       "@rexezuge/web"
     ]

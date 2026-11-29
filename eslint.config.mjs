@@ -17,26 +17,10 @@ const SCOPE = '@rexezuge';
 const at = (name) => `${SCOPE}/${name}`;
 const ANY = `${SCOPE}/*`;
 
-// `hono` and `chanfana` live in `@rexezuge/http` and nowhere else: every
-// package except `http` gets this ban, so a server-framework type leaking
-// out of the one package allowed to hold it fails the gate at the import.
-const FRAMEWORK_DIRS = [
-  'packages/errors',
-  'packages/shared',
-  'packages/runtime',
-  'packages/i18n',
-  'packages/d1',
-  'packages/identity',
-  'packages/web',
-  'packages/tooling',
-  'packages/contracts',
-  'codemods',
-];
-
-const HTTP_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')];
+const HTTP_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n'), at('testing')];
 const HTTP_KIT_MESSAGE = 'http may only import errors, shared and contracts';
 
-const WEB_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')];
+const WEB_KIT_BANS = [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n'), at('testing')];
 const WEB_KIT_MESSAGE = 'web may only import errors, shared and contracts';
 
 // The i18n runtime is reachable only through `@rexezuge/web/i18n` (src/i18n.ts):
@@ -46,6 +30,9 @@ const I18N_RUNTIME = ['react-i18next', 'i18next'];
 export default [
   ...defineRepoLintConfig({
     scope: SCOPE,
+    // `hono`/`chanfana`, `jose` and hand-built error envelopes are the strict
+    // side's: only the http package (and apps/api, none here) may hold them.
+    httpDirs: ['packages/http'],
     projectDirs: ['packages/shared'],
     extraIgnores: ['packages/*/dist/**'],
     extraLayers: [
@@ -71,12 +58,12 @@ export default [
       },
       {
         dir: 'packages/d1',
-        ban: [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')],
+        ban: [at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n'), at('testing')],
         message: 'd1 may only import errors and shared',
       },
       {
         dir: 'packages/identity',
-        ban: [at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n')],
+        ban: [at('identity'), at('http'), at('web'), at('tooling'), at('runtime'), at('i18n'), at('testing')],
         message: 'identity may only import d1, errors and shared',
       },
       {
@@ -95,6 +82,7 @@ export default [
           at('tooling'),
           at('runtime'),
           at('i18n'),
+          at('testing'),
           'react',
           'react-dom',
         ],
@@ -106,15 +94,15 @@ export default [
         message: WEB_KIT_MESSAGE,
       },
       {
+        dir: 'packages/testing',
+        ban: [at('d1'), at('identity'), at('web'), at('tooling'), at('i18n'), at('contracts'), at('testing')],
+        message: 'testing may only import shared, runtime, http and errors, and is a dev-only leaf: nothing imports it but tooling',
+      },
+      {
         dir: 'packages/tooling',
         ban: [at('errors'), at('shared'), at('runtime'), at('i18n'), at('identity'), at('http'), at('web'), at('tooling')],
-        message: 'tooling must stay dependency-free except d1 (backup encryption)',
+        message: 'tooling must stay dependency-free except d1 (backup encryption) and testing (the cloudflare:workers mock it re-exports)',
       },
-      ...FRAMEWORK_DIRS.map((dir) => ({
-        dir,
-        ban: ['hono', 'chanfana'],
-        message: 'hono and chanfana live in @rexezuge/http and nowhere else',
-      })),
       {
         dir: 'packages/web',
         ban: I18N_RUNTIME,
@@ -123,6 +111,27 @@ export default [
       },
     ],
   }),
+
+  // The kit implements the logger the strict `console` ban points consumers at
+  // (`createLogger`), and `http`'s request context and Access verifier emit
+  // through it before one is injectable. Waived for the two packages that sit
+  // on the platform's console; every other kit package stays under the ban.
+  {
+    files: ['packages/runtime/src/**', 'packages/http/src/**'],
+    rules: { 'no-restricted-globals': 'off' },
+  },
+
+  // `ServiceError.toJSON` is where the envelope the strict rule protects is
+  // defined, and the codemod CLI is a command-line tool that prints its report:
+  // it has no logger to inject and no worker to run in.
+  {
+    files: ['packages/errors/src/ServiceError.ts'],
+    rules: { 'rexezuge/no-hand-built-envelope': 'off' },
+  },
+  {
+    files: ['codemods/src/**'],
+    rules: { 'no-restricted-globals': 'off' },
+  },
 
   // Inside `http`, only the `/hono` subpath (`src/hono/**`) may import the
   // framework: the root barrel is structural-types-only, so a bare-`Request`

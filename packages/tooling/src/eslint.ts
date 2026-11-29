@@ -60,6 +60,10 @@ import prettier from 'eslint-plugin-prettier';
 import type { FlatConfig } from 'typescript-eslint';
 import { DEFAULT_PROJECT_DIRS, layerBans, restrictedDynamicImports, restrictedImports } from './eslint-boundaries.ts';
 import type { LayerBan } from './eslint-boundaries.ts';
+import { manifestBrowserDirs, manifestHttpDirs, manifestLayerBans } from './eslint-manifest.ts';
+import { strictConfigs } from './eslint-strict.ts';
+import { loadManifest } from './manifest.ts';
+import type { FamilyManifest } from './manifest.ts';
 import { SONARJS_RULES, TEST_RULES, TYPESCRIPT_RULES, UNICORN_RULES } from './eslint-rules.ts';
 
 /**
@@ -71,10 +75,26 @@ export interface RepoLintConfigOptions {
    * pattern in the boundary rules is derived from it, so the same factory serves
    * all nine repos.
    */
-  readonly scope: string;
+  readonly scope?: string;
   /**
-   * The workspace directories the layered boundary rules are scoped to, as repo-
-   * relative globs. Defaults to the canonical layout the nine repos share.
+   * The family manifest. Omitted: `<tsconfigRootDir or cwd>/.rexezuge.jsonc` is
+   * loaded when it exists. Pass `false` to ignore the file. A manifest supplies
+   * `scope` (unless given here), replaces the canonical layer table with its own
+   * `layers` (when it declares any), and names the http and browser directories
+   * the strict rules exempt.
+   */
+  readonly manifest?: FamilyManifest | false;
+  /**
+   * Extra http-layer directories (may import `hono`/`chanfana`, hand-build the
+   * error envelope), beside `apps/api` and the manifest's `http: true` layers.
+   */
+  readonly httpDirs?: readonly string[];
+  /**
+   * The workspace directories the legacy canonical layer table is scoped to, as
+   * repo-relative globs. Only used when no manifest declares `layers`.
+   *
+   * @deprecated Declare `layers` in `.rexezuge.jsonc` instead: the canonical
+   * table encodes consumer package names.
    */
   readonly projectDirs?: readonly string[];
   /**
@@ -146,11 +166,16 @@ function asRules(block: Readonly<Record<string, unknown>>): FlatConfig.Config['r
  * ```
  */
 export function defineRepoLintConfig(options: RepoLintConfigOptions): FlatConfig.ConfigArray {
-  const { scope } = options;
+  const manifest = options.manifest === false ? null : (options.manifest ?? loadManifest(options.tsconfigRootDir ?? process.cwd()));
+  const scope = options.scope ?? manifest?.scope;
+  if (scope === undefined) throw new Error('defineRepoLintConfig: pass `scope`, or add a `.rexezuge.jsonc` manifest that declares it.');
   const projectDirs = options.projectDirs ?? DEFAULT_PROJECT_DIRS;
-  const canonical = layerBans(scope).filter((layer) => projectDirs.some((dir) => layer.dir.startsWith(dir)));
-  const extra = options.extraLayers ?? [];
-  const bans = [...canonical, ...extra];
+  const layerRows =
+    manifest?.layers === undefined
+      ? layerBans(scope).filter((layer) => projectDirs.some((dir) => layer.dir.startsWith(dir)))
+      : manifestLayerBans(manifest);
+  const bans = [...layerRows, ...(options.extraLayers ?? [])];
+  const browserDirs = manifestBrowserDirs(manifest);
 
   return tseslint.config(
     {
@@ -254,6 +279,9 @@ export function defineRepoLintConfig(options: RepoLintConfigOptions): FlatConfig
     ...restrictedImports(bans),
     ...restrictedDynamicImports(bans),
 
+    // --- Strict side: family rules a repo waives per file, never wholesale ---
+    ...strictConfigs({ httpDirs: [...manifestHttpDirs(manifest), ...(options.httpDirs ?? [])], browserDirs }),
+
     // --- Web: browser globals, matching the jsdom test environment ---
     //
     // The sources linted `apps/web` under `globals.node` only, so `window`,
@@ -262,7 +290,7 @@ export function defineRepoLintConfig(options: RepoLintConfigOptions): FlatConfig
     // with the environment the code is executed in, or the rule is reporting
     // something untrue about how the file behaves.
     {
-      files: ['apps/web/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}'],
+      files: browserDirs.map((dir) => `${dir}/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`),
       languageOptions: {
         globals: { ...globals.node, ...globals.browser },
       },

@@ -7,8 +7,9 @@
  * the repository they run in, so they are run from disk with `tsx`, not imported.
  * See `README.md` for the copy-in recipe and the per-script usage.
  *
- * The zero-dependency rule: nothing here imports another `@rexezuge/*` package. The
- * one exception in the tree is `scripts/backup/encrypt-backup.ts`, which uses
+ * The near-zero-dependency rule: nothing here imports another `@rexezuge/*` package
+ * except `@rexezuge/testing` (the deprecated `cloudflare:workers` mock re-export). The
+ * one other exception in the tree is `scripts/backup/encrypt-backup.ts`, which uses
  * `@rexezuge/d1`'s AES-GCM so the backup and the workers share one definition of
  * "what an encryption key looks like"; that dependency is declared on the package
  * and is only ever resolved in the consumer's repo, where the kit is installed
@@ -17,6 +18,18 @@
 
 export { defineRepoLintConfig } from './eslint.ts';
 export type { RepoLintConfigOptions } from './eslint.ts';
+
+export { FAMILY_GOD_FILE_LIMITS, loadManifest, MANIFEST_FILENAME, ManifestError, parseManifest, validateManifest } from './manifest.ts';
+export type {
+  FamilyManifest,
+  ManifestCoverage,
+  ManifestD1,
+  ManifestFeatures,
+  ManifestLayer,
+  ManifestQuality,
+  ManifestValidation,
+  ManifestWeb,
+} from './manifest.ts';
 
 export { defineUnitVitestConfig } from './vitest.ts';
 export type { CoverageThresholds, UnitVitestConfigOptions, VitestAlias } from './vitest.ts';
