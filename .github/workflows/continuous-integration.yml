@@ -153,7 +153,9 @@ jobs:
   # the family's vocabulary (`unit-tests` in the sibling repos), and it reserves
   # the contrasting name for a workerd/Miniflare suite if one is ever added.
   #
-  # The job key stays `test`, so it still greps against the script it runs.
+  # The job key stays `test`, so it still greps against the script it runs:
+  # `test:coverage` is each package's `test` plus its coverage floor (the
+  # thresholds in its vitest.config.mts), so a regression in either fails here.
   #
   # Note that `packages/tooling/src/test/integration-migrations.test.ts` runs
   # *here* despite its filename: it drives the migration helper against a
@@ -183,5 +185,5 @@ jobs:
       - name: Run Unit Tests
         uses: ./.github/actions/retry-step
         with:
-          command: pnpm -r --if-present test
+          command: pnpm run test:coverage
           max_attempts: '2'

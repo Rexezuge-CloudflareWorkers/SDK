@@ -10,6 +10,9 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Nine public packages in
 - `pnpm install` then `pnpm run checks`, which runs `build && typecheck && lint:check && test && format:check`,
   the middle three recursive via `pnpm -r --if-present` and the outer two at the root.
   CI (`continuous-integration.yml`) runs these five as five separate jobs — keep the order and the split.
+  The CI test job runs `pnpm run test:coverage` (each package's `vitest run --coverage`), which also
+  enforces the per-package coverage floors in each `vitest.config.mts`; raise a floor when coverage
+  rises, never lower it to get green.
 - `pnpm run format` rewrites formatting in place; `pnpm run format:check` is the
   CI gate, and the only one of the two that fails instead of repairing.
 - `pnpm run lint` repairs lint findings in place; `pnpm run lint:check` is the CI

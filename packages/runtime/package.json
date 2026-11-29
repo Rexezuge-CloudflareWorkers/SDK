@@ -31,7 +31,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node ../../scripts/minify-dist.mjs",
     "typecheck": "tsc -p tsconfig.test.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@types/node": "26.6.4",
