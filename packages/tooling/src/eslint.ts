@@ -238,12 +238,19 @@ export function defineRepoLintConfig(options: RepoLintConfigOptions): FlatConfig
     // config runs those suites under jsdom; the lint environment should agree
     // with the environment the code is executed in, or the rule is reporting
     // something untrue about how the file behaves.
-    {
-      files: browserDirs.map((dir) => `${dir}/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`),
-      languageOptions: {
-        globals: { ...globals.node, ...globals.browser },
-      },
-    },
+    //
+    // Omitted when the repo has no browser dirs: a block with `files: []` is
+    // rejected by ESLint ("Expected value to be a non-empty array").
+    ...(browserDirs.length === 0
+      ? []
+      : [
+          {
+            files: browserDirs.map((dir) => `${dir}/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}`),
+            languageOptions: {
+              globals: { ...globals.node, ...globals.browser },
+            },
+          },
+        ]),
 
     // --- Test suite ---
     //

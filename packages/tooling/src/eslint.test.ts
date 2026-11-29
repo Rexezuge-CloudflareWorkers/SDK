@@ -123,6 +123,15 @@ describe('defineRepoLintConfig', () => {
     expect(browser).toContain('process');
   });
 
+  it('omits the browser-globals block when the manifest has no browser dirs', () => {
+    const apiOnly = defineRepoLintConfig({ scope: '@fixture', manifest: { scope: '@fixture', name: 'fixture', features: {} } as never });
+    for (const entry of apiOnly) {
+      if (entry.files !== undefined) expect(entry.files.length).toBeGreaterThan(0);
+    }
+    const globalNames = apiOnly.flatMap((entry) => Object.keys(entry.languageOptions?.globals ?? {}));
+    expect(globalNames).not.toContain('document');
+  });
+
   it('keeps the three plugin families on', () => {
     // sonarjs / unicorn / regexp are each a preset spread into the array; a preset
     // that failed to import would leave the array without their rule blocks.
