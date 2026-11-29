@@ -163,7 +163,10 @@ describe('useSpaLanguage with a runtime', () => {
       result.current.setLanguage('de');
     });
     await waitFor(() => expect(runtime.loaded).toContain('de'));
-    expect(result.current.status).toBe('ready');
+    // `loaded` is pushed when `load` is called, before its promise resolves and React commits `ready`:
+    // asserting the status straight after that signal raced the commit under CPU load.
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(result.current.language).toBe('de');
   });
 
   it('without a runtime, changeLanguage persists and is always ready', async () => {
