@@ -15,6 +15,8 @@ import {
   UnauthorizedError,
   UnsupportedMediaTypeError,
 } from '@rexezuge/errors';
+import { D1_BOOKMARK_HEADER, resolveBookmarkStore } from './bookmarks.ts';
+import type { BookmarkStore } from './bookmarks.ts';
 
 /**
  * The SPA's request path.
@@ -61,12 +63,10 @@ import {
  * had actually succeeded (credential revoke). AWS-AccessBridge resolved the same
  * case to `{}`; `undefined` is the honest answer for "there is no body".
  *
+ * D1 session bookmarks are on by default (`bookmarks`); see `./bookmarks.ts`.
+ *
  * ## What is deliberately not here
  *
- * - **The D1 session bookmark** (`x-d1-bookmark`, CalDAV-Bridge and
- *   Mail-Otter). It is module state threading a D1 replica pin through every
- *   `/user/*` request; the kit has no D1 client, so the header policy stays
- *   with the repos that own the binding.
  * - **`apiAuthedFirst`** (Edge-Git) — a public-fallback policy with
  *   fail-closed 401/403/404 handling, specific to that app's two-surface API.
  * - **WebDAV `readDav`** (Durable-DAV, Durable-DAV-Router) — it accepts `207
@@ -125,6 +125,11 @@ interface CreateApiClientOptions {
   Truncation limit for a server-provided error message. Defaults to 500.
   */
   maxErrorMessageLength?: number;
+  /**
+   * D1 session bookmarks: `true` (the default) keeps them in a store private to
+   * this client, a `BookmarkStore` shares one, `false` never sends or stores one.
+   */
+  bookmarks?: boolean | BookmarkStore;
 }
 
 interface ApiClient {
@@ -332,6 +337,7 @@ function buildQuery(params: QueryParams): string {
 function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {}): ApiClient {
   const baseUrl = options.baseUrl ?? '';
   const maxErrorMessageLength = options.maxErrorMessageLength ?? MAX_ERROR_MESSAGE_LENGTH;
+  const bookmarks = resolveBookmarkStore(options.bookmarks);
 
   async function request<T>(path: string, init: ApiRequestInit = {}): Promise<T> {
     const method = (init.method ?? 'GET').toUpperCase();
@@ -347,6 +353,10 @@ function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {})
     }
     if (hasBody && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
+    }
+    const bookmark = bookmarks?.get() ?? null;
+    if (bookmark !== null && !headers.has(D1_BOOKMARK_HEADER)) {
+      headers.set(D1_BOOKMARK_HEADER, bookmark);
     }
     const requestInit: RequestInit = { method, headers };
     if (options.credentials !== undefined) {
@@ -374,6 +384,11 @@ function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {})
       // no "aborted" class, and swallowing it here would hide real transport
       // failures. A caller that cancels should not surface the rejection.
       throw ServiceError.from(cause);
+    }
+    // Read on every status: a failed write still advanced the session.
+    const nextBookmark = response.headers.get(D1_BOOKMARK_HEADER);
+    if (bookmarks !== null && nextBookmark !== null) {
+      bookmarks.set(nextBookmark);
     }
     if (!response.ok) {
       throw await toServiceError(response);

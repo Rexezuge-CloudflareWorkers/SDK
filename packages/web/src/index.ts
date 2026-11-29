@@ -46,8 +46,8 @@
  * ## What is deliberately not here
  *
  * Domain badges (`ConnectionBadge`, `TaskRunStatusBadge`, …), the OAuth
- * `?oauth2=` notice seeding, the D1 bookmark header, WebDAV `207` handling, the
- * authed-first public fallback, and every app's `SUPPORTED_LANGUAGES`. Each had
+ * `?oauth2=` notice seeding, WebDAV `207` handling, the authed-first public
+ * fallback, and every app's `SUPPORTED_LANGUAGES`. Each had
  * exactly one consumer, so each stays with it — see `constants.ts` and the
  * per-module provenance notes for the list.
  */
@@ -142,11 +142,20 @@ export {
 } from './useSpaLanguage.ts';
 export type { LanguageRuntime, LanguageStatus, LanguageTag, UseSpaLanguageOptions, UseSpaLanguageResult } from './useSpaLanguage.ts';
 
+export { useMutation, useResource } from './useResource.ts';
+export type { MutationState, MutationStatus, ResourceState, ResourceStatus, UseResourceOptions } from './useResource.ts';
+
 export { CURRENT_USER_PATH, useCurrentUser } from './useCurrentUser.ts';
 export type { CurrentUser, UseCurrentUserOptions, UseCurrentUserResult } from './useCurrentUser.ts';
 
 export { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH } from './api.ts';
 export type { ApiClient, ApiRequestInit, CreateApiClientOptions, FetchFn, QueryParams, QueryValue } from './api.ts';
+
+export { createBookmarkStore, D1_BOOKMARK_HEADER } from './bookmarks.ts';
+export type { BookmarkStore } from './bookmarks.ts';
+
+export { createContractClient } from './contractClient.ts';
+export type { ContractCall, ContractCallOptions, ContractClient, CreateContractClientOptions } from './contractClient.ts';
 
 // `createSpaI18n` is deliberately NOT here: it imports the optional i18next
 // peers, so it lives at `@rexezuge/web/i18n` and the root stays i18n-free.
