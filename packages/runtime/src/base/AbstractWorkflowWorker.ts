@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import type { WorkflowEvent, WorkflowStep } from 'cloudflare:workers';
-import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
+import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
 
 /**
  * The Workflow base, converged from the `AbstractWorkflowWorker` copies in
@@ -44,7 +44,7 @@ abstract class AbstractWorkflowWorker<TPayload = unknown, TResult = unknown, TEn
    * `AbstractEntrypointWorker.reportUnhandled`.
    */
   protected reportUnhandled(message: string, error: unknown): void {
-    console.error(message, error);
+    reportRedacted(message, error);
   }
 
   protected abstract onWorkflow(event: Readonly<WorkflowEvent<TPayload>>, step: WorkflowStep): Promise<TResult>;

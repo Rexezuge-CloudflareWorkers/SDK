@@ -38,5 +38,30 @@ const BASE_WORKER_MESSAGES: Readonly<Record<BaseWorkerOperation, string>> = {
   durableObjectFetch: 'Unhandled error in durable object fetch():',
 };
 
-export { BASE_WORKER_MESSAGES };
+const SAFE_CODE = /^[\w.:-]{1,64}$/;
+
+/**
+ * The redacted default sink: the static message plus `errorName` (the class name, or the `typeof` of a
+ * non-object) and, when the value carries a short identifier-shaped `type` or `code`, `errorCode`. Never the
+ * message, the stack or the value itself: a D1 message names tables and an upstream error can carry a token.
+ *
+ * An app that ships to a controlled sink overrides `reportUnhandled` and receives the raw value there.
+ */
+function reportRedacted(message: string, error: unknown): void {
+  const fields: { errorName: string; errorCode?: string } = {
+    errorName: typeof error === 'object' && error !== null ? ((error as { constructor?: { name?: unknown } }).constructor?.name as string) || 'Object' : typeof error,
+  };
+  if (typeof error === 'object' && error !== null) {
+    const { type, code } = error as { type?: unknown; code?: unknown };
+    for (const candidate of [type, code]) {
+      if (typeof candidate === 'string' && SAFE_CODE.test(candidate)) {
+        fields.errorCode = candidate;
+        break;
+      }
+    }
+  }
+  console.error(message, fields);
+}
+
+export { BASE_WORKER_MESSAGES, reportRedacted };
 export type { BaseWorkerOperation };
