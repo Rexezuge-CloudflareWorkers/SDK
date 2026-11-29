@@ -16,6 +16,7 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./manifest.schema.json": "./schema/manifest.schema.json",
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -35,7 +36,8 @@
   },
   "files": [
     "dist",
-    "src"
+    "src",
+    "schema"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node ../../scripts/minify-dist.mjs",

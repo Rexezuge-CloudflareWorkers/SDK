@@ -18,6 +18,18 @@
 export { defineRepoLintConfig } from './eslint.ts';
 export type { RepoLintConfigOptions } from './eslint.ts';
 
+export { FAMILY_GOD_FILE_LIMITS, loadManifest, MANIFEST_FILENAME, ManifestError, parseManifest, validateManifest } from './manifest.ts';
+export type {
+  FamilyManifest,
+  ManifestCoverage,
+  ManifestD1,
+  ManifestFeatures,
+  ManifestLayer,
+  ManifestQuality,
+  ManifestValidation,
+  ManifestWeb,
+} from './manifest.ts';
+
 export { defineUnitVitestConfig } from './vitest.ts';
 export type { CoverageThresholds, UnitVitestConfigOptions, VitestAlias } from './vitest.ts';
 

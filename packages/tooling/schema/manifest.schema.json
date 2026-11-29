@@ -1,0 +1,105 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://unpkg.com/@rexezuge/tooling/schema/manifest.schema.json",
+  "title": "Rexezuge family manifest (.rexezuge.jsonc)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "scope"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": { "type": "string", "minLength": 1, "description": "The repository's name." },
+    "scope": { "type": "string", "pattern": "^@[a-z0-9][a-z0-9-]*$", "description": "The repo's npm scope, e.g. \"@mail-meow\"." },
+    "features": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Platform features the repo uses; tooling enables the matching scripts and checks.",
+      "properties": {
+        "d1": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["binding", "database"],
+          "properties": {
+            "binding": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" },
+            "database": { "type": "string", "minLength": 1 },
+            "migrationsDir": { "type": "string", "minLength": 1 }
+          }
+        },
+        "web": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["pages", "spaShell"],
+          "properties": { "pages": { "type": "boolean" }, "spaShell": { "type": "boolean" } }
+        },
+        "background": { "type": "boolean" },
+        "backupD1": { "type": "boolean" },
+        "durableObjects": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Durable Object class names." },
+        "queues": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Queue names." },
+        "workflows": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Workflow class names." },
+        "email": { "type": "boolean" },
+        "android": { "type": "boolean" }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "description": "The repo's dependency layering. Anything a layer does not list in mayImport/typeOnly is banned by lint.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "dir", "mayImport"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "dir": { "type": "string", "minLength": 1, "pattern": "^[^*?{}/][^*?{}]*$", "description": "Repo-relative directory, no globs." },
+          "package": { "type": "string", "minLength": 1, "description": "Package suffix when it is not the directory's basename." },
+          "mayImport": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Layer names this layer may import. [] isolates it from the whole scope."
+          },
+          "typeOnly": { "type": "array", "items": { "type": "string" }, "description": "Layer names importable as `import type` only." },
+          "forbid": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Extra external specifiers this layer may not import."
+          },
+          "forbidMessage": { "type": "string", "minLength": 1 },
+          "http": { "type": "boolean", "description": "May import hono/chanfana and build error envelopes (the http layer)." },
+          "browser": { "type": "boolean", "description": "Browser code: console allowed, browser globals." }
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lines", "branches", "functions", "statements"],
+          "description": "Default coverage floor for the vitest factories.",
+          "properties": {
+            "lines": { "type": "number", "minimum": 0, "maximum": 100 },
+            "branches": { "type": "number", "minimum": 0, "maximum": 100 },
+            "functions": { "type": "number", "minimum": 0, "maximum": 100 },
+            "statements": { "type": "number", "minimum": 0, "maximum": 100 }
+          }
+        },
+        "godFiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["soft", "hard"],
+          "description": "God-file limits. They may only be lowered below the family 300/400.",
+          "properties": {
+            "soft": { "type": "integer", "minimum": 1, "maximum": 300 },
+            "hard": { "type": "integer", "minimum": 1, "maximum": 400 }
+          }
+        }
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "The open side: repo-specific settings, one object per owner namespace. The kit never reads it.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "type": "object" }
+    }
+  }
+}

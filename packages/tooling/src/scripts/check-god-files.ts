@@ -51,6 +51,7 @@ import path from 'node:path';
 import { fail } from './lib/github-actions.ts';
 import { isEntrypoint } from './lib/entrypoint.ts';
 import { isSet, parseFlags, splitPositional, valueOf } from './lib/cli-args.ts';
+import { loadManifest } from '../manifest.ts';
 
 /**
  * A file past a size the guard reports on.
@@ -329,6 +330,8 @@ export function checkGodFilesCli(argv: readonly string[] = process.argv.slice(2)
   const report = checkGodFiles({
     root,
     allowlist: readAllowlist(allowlistPath),
+    // A manifest may only lower the family limits (the validator refuses more).
+    ...loadManifest(root)?.quality?.godFiles,
     failOnHard: isSet(flags, 'fail-on-hard'),
   });
   console.log(report.reported);

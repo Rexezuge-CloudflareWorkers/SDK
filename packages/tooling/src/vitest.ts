@@ -34,6 +34,7 @@
  */
 
 import { defineConfig, type Plugin } from 'vitest/config';
+import { manifestCoverageThresholds } from './manifest.ts';
 import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_DEDUPE, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
 
@@ -147,7 +148,8 @@ export interface UnitVitestConfigOptions {
    */
   readonly includeIndexBarrels?: boolean;
   /**
-   * Coverage floors. Omitted by default; a repo that wants them sets them.
+   * Coverage floors. Defaults to the manifest's `quality.coverage` (`.rexezuge.jsonc`
+   * at `root`); without one, no floor.
    */
   readonly thresholds?: CoverageThresholds;
   /**
@@ -220,6 +222,7 @@ function coverageExcludeFor(options: { coverageExclude?: readonly string[]; incl
  */
 export function defineUnitVitestConfig(options: UnitVitestConfigOptions = {}): ReturnType<typeof defineConfig> {
   const root = options.root ?? new URL('.', import.meta.url).href;
+  const thresholds = options.thresholds ?? manifestCoverageThresholds(root);
   const coverageInclude = options.coverageInclude ?? ['apps/api/src/**/*.ts', 'apps/background/src/**/*.ts', 'packages/**/src/**/*.ts'];
   const coverageExclude = coverageExcludeFor(options);
   const baseAliases = workspaceAliases({
@@ -278,7 +281,7 @@ export function defineUnitVitestConfig(options: UnitVitestConfigOptions = {}): R
         reportsDirectory: options.reportsDirectory ?? './coverage',
         include: [...coverageInclude],
         exclude: coverageExclude,
-        ...(options.thresholds !== undefined && { thresholds: { ...options.thresholds } }),
+        ...(thresholds !== undefined && { thresholds: { ...thresholds } }),
       },
     },
   });
