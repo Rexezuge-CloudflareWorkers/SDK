@@ -3,16 +3,23 @@ import type { D1Queryable } from '@rexezuge/d1';
 import { UPGRADE_USER_IDENTITY, USERS_SCHEMA } from './migrations.ts';
 
 /**
- * The identity migrations this package ships, by filename. `IDENTITY_MIGRATIONS`
- * in `migrations.ts` carries the same pair with the reasoning; this map is the
- * executable form.
+ * The executable form, keyed by the names `FRESH_MIGRATIONS` /
+ * `UPGRADE_MIGRATIONS` use. Private: `IDENTITY_MIGRATIONS` is the one public
+ * migrations export.
  */
-const IDENTITY_MIGRATION_SQL = {
+const MIGRATION_SQL_BY_NAME = {
   'users.sql': USERS_SCHEMA,
   'upgrade-user-identity.sql': UPGRADE_USER_IDENTITY,
 } as const;
 
-type IdentityMigrationName = keyof typeof IDENTITY_MIGRATION_SQL;
+type IdentityMigrationName = keyof typeof MIGRATION_SQL_BY_NAME;
+
+/**
+ * @deprecated Use `IDENTITY_MIGRATIONS` — the one canonical migrations export,
+ * an ordered `{ name, sql }` list. This map carries the same two SQL strings
+ * under different names. Removed in 2.0.
+ */
+const IDENTITY_MIGRATION_SQL: Readonly<Record<IdentityMigrationName, string>> = MIGRATION_SQL_BY_NAME;
 
 /**
 The full fresh-install order.
@@ -39,7 +46,7 @@ const UPGRADE_MIGRATIONS: readonly IdentityMigrationName[] = ['users.sql', 'upgr
 async function applyIdentityMigrations(db: D1Queryable, options: { upgrade?: boolean } = {}): Promise<void> {
   const names = options.upgrade === true ? UPGRADE_MIGRATIONS : FRESH_MIGRATIONS;
   for (const name of names) {
-    const statements = executableStatements(IDENTITY_MIGRATION_SQL[name]);
+    const statements = executableStatements(MIGRATION_SQL_BY_NAME[name]);
     if (statements.length === 0) continue;
     if (db.batch) {
       await db.batch(statements.map((sql) => db.prepare(sql)));
