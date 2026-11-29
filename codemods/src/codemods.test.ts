@@ -83,6 +83,9 @@ describe('renameImports', () => {
     expect(renameImports("import { encryptSecret } from '@dav/backend-data/crypto/aes-gcm';", '@dav').output).toBe(
       "import { encryptSecret } from '@rexezuge/d1';",
     );
+    expect(renameImports("import { EncryptedDAO } from '@dav/backend-data/dao/EncryptedDAO';", '@dav').output).toBe(
+      "import { EncryptedDAO } from '@rexezuge/d1';",
+    );
     // The barrel and the business DAOs stay: this repo's backend-data survives.
     for (const local of ['/dao', '/dao/CalDavCredentialDAO', '/crypto', '/utils/D1SessionUtil']) {
       const source = `import { X } from '@dav/backend-data${local}';`;

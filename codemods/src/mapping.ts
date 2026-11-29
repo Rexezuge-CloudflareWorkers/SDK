@@ -72,6 +72,9 @@ export const SUBPATH_RULES: SubpathRules = {
     '/utils/D1ErrorClassifier': '@rexezuge/d1',
     '/utils/D1Types': '@rexezuge/d1',
     '/dao/BaseDAO': '@rexezuge/d1',
+    // CalDAV-Bridge's standalone EncryptedDAO: the kit's takes the same
+    // (database, masterKey) arguments and keeps `this.masterKey`.
+    '/dao/EncryptedDAO': '@rexezuge/d1',
     '/dao': null, // the barrel stays: business DAOs live here
     '/crypto/aes-gcm': '@rexezuge/d1',
     '/crypto': null, // business crypto (sealed credentials) stays
