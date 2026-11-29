@@ -199,6 +199,55 @@ describe('caller templates', () => {
   });
 });
 
+describe('manifest-driven web build, Pages project and auto-merge', () => {
+  const plan = Object.keys(
+    planFor(
+      { name: 'demo', scope: '@demo', features: { web: { pages: true, spaShell: false } } },
+      loadRepo(makeRepo({ 'package.json': '{}' })),
+    ),
+  );
+
+  it.each(['worker-ci', 'worker-cd'])('%s reads only plan outputs the CLI publishes', (name) => {
+    const text = readFileSync(path.join(WORKFLOWS, `${name}.yml`), 'utf8');
+    const used = [...text.matchAll(/needs\.plan\.outputs\.(\w+)/g)].map((match) => match[1] ?? '');
+    const planJob = Object.keys(reusable(name).jobs.plan?.outputs ?? {});
+    for (const output of planJob.filter((key) => !['active', 'extraGates', 'deploy', 'ref', 'branch'].includes(key))) {
+      expect(plan, `${name} plan output ${output}`).toContain(output);
+    }
+    for (const output of used) expect(Object.keys(reusable(name).jobs.plan?.outputs ?? {}), `${name} uses ${output}`).toContain(output);
+  });
+
+  it('builds the SPA through the manifest build script or the package build, in CI and CD', () => {
+    for (const name of ['worker-ci', 'worker-cd']) {
+      const builds = stepsOf(reusable(name)).filter(({ step }) => (step.run ?? '').includes('pnpm run "$BUILD_SCRIPT"'));
+      expect(builds.length, name).toBeGreaterThan(0);
+      for (const { step } of builds) {
+        expect(step.run).toContain('pnpm --filter "$WEB_FILTER" run build');
+        expect(step.env?.['BUILD_SCRIPT']).toBe('${{ needs.plan.outputs.webBuildScript }}');
+      }
+    }
+  });
+
+  it('resolves the Pages project: manifest, then the repository variable, then <name>-web', () => {
+    const text = readFileSync(path.join(WORKFLOWS, 'worker-cd.yml'), 'utf8');
+    expect(text).toContain(
+      'PROJECT: ${{ needs.plan.outputs.pagesProject || vars.CLOUDFLARE_PAGES_PROJECT_NAME || needs.plan.outputs.pagesProjectDefault }}',
+    );
+  });
+
+  it('auto-merges by Dependabot group, never by branch name, and never a major', () => {
+    const job = reusable('worker-ci').jobs['dependabot-auto-merge'];
+    const metadata = job?.steps?.find((step) => step.uses?.startsWith('dependabot/fetch-metadata@'));
+    expect(metadata?.uses).toMatch(/^dependabot\/fetch-metadata@[0-9a-f]{40}$/);
+    const merge = job?.steps?.find((step) => (step.run ?? '').includes('gh pr merge'));
+    expect(merge?.run).toContain('kit | toolchain | cloudflare');
+    expect(merge?.run).toContain('semver-patch');
+    expect(merge?.run).not.toContain('semver-major');
+    expect(merge?.run).not.toContain('HEAD_REF');
+    expect(merge?.env?.['DEPENDENCY_GROUP']).toBe('${{ steps.metadata.outputs.dependency-group }}');
+  });
+});
+
 describe('dependabot template', () => {
   it('groups kit, toolchain and cloudflare on the root npm ecosystem', () => {
     const config = parse(readFileSync(path.join(SDK_ROOT, 'packages/tooling/src/github/dependabot.yml'), 'utf8')) as {

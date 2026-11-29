@@ -91,9 +91,13 @@ function checkFeatures(c: Check, value: unknown): void {
   if (features.web !== undefined) {
     const web = c.obj('features.web', features.web);
     if (web) {
-      c.keys('features.web', web, ['pages', 'spaShell']);
+      c.keys('features.web', web, ['pages', 'spaShell', 'buildScript', 'pagesProject']);
       c.bool('features.web.pages', web.pages);
       c.bool('features.web.spaShell', web.spaShell);
+      if (web.buildScript !== undefined) c.str('features.web.buildScript', web.buildScript, /^[\w:.-]+$/, 'a root package.json script name');
+      if (web.pagesProject !== undefined) {
+        c.str('features.web.pagesProject', web.pagesProject, /^[a-z0-9][a-z0-9-]{0,57}$/, 'lower-case letters, digits and hyphens, at most 58');
+      }
     }
   }
   for (const flag of ['background', 'backupD1', 'email', 'android'] as const) {

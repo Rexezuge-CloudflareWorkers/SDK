@@ -58,6 +58,15 @@ export interface ManifestWeb {
   The SPA shell is embedded into the worker (`spa-shell` scripts).
   */
   readonly spaShell: boolean;
+  /**
+  A **root** `package.json` script that builds the SPA, for a repo whose build has wrappers (`verify:tailwind && build`).
+  CI and CD run `pnpm run <script>` instead of `pnpm --filter <scope>/web run build`.
+  */
+  readonly buildScript?: string;
+  /**
+  The Cloudflare Pages project, when it is not `<name>-web`. Wins over the `CLOUDFLARE_PAGES_PROJECT_NAME` variable.
+  */
+  readonly pagesProject?: string;
 }
 
 export interface ManifestFeatures {

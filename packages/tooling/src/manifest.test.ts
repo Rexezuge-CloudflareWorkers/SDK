@@ -145,6 +145,14 @@ describe('validateManifest', () => {
     expect(errorsOf({ ...MINIMAL, features: { kv: { bindings: 'CACHE', namespaceNames: [] } } })).toHaveLength(2);
   });
 
+  it('validates the SPA build script and the Pages project name', () => {
+    const web = (fields: object): string[] => errorsOf({ ...MINIMAL, features: { web: { pages: true, spaShell: false, ...fields } } });
+    expect(web({ buildScript: 'build:web', pagesProject: 'my-app-web' })).toEqual([]);
+    expect(web({ buildScript: 'build web; rm -rf /' })).toEqual([expect.stringContaining('features.web.buildScript')]);
+    expect(web({ pagesProject: 'My_App' })).toEqual([expect.stringContaining('features.web.pagesProject')]);
+    expect(web({ pagesProject: '' })).toEqual([expect.stringContaining('features.web.pagesProject')]);
+  });
+
   it('checks feature value types', () => {
     const errors = errorsOf({
       ...MINIMAL,

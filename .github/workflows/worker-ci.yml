@@ -79,6 +79,7 @@ jobs:
       integration: ${{ steps.plan.outputs.integration }}
       webTests: ${{ steps.plan.outputs.webTests }}
       webFilter: ${{ steps.plan.outputs.webFilter }}
+      webBuildScript: ${{ steps.plan.outputs.webBuildScript }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -360,10 +361,14 @@ jobs:
         with:
           node-version: ${{ inputs.node-version }}
 
+      # The manifest's `features.web.buildScript` names a ROOT script (a repo wrapper such as `verify:tailwind && build`);
+      # without one, the SPA package's own `build` runs through pnpm.
       - name: Build Web App
-        run: pnpm --filter "${WEB_FILTER}" build
+        run: |
+          if [ -n "$BUILD_SCRIPT" ]; then pnpm run "$BUILD_SCRIPT"; else pnpm --filter "$WEB_FILTER" run build; fi
         env:
           WEB_FILTER: ${{ inputs.web-filter || needs.plan.outputs.webFilter }}
+          BUILD_SCRIPT: ${{ needs.plan.outputs.webBuildScript }}
 
   spa-shell:
     name: Verify SPA Shell
@@ -451,8 +456,8 @@ jobs:
           GATE: ${{ matrix.gate }}
         run: bash -euo pipefail -c "$GATE"
 
-  # Only after every gate is green, and only for the kit and toolchain groups (Dependabot names the branch
-  # `dependabot/npm_and_yarn/<group>-<hash>`): a bump that breaks the suite waits for a human.
+  # Only after every gate is green, and only for the `kit`, `toolchain` and `cloudflare` Dependabot groups, and only
+  # when every update in the PR is a patch or a minor: a bump that breaks the suite, or a major, waits for a human.
   dependabot-auto-merge:
     name: Auto-Merge Dependabot PR
     needs:
@@ -479,20 +484,34 @@ jobs:
       contents: write
       pull-requests: write
     steps:
+      # Decided by Dependabot's own group, not by the branch name: `dependency-group` is the `groups:` key of
+      # dependabot.yml that produced the PR.
+      - name: Fetch Dependabot Metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Enable Auto-Merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           PR_URL: ${{ github.event.pull_request.html_url }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          DEPENDENCY_GROUP: ${{ steps.metadata.outputs.dependency-group }}
+          UPDATED_DEPENDENCIES: ${{ steps.metadata.outputs.updated-dependencies-json }}
         run: |
-          case "$HEAD_REF" in
-            dependabot/*/kit-* | dependabot/*/toolchain-*) ;;
+          case "$DEPENDENCY_GROUP" in
+            kit | toolchain | cloudflare) ;;
             *)
-              echo "Not a kit or toolchain group PR ($HEAD_REF); leaving it for a human."
+              echo "Dependency group \"$DEPENDENCY_GROUP\" is not auto-merged; leaving it for a human."
               exit 0
               ;;
           esac
+          # Patch and minor only: one major (or an update type Dependabot could not classify) holds the whole PR.
+          if ! jq -e 'length > 0 and all(.[]; .updateType == "version-update:semver-patch" or .updateType == "version-update:semver-minor")' <<< "$UPDATED_DEPENDENCIES" > /dev/null; then
+            echo "The group contains a major or unclassified update; leaving it for a human."
+            exit 0
+          fi
           for attempt in 1 2 3 4 5; do
             if gh pr merge --auto --merge "$PR_URL"; then exit 0; fi
             sleep 10

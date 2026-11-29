@@ -36,9 +36,17 @@ export interface ManifestPlan {
   */
   readonly webFilter: string;
   /**
-  Default Cloudflare Pages project: `<name>-web`.
+  The Cloudflare Pages project the manifest names (`features.web.pagesProject`), or `''`.
   */
   readonly pagesProject: string;
+  /**
+  The Pages project when neither the manifest nor the `CLOUDFLARE_PAGES_PROJECT_NAME` variable names one: `<name>-web`.
+  */
+  readonly pagesProjectDefault: string;
+  /**
+  The root package.json script that builds the SPA (`features.web.buildScript`), or `''` for `pnpm --filter <web> run build`.
+  */
+  readonly webBuildScript: string;
   /**
   The CI gates that will run, in order.
   */
@@ -89,7 +97,9 @@ export function planFor(manifest: FamilyManifest, repo: Repo): ManifestPlan {
     integration,
     webTests,
     webFilter: `${manifest.scope}/web`,
-    pagesProject: `${manifest.name}-web`,
+    pagesProject: features?.web?.pagesProject ?? '',
+    pagesProjectDefault: `${manifest.name}-web`,
+    webBuildScript: features?.web?.buildScript ?? '',
     jobs,
   };
 }

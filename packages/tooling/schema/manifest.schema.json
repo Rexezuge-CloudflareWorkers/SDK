@@ -42,7 +42,20 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["pages", "spaShell"],
-          "properties": { "pages": { "type": "boolean" }, "spaShell": { "type": "boolean" } }
+          "properties": {
+            "pages": { "type": "boolean" },
+            "spaShell": { "type": "boolean" },
+            "buildScript": {
+              "type": "string",
+              "pattern": "^[\\w:.-]+$",
+              "description": "A root package.json script that builds the SPA; CI and CD run it instead of pnpm --filter <web> run build."
+            },
+            "pagesProject": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,57}$",
+              "description": "The Cloudflare Pages project, when it is not <name>-web. Wins over CLOUDFLARE_PAGES_PROJECT_NAME."
+            }
+          }
         },
         "background": { "type": "boolean" },
         "backupD1": { "type": "boolean" },

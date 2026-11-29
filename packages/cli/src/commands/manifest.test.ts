@@ -39,7 +39,9 @@ describe('rexezuge manifest', () => {
       integration: true,
       webTests: false,
       webFilter: '@demo/web',
-      pagesProject: 'demo-web',
+      pagesProject: '',
+      pagesProjectDefault: 'demo-web',
+      webBuildScript: '',
     });
     expect(plan['jobs']).toStrictEqual([
       'format',
@@ -53,6 +55,15 @@ describe('rexezuge manifest', () => {
       'spa-shell',
       'doctor',
     ]);
+    const named = makeRepo({
+      '.rexezuge.jsonc': JSON.stringify({
+        name: 'demo',
+        scope: '@demo',
+        features: { web: { pages: true, spaShell: false, buildScript: 'build:web', pagesProject: 'demo-spa' } },
+      }),
+    });
+    const custom = JSON.parse((await invoke(['manifest', '--json', '--cwd', named])).out) as { plan: Record<string, unknown> };
+    expect(custom.plan).toMatchObject({ webBuildScript: 'build:web', pagesProject: 'demo-spa', pagesProjectDefault: 'demo-web' });
     const human = await invoke(['manifest', '--cwd', root]);
     expect(human.out).toContain('d1: DB (demo-db)');
     expect(human.out).toContain('web: pages');

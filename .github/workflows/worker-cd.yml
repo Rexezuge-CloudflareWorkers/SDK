@@ -16,7 +16,8 @@
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   required.
 # Repository variables (read from the caller repository):
 #   WRANGLER_JSONC, WRANGLER_PATCH_JSON, WRANGLER_VARS_PATCH_JSON   optional wrangler config sources.
-#   CLOUDFLARE_PAGES_PROJECT_NAME                                    optional; defaults to `<manifest name>-web`.
+#   CLOUDFLARE_PAGES_PROJECT_NAME                                    optional; used when the manifest sets no `features.web.pagesProject`;
+#                                                                    otherwise the project is `<manifest name>-web`.
 name: Worker CD
 
 on:
@@ -76,6 +77,8 @@ jobs:
       pages: ${{ steps.plan.outputs.pages }}
       webFilter: ${{ steps.plan.outputs.webFilter }}
       pagesProject: ${{ steps.plan.outputs.pagesProject }}
+      pagesProjectDefault: ${{ steps.plan.outputs.pagesProjectDefault }}
+      webBuildScript: ${{ steps.plan.outputs.webBuildScript }}
     steps:
       - name: Resolve Trigger
         id: trigger
@@ -171,9 +174,11 @@ jobs:
       # The worker serves the shell this build embeds, so the build is a precondition of the deploy.
       - name: Build Web App
         if: ${{ needs.plan.outputs.web == 'true' }}
-        run: pnpm --filter "$WEB_FILTER" build
+        run: |
+          if [ -n "$BUILD_SCRIPT" ]; then pnpm run "$BUILD_SCRIPT"; else pnpm --filter "$WEB_FILTER" run build; fi
         env:
           WEB_FILTER: ${{ inputs.web-filter || needs.plan.outputs.webFilter }}
+          BUILD_SCRIPT: ${{ needs.plan.outputs.webBuildScript }}
 
       - name: Run Pre-Deploy Commands
         if: ${{ inputs.pre-deploy != '' }}
@@ -215,7 +220,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT_NAME || needs.plan.outputs.pagesProject }}
+      PROJECT: ${{ needs.plan.outputs.pagesProject || vars.CLOUDFLARE_PAGES_PROJECT_NAME || needs.plan.outputs.pagesProjectDefault }}
       DEPLOY_BRANCH: ${{ needs.plan.outputs.branch }}
       DEPLOY_SHA: ${{ needs.plan.outputs.ref }}
     steps:
@@ -231,9 +236,11 @@ jobs:
           node-version: ${{ inputs.node-version }}
 
       - name: Build Frontend
-        run: pnpm --filter "$WEB_FILTER" build
+        run: |
+          if [ -n "$BUILD_SCRIPT" ]; then pnpm run "$BUILD_SCRIPT"; else pnpm --filter "$WEB_FILTER" run build; fi
         env:
           WEB_FILTER: ${{ inputs.web-filter || needs.plan.outputs.webFilter }}
+          BUILD_SCRIPT: ${{ needs.plan.outputs.webBuildScript }}
 
       - name: Configure Pages Service Bindings
         env:
