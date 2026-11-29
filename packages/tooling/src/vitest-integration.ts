@@ -21,7 +21,7 @@ import { defineConfig } from 'vitest/config';
 import { asVitePlugins } from './plugin-option.ts';
 import type { PluginOption } from './plugin-option.ts';
 import type { Pool } from 'vitest/node';
-import { DEFAULT_WORKSPACE_PACKAGES, workspaceAliases } from './vitest-aliases.ts';
+import { workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
 
 /**
@@ -101,7 +101,7 @@ export interface IntegrationVitestConfigOptions {
 export function defineIntegrationVitestConfig(options: IntegrationVitestConfigOptions): ReturnType<typeof defineConfig> {
   const root = options.root ?? new URL('.', import.meta.url).href;
   const aliases = [
-    ...workspaceAliases({ scope: options.scope, root, packages: options.packages ?? DEFAULT_WORKSPACE_PACKAGES, mocks: [] }),
+    ...workspaceAliases({ scope: options.scope, root, packages: options.packages, mocks: [] }),
     ...(options.aliases ?? []),
   ];
 

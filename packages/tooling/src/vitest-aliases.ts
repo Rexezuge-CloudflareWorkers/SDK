@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadManifest } from './manifest.ts';
 
 /**
  * One `{ find, replacement }` pair for Vitest's resolver.
@@ -27,12 +29,17 @@ export interface VitestAlias {
  * source repo, so they are not listed — a repo that needs them passes
  * `packages` explicitly or appends `aliases`.
  *
+ * `contracts` is the shared endpoint-contracts package the API and the SPA both import. A repo with a manifest
+ * that declares `layers` does not use this list at all: its aliases come from `layers[].package` / `dir`
+ * (see {@link WorkspaceAliasesOptions.packages}).
+ *
  * A superset is safe: an alias for a package the consumer does not have never
  * matches a specifier, and Vite only resolves the replacement when something
  * imports it.
  */
 export const DEFAULT_WORKSPACE_PACKAGES: readonly string[] = [
   'shared',
+  'contracts',
   'backend-errors',
   'backend-runtime',
   'backend-data',
@@ -102,9 +109,11 @@ export interface WorkspaceAliasesOptions {
   readonly root: string;
   /**
    * Workspace package directory names under `packages/` plus `background`
-   * (which lives under `apps/`). Defaults to {@link DEFAULT_WORKSPACE_PACKAGES}.
+   * (which lives under `apps/`). When omitted: the manifest's `layers` if `<root>/.rexezuge.jsonc` declares any
+   * (each layer `dir` is aliased as `<scope>/<package or basename of dir>`), else {@link DEFAULT_WORKSPACE_PACKAGES}.
+   * An explicit list always wins.
    */
-  readonly packages?: readonly string[];
+  readonly packages?: readonly string[] | undefined;
   /**
    * Which `cloudflare:*` mocks to alias. Defaults to {@link DEFAULT_CLOUDFLARE_MOCKS}.
    */
@@ -127,6 +136,28 @@ function kitWorkersMock(): string | null {
   }
 }
 
+interface AliasTarget {
+  readonly find: string;
+  readonly dir: string;
+}
+
+/**
+ * The manifest's layers as alias targets, or `null` when there is no readable manifest with layers.
+ */
+function manifestTargets(scope: string, root: string): AliasTarget[] | null {
+  try {
+    const layers = loadManifest(fileURLToPath(root))?.layers;
+    if (layers === undefined || layers.length === 0) return null;
+    return layers.map((layer) => ({ find: `${scope}/${layer.package ?? path.posix.basename(layer.dir)}`, dir: `${layer.dir}/src` }));
+  } catch {
+    return null; // an invalid manifest is doctor's to report; the aliases fall back to the family list
+  }
+}
+
+function defaultTargets(scope: string, names: readonly string[]): AliasTarget[] {
+  return names.map((name) => ({ find: `${scope}/${name}`, dir: name === 'background' ? 'apps/background/src' : `packages/${name}/src` }));
+}
+
 /**
  * Build the workspace alias table for a consumer repo.
  *
@@ -141,14 +172,14 @@ function kitWorkersMock(): string | null {
  */
 export function workspaceAliases(options: WorkspaceAliasesOptions): VitestAlias[] {
   const { scope, root } = options;
-  const packages = options.packages ?? DEFAULT_WORKSPACE_PACKAGES;
+  const targets =
+    options.packages === undefined
+      ? (manifestTargets(scope, root) ?? defaultTargets(scope, DEFAULT_WORKSPACE_PACKAGES))
+      : defaultTargets(scope, options.packages);
   const mocks = options.mocks ?? DEFAULT_CLOUDFLARE_MOCKS;
   const at = (relative: string): string => fileURLToPath(new URL(relative, root));
   const aliases: VitestAlias[] = [];
-  for (const name of packages) {
-    const dir = name === 'background' ? 'apps/background/src' : `packages/${name}/src`;
-    aliases.push({ find: `${scope}/${name}`, replacement: at(dir) });
-  }
+  for (const target of targets) aliases.push({ find: target.find, replacement: at(target.dir) });
   for (const mock of mocks) {
     const local = at(`test/mocks/cloudflare-${mock}.ts`);
     // A repo with no copy of its own gets the kit's: the `workers` mock is a
