@@ -3,9 +3,10 @@
 Config factories, repo scripts, test helpers, and CI templates for the
 Rexezuge-CloudflareWorkers family.
 
-**Zero internal dependencies.** The config factories, the Pages proxy and the test
-helpers import nothing from another `@rexezuge/*` package. The single exception is
-`scripts/backup/encrypt-backup.ts`, which uses `@rexezuge/d1`'s AES-GCM so a backup
+**Almost no internal dependencies.** The config factories, the Pages proxy and the test
+helpers import nothing from another `@rexezuge/*` package. The two exceptions are
+`@rexezuge/testing` (the deprecated `cloudflare:workers` re-export and the mock
+the Vitest factories fall back to) and `scripts/backup/encrypt-backup.ts`, which uses `@rexezuge/d1`'s AES-GCM so a backup
 and the workers share one definition of "what an encryption key looks like"; that
 dependency is declared on this package and is only ever resolved in a consumer
 repo, where the kit is installed alongside `@rexezuge/d1`.
@@ -73,6 +74,122 @@ export default [
   },
 ];
 ```
+
+### The family manifest — `.rexezuge.jsonc`
+
+One file at the repo root says what the repo _is_. The factories read it instead
+of encoding consumer directory names, so the kit carries no repo layout and a
+repo's layout stays out of its lint config.
+
+```jsonc
+// .rexezuge.jsonc
+{
+  "$schema": "./node_modules/@rexezuge/tooling/schema/manifest.schema.json",
+  "name": "mail-meow",
+  "scope": "@mail-meow",
+  "features": {
+    "d1": { "binding": "DB", "database": "mail-meow", "migrationsDir": "migrations" },
+    "web": { "pages": true, "spaShell": true },
+    "background": true,
+    "backupD1": true,
+    "durableObjects": ["CronTasksDO"],
+    "workflows": ["SyncWorkflow"],
+    "email": true,
+  },
+  "layers": [
+    { "name": "shared", "dir": "packages/shared", "mayImport": [] },
+    { "name": "data", "dir": "packages/backend-data", "mayImport": ["shared"] },
+    { "name": "services", "dir": "packages/backend-services", "mayImport": ["shared", "data"] },
+    { "name": "api", "dir": "apps/api", "mayImport": ["services", "shared"], "typeOnly": ["data"], "http": true },
+    { "name": "web", "dir": "apps/web", "mayImport": [], "browser": true },
+  ],
+  "quality": {
+    "coverage": { "lines": 80, "branches": 70, "functions": 80, "statements": 80 },
+    "godFiles": { "soft": 300, "hard": 400 },
+  },
+  "extensions": { "mail-meow": { "anything": "the kit never reads this" } },
+}
+```
+
+| Field              | Meaning                                                                                                                                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `scope`    | Required. `scope` is the npm scope with its `@`; `defineRepoLintConfig` takes it from here when `scope` is not passed.                                                                                                      |
+| `features`         | `d1 {binding, database, migrationsDir?}`, `web {pages, spaShell}`, `background`, `backupD1`, `durableObjects[]`, `queues[]`, `workflows[]`, `email`, `android`. Declarative today; scripts and templates key off it.        |
+| `layers[]`         | `name`, `dir` (no globs), `mayImport[]` (layer names; `[]` isolates the layer from the whole scope), optional `typeOnly[]`, `package`, `forbid[]` + `forbidMessage`, `http`, `browser`. Replaces the canonical layer table. |
+| `quality.coverage` | `{lines, branches, functions, statements}`. The default `thresholds` of `defineUnitVitestConfig` / `defineRepoVitestConfig` (an explicit `thresholds` option wins).                                                         |
+| `quality.godFiles` | `{soft, hard}`, read by `check-god-files`. **May only be lowered**: the validator refuses a value above the family 300 / 400.                                                                                               |
+| `extensions`       | The open side. One object per owner namespace, free-form, never read by the kit.                                                                                                                                            |
+
+The schema is closed: an unknown key is an error with its path (`features.d1.binding: "db" is invalid (an UPPER_SNAKE binding name)`), because a
+typo that is silently ignored is a gate that never ran. Every problem is reported at once.
+
+```ts
+import { loadManifest, parseManifest, validateManifest } from '@rexezuge/tooling/manifest';
+
+loadManifest(process.cwd()); // FamilyManifest | null (null: no file); throws ManifestError when present but invalid
+```
+
+**What reads it.** `defineRepoLintConfig` loads `<tsconfigRootDir or cwd>/.rexezuge.jsonc` automatically (`manifest: false` ignores it,
+`manifest: {...}` passes one in). `layers` replace the canonical table: each layer bans every other layer's `<scope>/<basename of dir>` it does not
+list, `typeOnly` layers become an `allowTypeImports` ban, and `http` / `browser` name the directories the strict rules and the browser globals apply to.
+A manifest **without** `layers`, or no manifest at all, keeps the legacy canonical table (`projectDirs`, now `@deprecated`), so nothing breaks on upgrade.
+The Vitest factories read `quality.coverage`; `check-god-files` reads `quality.godFiles`.
+
+**Per-consumer entries.** The legacy table hard-coded these directories, so a repo adopting `layers` restates the ones it relied on:
+
+| Repo(s)                                                                                                | Layers to declare                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mail-Meow, Mail-Otter, Mail-Bee, AWS-AccessBridge, Agent-Router, Image-Host, Pigeongram, CalDAV-Bridge | `shared`, `backend-runtime`, `backend-data`, `provider-clients`, `backend-services`, `apps/api` (`typeOnly: ["data"]`, `http: true`), `apps/background`, `apps/web` (`browser: true`, `mayImport: []`); `backend-errors` where present |
+| Durable-DAV, Durable-DAV-Router, Edge-Sonic                                                            | the above plus `webdav` and (Durable-DAV) `dav-store`; `apps/api` bans `dav-store`                                                                                                                                                     |
+| Edge-Git                                                                                               | the above plus `git-protocol` and `git-service`; `apps/api` bans `git-service`                                                                                                                                                         |
+| Discord-Telegram-Bridge, Records-Provider                                                              | their `bridge-core` / `record-core` boundary as `extraLayers` today; move it to `layers` when they adopt a manifest                                                                                                                    |
+| TOTP-Generator, ChordDHT-Tracker                                                                       | `apps/api` (`http: true`) and `apps/web` (`browser: true`); ChordDHT-Tracker also imports `hono` from a package, so mark that package `http: true`                                                                                     |
+
+### Strict lint rules
+
+`defineRepoLintConfig` carries a **strict side** that is on by default and has no wholesale off switch. The only way to waive a rule is a per-file
+`// eslint-disable-next-line <rule> -- <reason>` (or a later config block in your own `eslint.config.mjs`), so a waiver is visible in review. Every message
+names the kit API to use. The rules use kit-local rules (`rexezuge/restricted-import`, `rexezuge/no-hand-built-envelope`) and `no-restricted-globals`,
+not `no-restricted-imports` / `no-restricted-syntax`, because flat config _replaces_ a rule's options per file: a strict entry in those two would erase
+(or be erased by) the layer boundaries wherever their globs overlap.
+
+| Rule                                | Bans                                                                             | Use instead                                                                                        | Exempt                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `no-restricted-globals` (`console`) | `console.*`                                                                      | `createLogger` from `@rexezuge/runtime` (redacts, levels, correlates)                              | browser dirs (`apps/web`), `scripts/`, tests |
+| `rexezuge/restricted-import`        | `hono`, `chanfana` (static, re-export, dynamic `import()`, `require`; types too) | `createApiApp` from `@rexezuge/http/hono`; keep framework types in the http layer                  | `apps/api`, `http: true` layers, `httpDirs`  |
+| `rexezuge/restricted-import`        | `jose`                                                                           | `accessAuth` / `authenticateAccess` from `@rexezuge/http` (`forgeAccessJwt` in tests)              | `http: true` layers, `httpDirs`, tests       |
+| `rexezuge/restricted-import`        | `uuid`, `nanoid`                                                                 | `UUIDUtil` / `CryptoIdGenerator` from `@rexezuge/shared` (inject an `IdGenerator`)                 | `http: true` layers, `httpDirs`, tests       |
+| `rexezuge/no-hand-built-envelope`   | an object literal `{ Exception: { Type, … } }`                                   | throw a typed error from `@rexezuge/errors`; the `@rexezuge/http` error mapper builds the envelope | `http: true` layers, `httpDirs`, tests       |
+
+`description`-required disable comments (`eslint-comments/require-description`) are not enforced: no comments plugin is part of the kit's peer set.
+Pass `httpDirs: ['packages/http']` for an http package in a repo without a manifest.
+
+### Presets — tsconfig and Prettier
+
+The family carried thirteen identical root `tsconfig.json` copies, near-identical per-app ones, and identical `.prettierrc`s. They are presets now:
+
+```jsonc
+// tsconfig.json (root: tests and tooling)
+{ "extends": "@rexezuge/tooling/tsconfig/base.json" }
+
+// apps/api/tsconfig.json (likewise apps/background)
+{
+  "extends": "@rexezuge/tooling/tsconfig/worker.json",
+  "compilerOptions": { "paths": { "@/*": ["./src/*"] } },
+  "include": ["../../worker-configuration.d.ts", "src/**/*.ts"],
+}
+
+// apps/web/tsconfig.json
+{ "extends": "@rexezuge/tooling/tsconfig/web.json", "include": ["src/**/*.ts", "src/**/*.tsx"] }
+```
+
+- `base.json`: ES2022, `module: ES2022`, `moduleResolution: Bundler`, `strict`, `isolatedModules`, `noEmit`, `resolveJsonModule`, `skipLibCheck`.
+- `worker.json`: base, `lib: [ES2022, DOM]`. The Workers types come from the repo's generated `worker-configuration.d.ts`, which the repo adds to `include` (the preset cannot know its path).
+- `web.json`: base with ES2020, `lib: [ES2020, DOM, DOM.Iterable]` and `jsx: react-jsx`.
+- Prettier: `"prettier": "@rexezuge/tooling/prettier"` in `package.json` (140 columns, single quotes, semicolons, spaces), then delete `.prettierrc`.
+  A package that needs a tweak imports the config and spreads it from a `prettier.config.mjs`.
+
+The SDK's own `tsconfig.base.json` extends `base.json` and `package.json` uses the Prettier preset.
 
 ### Vitest — the worker and packages half
 
@@ -220,17 +337,10 @@ worker that refuses `X-Forwarded-For` outright.
 
 ### `test/mocks/cloudflare-workers` — the `cloudflare:workers` stand-in
 
-```ts
-// test/mocks/cloudflare-workers.ts  (copy this file verbatim)
-// vitest.config.mts — defineUnitVitestConfig already aliases it
-{ find: 'cloudflare:workers', replacement: 'test/mocks/cloudflare-workers.ts' }
-```
-
-Converged from the eight copies: `DurableObject`, `RpcTarget` (present because
-`dofs`' `Fs` extends it, and its absence is a module-load failure rather than a
-test failure), and `WorkflowEntrypoint`. The ambient `DurableObjectState` /
-`ExecutionContext` shapes are declared locally, so it typechecks inside the kit and
-still typechecks against a consumer's generated types.
+**Moved to [`@rexezuge/testing`](../testing/README.md).** `@rexezuge/tooling/test/mocks/cloudflare-workers` stays as a `@deprecated` re-export, so existing shims
+keep resolving. `defineUnitVitestConfig` / `defineRepoVitestConfig` alias `cloudflare:workers` to `<repo>/test/mocks/cloudflare-workers.ts` when it exists and
+to `@rexezuge/testing/cloudflare-workers` when it does not, so a repo deletes its copy and changes nothing else. `@rexezuge/testing` is therefore the second
+declared dependency of this package (beside `@rexezuge/d1`).
 
 ### `test/integration-migrations` — applying the migration directory
 

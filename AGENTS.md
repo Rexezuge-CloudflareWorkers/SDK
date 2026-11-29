@@ -1,8 +1,8 @@
 # AGENTS.md
 
-pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Ten public packages in
+pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Eleven public packages in
 `packages/` (`errors`, `runtime`, `shared`, `i18n`, `d1`, `identity`, `web`,
-`http`, `contracts`, `tooling`, all `@rexezuge/*`) plus private `codemods/`
+`http`, `contracts`, `tooling`, `testing`, all `@rexezuge/*`) plus private `codemods/`
 (`@rexezuge/sdk-codemods`).
 
 ## Commands
@@ -40,8 +40,11 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Ten public packages in
   and the build configs must keep excluding tests so `dist/` stays pure. Nothing
   builds from it.
 - `@rexezuge/tooling` must stay dependency-free except its declared `@rexezuge/d1`
-  dep (used only by `scripts/backup/encrypt-backup.ts`); its ESLint/vitest/vite
-  factories take consumer repos as arguments and never encode kit paths.
+  dep (used only by `scripts/backup/encrypt-backup.ts`) and `@rexezuge/testing`
+  (the deprecated `cloudflare:workers` re-export); its ESLint/vitest/vite
+  factories take consumer repos as arguments (or read `.rexezuge.jsonc`) and
+  never encode consumer paths. `@rexezuge/testing` is a dev-only leaf: nothing
+  but `tooling` imports it, and it never imports `tooling`.
 - **No server framework outside `@rexezuge/http/hono`.** `hono` and `chanfana`
   are imported only under `packages/http/src/hono/` (the explicit `./hono`
   exports entry) and nowhere else — not in the other eight packages, and not in
@@ -112,7 +115,7 @@ one direction that never looks like a bug. Use truthiness or `== null`.
 
 - Packages version in lockstep via the `fixed` group in `.changeset/config.json`.
   Every PR touching `packages/*` must add one changeset file (`pnpm changeset`,
-  `minor` for features, `major` for breaking). Highest bump wins; all ten move
+  `minor` for features, `major` for breaking). Highest bump wins; all eleven move
   together.
 - Never write a changeset for an ignored or private package (`ignore` in
   `.changeset/config.json`, `private: true`): it can never version or publish,
