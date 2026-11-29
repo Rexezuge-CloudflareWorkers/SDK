@@ -1,0 +1,46 @@
+{
+  "name": "@rexezuge/create-worker",
+  "version": "1.13.0",
+  "private": false,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rexezuge-CloudflareWorkers/SDK.git",
+    "directory": "packages/create-worker"
+  },
+  "type": "module",
+  "bin": {
+    "create-worker": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "templates"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node ../../scripts/minify-dist.mjs",
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@rexezuge/cli": "workspace:*",
+    "@rexezuge/tooling": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.4",
+    "typescript": "6.0.3",
+    "vitest": "4.1.11"
+  },
+  "description": "Scaffold a Rexezuge-CloudflareWorkers repo: pnpm create @rexezuge/worker <dir> --features d1,web,background,backup-d1."
+}
