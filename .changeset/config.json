@@ -4,7 +4,9 @@
   "commit": false,
   "fixed": [
     [
+      "@rexezuge/cli",
       "@rexezuge/contracts",
+      "@rexezuge/create-worker",
       "@rexezuge/d1",
       "@rexezuge/errors",
       "@rexezuge/http",

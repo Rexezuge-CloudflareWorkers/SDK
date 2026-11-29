@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Create the Secrets Store entries declared in `wrangler.jsonc`, generating a fresh
  * value for each one that does not exist yet.
@@ -47,6 +46,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { parse } from 'jsonc-parser';
+import { isEntrypoint } from './lib/entrypoint.ts';
 import { fail } from './lib/github-actions.ts';
 import { isEmptySecretsStoreListing, parseWranglerNames } from './lib/wrangler-table.ts';
 import { CONFIG_PATH, type WranglerConfig } from './wrangler-config/types.ts';
@@ -230,7 +230,7 @@ function createSecret(storeId: string, secretName: string, secretValue: string):
   wrangler(['secrets-store', 'secret', 'create', storeId, '--name', secretName, '--scopes', 'workers', '--remote'], secretValue);
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   console.log('Initializing Cloudflare secrets...');
   const config = parseWranglerConfig();
   const plan = planSecrets(config);
@@ -266,8 +266,10 @@ async function main(): Promise<void> {
 // as a stack trace with its cause intact and the process exits non-zero. Either way
 // the exit status has to be right: this runs in the deploy pipeline, and swallowing
 // the rejection reported a failed key bootstrap as a green step.
-try {
-  await main();
-} catch (error: unknown) {
-  fail(error instanceof Error ? `Secret initialization failed: ${error.message}` : String(error));
+if (isEntrypoint(import.meta.url)) {
+  try {
+    await main();
+  } catch (error: unknown) {
+    fail(error instanceof Error ? `Secret initialization failed: ${error.message}` : String(error));
+  }
 }

@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Record newly-added migration files in `migrations/migrations.lock.json`.
  *
@@ -29,23 +28,29 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from './lib/entrypoint.ts';
 import { LOCK_NAME, verifyMigrations } from './verify-migrations.ts';
 
-const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const migrationsDir = process.argv[2] === undefined ? path.join(REPOSITORY_ROOT, 'migrations') : path.resolve(process.argv[2]);
-
-const report = verifyMigrations(migrationsDir, { write: true });
-
-for (const problem of report.problems) {
-  console.error(`FAIL: ${problem.problem}`);
+/**
+ * Write the lock. `args[0]` is the migrations directory (default `./migrations`
+ * beside the repo this file sits in). Returns the exit code; it is non-zero when a
+ * problem the write cannot resolve (an `edited` entry) remains.
+ */
+export function main(args: readonly string[] = process.argv.slice(2)): number {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const migrationsDir = args[0] === undefined ? path.join(repositoryRoot, 'migrations') : path.resolve(args[0]);
+  const report = verifyMigrations(migrationsDir, { write: true });
+  for (const problem of report.problems) {
+    console.error(`FAIL: ${problem.problem}`);
+  }
+  console.log(
+    `${report.lock === null ? 'left' : 'wrote'} ${path.join(migrationsDir, LOCK_NAME)} (${report.files.length} migration(s) recorded)`,
+  );
+  // The lock is re-checked by the caller: `verify-migrations.ts` re-reads from disk,
+  // so running it after this command reports the same verdict CI will.
+  return report.problems.length === 0 ? 0 : 1;
 }
 
-console.log(
-  `${report.lock === null ? 'left' : 'wrote'} ${path.join(migrationsDir, LOCK_NAME)} (${report.files.length} migration(s) recorded)`,
-);
-
-// The lock is re-checked by the caller: `verify-migrations.ts` re-reads from disk,
-// so running it after this command reports the same verdict CI will. A `--write`
-// that could not resolve everything still exits non-zero here, which is why an
-// incremental `edited` finding does not vanish just because someone wrote.
-process.exit(report.problems.length === 0 ? 0 : 1);
+if (isEntrypoint(import.meta.url)) {
+  process.exit(main());
+}

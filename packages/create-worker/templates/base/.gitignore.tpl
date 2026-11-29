@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.wrangler/
+.dev.vars
+/wrangler.jsonc
+*.tsbuildinfo
+{{#web}}
+apps/web/dist/
+{{/web}}

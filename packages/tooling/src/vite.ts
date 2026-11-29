@@ -33,6 +33,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defineConfig, type Plugin, type ViteUserConfig } from 'vitest/config';
+import { asVitePlugins } from './plugin-option.ts';
+import type { PluginOption } from './plugin-option.ts';
 
 /**
  * One dev-server proxy entry, as Vite's `server.proxy` accepts it.
@@ -104,7 +106,7 @@ export interface WebViteConfigOptions {
    * needs. Applied before the spa-shell plugin so the shell is written after the
    * bundle exists.
    */
-  readonly plugins?: readonly Plugin[];
+  readonly plugins?: readonly PluginOption[];
   /**
    * Dev-server proxy entries. Keyed by path prefix.
    */
@@ -236,13 +238,13 @@ export function spaShellEmbedPlugin(target: SpaShellTarget): Plugin & { closeBun
  * ```
  */
 export function defineWebViteConfig(options: WebViteConfigOptions = {}): ViteUserConfig {
-  const plugins: Plugin[] = [...(options.plugins ?? [])];
+  const plugins: PluginOption[] = [...(options.plugins ?? [])];
   if (options.spaShell !== undefined) {
     plugins.push(spaShellEmbedPlugin(options.spaShell));
   }
 
   return defineConfig({
-    ...(plugins.length > 0 && { plugins }),
+    ...(plugins.length > 0 && { plugins: asVitePlugins(plugins) }),
     ...(options.proxy !== undefined && { server: { proxy: { ...options.proxy } } }),
     build: {
       outDir: options.outDir ?? 'dist',

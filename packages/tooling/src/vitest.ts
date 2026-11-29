@@ -33,7 +33,9 @@
  *    resolver that bundles the worker).
  */
 
-import { defineConfig, type Plugin } from 'vitest/config';
+import { defineConfig } from 'vitest/config';
+import { asVitePlugins } from './plugin-option.ts';
+import type { PluginOption } from './plugin-option.ts';
 import { manifestCoverageThresholds } from './manifest.ts';
 import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_DEDUPE, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
@@ -116,7 +118,7 @@ export interface UnitVitestConfigOptions {
    * Vite plugins for the suite (rare on the backend half; the SPA half passes
    * `react()` here).
    */
-  readonly plugins?: readonly Plugin[];
+  readonly plugins?: readonly PluginOption[];
   /**
    * Setup files run before each test file (e.g. AWS's floci guard, Meow's
    * backend/web setups).
@@ -239,7 +241,7 @@ export function defineUnitVitestConfig(options: UnitVitestConfigOptions = {}): R
   ];
 
   return defineConfig({
-    ...(options.plugins !== undefined && { plugins: [...options.plugins] }),
+    ...(options.plugins !== undefined && { plugins: asVitePlugins(options.plugins) }),
     resolve: {
       alias: aliases,
       noExternal: [...KIT_NO_EXTERNAL, ...(options.noExternal ?? [])],

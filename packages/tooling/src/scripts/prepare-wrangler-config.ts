@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Materialize `wrangler.jsonc` and provision what it refers to.
  *
@@ -34,18 +33,31 @@
 import { setOutput } from './lib/github-actions.ts';
 import { applyTopLevelPatch, applyVarsPatch, ensureMinimumConfigVersion, prepareConfigFile } from './wrangler-config/patches.ts';
 import { provisionWranglerResources } from './wrangler-config/resources.ts';
+import { isEntrypoint } from './lib/entrypoint.ts';
 
-prepareConfigFile();
-ensureMinimumConfigVersion();
-applyTopLevelPatch();
-applyVarsPatch();
-const created = provisionWranglerResources();
+/**
+ * Materialize and provision. Reads `process.env` and `process.cwd()` (the config paths
+ * resolve when `wrangler-config/types.ts` is first imported, so a caller changing
+ * directory must do so before importing this module). Returns the created resources.
+ */
+export function main(): string[] {
+  prepareConfigFile();
+  ensureMinimumConfigVersion();
+  applyTopLevelPatch();
+  applyVarsPatch();
+  const created = provisionWranglerResources();
 
-// Published as a step output rather than only printed. The backup workflow needs
-// to know whether the D1 database *existed* or was created moments ago: a fresh one
-// holds no user data, and uploading that empty dump every night is a false sense
-// of safety. The alternative — re-reading the placeholder id out of
-// `wrangler.jsonc` — is unreachable, because `provisionWranglerResources` patches
-// the placeholder away before the reader ever runs.
-setOutput('created', created.join(','));
-console.log('Wrangler configuration is ready.');
+  // Published as a step output rather than only printed. The backup workflow needs
+  // to know whether the D1 database *existed* or was created moments ago: a fresh one
+  // holds no user data, and uploading that empty dump every night is a false sense
+  // of safety. The alternative — re-reading the placeholder id out of
+  // `wrangler.jsonc` — is unreachable, because `provisionWranglerResources` patches
+  // the placeholder away before the reader ever runs.
+  setOutput('created', created.join(','));
+  console.log('Wrangler configuration is ready.');
+  return created;
+}
+
+if (isEntrypoint(import.meta.url)) {
+  main();
+}

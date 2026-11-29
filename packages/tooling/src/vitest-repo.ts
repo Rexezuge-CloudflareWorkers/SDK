@@ -23,7 +23,9 @@
  *    'node'` and `server.deps.inline` from `defineUnitVitestConfig()`.
  */
 
-import { defineConfig, type Plugin } from 'vitest/config';
+import { defineConfig } from 'vitest/config';
+import { asVitePlugins } from './plugin-option.ts';
+import type { PluginOption } from './plugin-option.ts';
 import { fileURLToPath } from 'node:url';
 import { manifestCoverageThresholds } from './manifest.ts';
 import { DEFAULT_CLOUDFLARE_MOCKS, DEFAULT_WORKSPACE_PACKAGES, KIT_NO_EXTERNAL, workspaceAliases } from './vitest-aliases.ts';
@@ -81,7 +83,7 @@ export interface RepoWebOptions {
   /**
    * Vite plugins the SPA needs (`react()` for JSX).
    */
-  readonly plugins?: readonly Plugin[];
+  readonly plugins?: readonly PluginOption[];
   /**
    * Extra resolver entries for the web project only.
    */
@@ -250,7 +252,7 @@ export function defineRepoVitestConfig(options: RepoVitestConfigOptions): Return
           },
         },
         {
-          ...(web.plugins !== undefined && { plugins: [...web.plugins] }),
+          ...(web.plugins !== undefined && { plugins: asVitePlugins(web.plugins) }),
           resolve: { alias: webAliases, noExternal },
           test: {
             name: 'web',

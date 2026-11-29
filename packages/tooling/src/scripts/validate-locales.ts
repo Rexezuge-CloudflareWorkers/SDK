@@ -720,6 +720,42 @@ function validateLocalesCli(argv: readonly string[] = process.argv.slice(2)): nu
   const callSiteDir = argv.find((arg) => arg.startsWith('--call-sites='))?.slice('--call-sites='.length);
   const tagsFile = argv.find((arg) => arg.startsWith('--tags='))?.slice('--tags='.length);
 
+  const { report, problems } = collectLocaleProblems({ dir, base, shape, callSiteDir, tagsFile });
+  const failures = problems.filter((problem) => problem.advisory !== true);
+  const advisories = problems.filter((problem) => problem.advisory === true);
+
+  if (failures.length > 0) {
+    console.error(`Locale validation failed for ${dir} (${failures.length} problem(s)):`);
+    for (const problem of failures) console.error(`  - ${problem.locale}: ${problem.problem}`);
+    return 1;
+  }
+  if (advisories.length > 0) {
+    console.warn(`Locale validation passed for ${dir} with ${advisories.length} advisory finding(s):`);
+    for (const problem of advisories) console.warn(`  - ${problem.locale}: ${problem.problem}`);
+  }
+  console.log(`Locale validation passed (${report.locales.length} locales, ${report.keys} keys each, shape ${shape}).`);
+  return 0;
+}
+
+/**
+What `collectLocaleProblems` checks: the bundles, and optionally the declared tags and the `t()` call sites.
+*/
+interface LocaleCheckOptions {
+  dir: string;
+  base?: string;
+  shape?: LocaleShape;
+  callSiteDir?: string;
+  tagsFile?: string;
+}
+
+/**
+ * Every finding for one locales directory, as data. The CLI prints it and `rexezuge locales validate --json` serializes it;
+ * advisories carry `advisory: true`, everything else is a failure.
+ */
+function collectLocaleProblems(options: LocaleCheckOptions): { report: LocaleReport; problems: LocaleProblem[] } {
+  const { dir, callSiteDir, tagsFile } = options;
+  const base = options.base ?? 'en';
+  const shape = options.shape ?? 'auto';
   const report = validateLocales(dir, base, shape);
   const problems = [...report.problems];
 
@@ -744,25 +780,11 @@ function validateLocalesCli(argv: readonly string[] = process.argv.slice(2)): nu
       problems.push({ locale: 'call-site', problem: `${callSiteDir}: ${error instanceof Error ? error.message : String(error)}` });
     }
   }
-
-  const failures = problems.filter((problem) => problem.advisory !== true);
-  const advisories = problems.filter((problem) => problem.advisory === true);
-
-  if (failures.length > 0) {
-    console.error(`Locale validation failed for ${dir} (${failures.length} problem(s)):`);
-    for (const problem of failures) console.error(`  - ${problem.locale}: ${problem.problem}`);
-    return 1;
-  }
-  if (advisories.length > 0) {
-    console.warn(`Locale validation passed for ${dir} with ${advisories.length} advisory finding(s):`);
-    for (const problem of advisories) console.warn(`  - ${problem.locale}: ${problem.problem}`);
-  }
-  console.log(`Locale validation passed (${report.locales.length} locales, ${report.keys} keys each, shape ${shape}).`);
-  return 0;
+  return { report, problems };
 }
 
-export { parseObjectLiteral, validateLocales, validateLocalesCli };
-export type { LocaleProblem, LocaleReport, LocaleShape };
+export { collectLocaleProblems, parseObjectLiteral, validateLocales, validateLocalesCli };
+export type { LocaleCheckOptions, LocaleProblem, LocaleReport, LocaleShape };
 
 // Run only when this file is the entrypoint.
 //

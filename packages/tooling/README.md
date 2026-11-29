@@ -331,6 +331,13 @@ import, so the module typechecks without a generated `worker-configuration.d.ts`
 `createPagesProxy({ forwardClientIp: false })` is the Edge-Sonic variant, for a
 worker that refuses `X-Forwarded-For` outright.
 
+With the default options the whole file is a re-export (this is what `rexezuge sync` writes):
+
+```ts
+// functions/[[path]].ts
+export { onRequest } from '@rexezuge/tooling/pages-proxy';
+```
+
 ---
 
 ## 3. Test helpers
@@ -369,13 +376,27 @@ file and the statement.
 
 ## 4. Scripts
 
-Every script is a standalone `.ts` entrypoint. Copy the `scripts/` tree into the
-repo (that is the intended use — they resolve paths relative to the repository they
-run in), or run it straight out of the installed package:
+Run them through the [`rexezuge` CLI](../cli/README.md), which imports them as functions and runs compiled JavaScript on Node 24 (no `tsx`):
 
 ```bash
-pnpm exec tsx node_modules/@rexezuge/tooling/src/scripts/<name>.ts [args]
+pnpm add -D @rexezuge/cli
+pnpm exec rexezuge god-files            # check-god-files
+pnpm exec rexezuge spa-shell ensure     # ensure-spa-shell-stub
+pnpm exec rexezuge spa-shell verify     # verify-spa-shell
+pnpm exec rexezuge locales validate     # validate-locales
+pnpm exec rexezuge migrations verify    # verify-migrations
+pnpm exec rexezuge migrations lock      # migrations-lock
+pnpm exec rexezuge prepare-wrangler     # prepare-wrangler-config
+pnpm exec rexezuge init-secrets         # init-secrets
 ```
+
+**Deprecated, still working:** running a script's `.ts` file directly (`pnpm exec tsx node_modules/@rexezuge/tooling/src/scripts/<name>.ts [args]`) or copying
+the `scripts/` tree into a repo. Both keep their command-line behaviour and exit codes, but a vendored copy is exactly what `rexezuge doctor` flags
+(`vendored.*`); switch the `package.json` script and the workflow step to the CLI and delete the copy.
+
+Every entrypoint also exports its work as a function, so the CLI (and your own tooling) can call it without a subprocess: `main(args)` in
+`ensure-spa-shell-stub`, `verify-spa-shell`, `migrations-lock`, `prepare-wrangler-config` (reads `process.env` and `process.cwd()` when first imported) and `init-secrets` (async),
+plus the pure rule functions (`checkGodFiles`, `verifyMigrations`, `verifySpaShell`, `collectLocaleProblems`). Each module runs its CLI only when it is the entrypoint.
 
 | Script                       | What it does                                                                     | Usage                                                                          |
 | ---------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |

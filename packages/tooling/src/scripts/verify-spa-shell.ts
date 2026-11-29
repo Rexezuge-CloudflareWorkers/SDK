@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Fail when the SPA shell the API worker serves is missing or self-inconsistent.
  *
@@ -31,28 +30,30 @@
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntrypoint } from './lib/entrypoint.ts';
 import { verifySpaShell } from './spa-shell.ts';
 
 /**
- * The repository root, derived from this file rather than from `process.cwd()`.
- *
- * Two levels up, because this file sits in `scripts/`. Deriving it means the gate
- * reads the same tree whatever directory it is invoked from — which is the
- * difference between a gate and a gate that passes because nobody ran it from the
- * right place.
+ * Verify the shell. `args[0]` is the repo root, derived from this file when absent
+ * rather than from `process.cwd()`: the gate reads the same tree whatever directory
+ * it is invoked from, which is the difference between a gate and a gate that passes
+ * because nobody ran it from the right place. Returns the exit code.
  */
-const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-const root = process.argv[2] === undefined ? REPOSITORY_ROOT : path.resolve(process.argv[2]);
-
-const { problems } = verifySpaShell({ root });
-
-if (problems.length > 0) {
-  console.error('SPA shell check failed:');
-  for (const problem of problems) console.error(`  - ${problem}`);
-  process.exit(1);
+export function main(args: readonly string[] = process.argv.slice(2)): number {
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const root = args[0] === undefined ? repositoryRoot : path.resolve(args[0]);
+  const { problems } = verifySpaShell({ root });
+  if (problems.length > 0) {
+    console.error('SPA shell check failed:');
+    for (const problem of problems) console.error(`  - ${problem}`);
+    return 1;
+  }
+  console.log(
+    `SPA shell check passed (${path.join(root, 'apps/api/src/generated/spa-shell.ts')} matches ${path.join(root, 'apps/web/dist')}).`,
+  );
+  return 0;
 }
 
-console.log(
-  `SPA shell check passed (${path.join(root, 'apps/api/src/generated/spa-shell.ts')} matches ${path.join(root, 'apps/web/dist')}).`,
-);
+if (isEntrypoint(import.meta.url)) {
+  process.exit(main());
+}
