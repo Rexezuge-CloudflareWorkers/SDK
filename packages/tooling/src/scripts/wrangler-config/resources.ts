@@ -79,6 +79,7 @@ export function listKVNamespaces(): KVNamespace[] {
 /**
  * The namespace name a binding's namespace is created under.
  *
+ * Takes either {@link ProvisionOptions} or (legacy) the bare binding → namespace map. `requiredKvBindings` defaults to the map's keys.
  * `namespaceNames` is the binding → namespace map, defaulting to the kit's
  * `DEFAULT_KV_NAMESPACE_NAMES`. A consumer whose namespaces predate that convention
  * passes its own, so provisioning finds the namespace that already holds the data
@@ -124,6 +125,15 @@ export function getRequiredKvBindings(namespaceNames: Record<string, string> = D
 }
 
 /**
+What `prepare-wrangler` provisions beyond the placeholders a config already carries: the manifest-declared KV bindings
+(`features.kv`). Nothing declared means no KV binding is added.
+*/
+export interface ProvisionOptions {
+  readonly namespaceNames?: Record<string, string>;
+  readonly requiredKvBindings?: readonly string[];
+}
+
+/**
  * Add the always-needed KV bindings a hand-written config left out.
  *
  * A config supplied through `WRANGLER_JSONC` is edited by hand and drifts; without
@@ -133,9 +143,10 @@ export function ensureRequiredKvBindings(
   content: string,
   config: WranglerConfig,
   namespaceNames: Record<string, string> = DEFAULT_KV_NAMESPACE_NAMES,
+  requiredBindings: readonly string[] = getRequiredKvBindings(namespaceNames),
 ): string {
   const existing = new Set((config.kv_namespaces ?? []).map((namespace) => namespace.binding).filter((binding) => binding !== undefined));
-  const missing = getRequiredKvBindings(namespaceNames).filter((binding) => !existing.has(binding));
+  const missing = requiredBindings.filter((binding) => !existing.has(binding));
   if (missing.length === 0) {
     return content;
   }
@@ -315,6 +326,10 @@ function provisionSecretStore(content: string, config: WranglerConfig, created: 
   );
 }
 
+function isProvisionOptions(value: ProvisionOptions | Record<string, string>): value is ProvisionOptions {
+  return 'namespaceNames' in value || 'requiredKvBindings' in value;
+}
+
 /**
  * Create every resource the config names, and write the real ids over the
  * placeholders.
@@ -329,11 +344,13 @@ function provisionSecretStore(content: string, config: WranglerConfig, created: 
  * that appears here, since one created moments ago holds no user data and an empty
  * dump uploaded on schedule is a false sense of safety.
  */
-export function provisionWranglerResources(namespaceNames: Record<string, string> = DEFAULT_KV_NAMESPACE_NAMES): string[] {
+export function provisionWranglerResources(options: ProvisionOptions | Record<string, string> = DEFAULT_KV_NAMESPACE_NAMES): string[] {
+  const { namespaceNames, requiredKvBindings }: ProvisionOptions = isProvisionOptions(options) ? options : { namespaceNames: options };
+  const names = namespaceNames ?? {};
   const created: string[] = [];
   let { content, config } = readConfig();
 
-  content = ensureRequiredKvBindings(content, config, namespaceNames);
+  content = ensureRequiredKvBindings(content, config, names, requiredKvBindings ?? getRequiredKvBindings(names));
   config = parse(content) as WranglerConfig;
 
   // Each of the three below re-parses before it patches, because each writes into
@@ -344,7 +361,7 @@ export function provisionWranglerResources(namespaceNames: Record<string, string
   content = provisionD1Databases(content, config, created);
   config = parse(content) as WranglerConfig;
 
-  content = provisionKvNamespaces(content, config, created, namespaceNames);
+  content = provisionKvNamespaces(content, config, created, names);
   config = parse(content) as WranglerConfig;
 
   content = provisionSecretStore(content, config, created);

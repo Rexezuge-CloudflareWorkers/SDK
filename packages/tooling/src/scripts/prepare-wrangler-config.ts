@@ -29,7 +29,10 @@
  *   written verbatim instead of copying the template.
  * - `WRANGLER_PATCH_JSON` — top-level keys merged into the config.
  * - `WRANGLER_VARS_PATCH_JSON` — `vars` entries merged into the config.
+ *
+ * KV bindings come from the manifest's `features.kv` (none declared: none added).
  */
+import { loadManifest } from '../manifest.ts';
 import { setOutput } from './lib/github-actions.ts';
 import { applyTopLevelPatch, applyVarsPatch, ensureMinimumConfigVersion, prepareConfigFile } from './wrangler-config/patches.ts';
 import { provisionWranglerResources } from './wrangler-config/resources.ts';
@@ -45,7 +48,12 @@ export function main(): string[] {
   ensureMinimumConfigVersion();
   applyTopLevelPatch();
   applyVarsPatch();
-  const created = provisionWranglerResources();
+  // KV is manifest-driven: a repo that declares no `features.kv` gets no KV binding and no namespace (no phantom CACHE).
+  const kv = loadManifest(process.cwd())?.features?.kv;
+  const created = provisionWranglerResources({
+    namespaceNames: { ...kv?.namespaceNames },
+    requiredKvBindings: kv?.bindings ?? [],
+  });
 
   // Published as a step output rather than only printed. The backup workflow needs
   // to know whether the D1 database *existed* or was created moments ago: a fresh one

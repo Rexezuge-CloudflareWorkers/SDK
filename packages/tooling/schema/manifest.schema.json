@@ -24,6 +24,20 @@
             "migrationsDir": { "type": "string", "minLength": 1 }
           }
         },
+        "kv": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["bindings"],
+          "description": "KV bindings prepare-wrangler provisions. Absent: no KV binding or namespace is added.",
+          "properties": {
+            "bindings": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" } },
+            "namespaceNames": {
+              "type": "object",
+              "description": "Binding to namespace name, for namespaces that predate the <worker>-<binding> convention.",
+              "additionalProperties": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
         "web": {
           "type": "object",
           "additionalProperties": false,

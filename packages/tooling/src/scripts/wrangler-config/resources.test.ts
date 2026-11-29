@@ -41,6 +41,16 @@ describe('ensureRequiredKvBindings', () => {
     expect(bindings).toEqual(['RECORD_CACHE']);
   });
 
+  it('adds no binding when the manifest declares none (no phantom CACHE)', () => {
+    const content = '{\n  "kv_namespaces": []\n}';
+    expect(ensureRequiredKvBindings(content, { kv_namespaces: [] }, {}, [])).toBe(content);
+  });
+
+  it('adds the manifest-declared bindings, namespace names or not', () => {
+    const patched = ensureRequiredKvBindings('{\n  "kv_namespaces": []\n}', { kv_namespaces: [] }, {}, ['SESSIONS']);
+    expect((JSON.parse(patched) as WranglerConfig).kv_namespaces?.map((namespace) => namespace.binding)).toEqual(['SESSIONS']);
+  });
+
   it('adds the default binding when no map is given', () => {
     const patched = ensureRequiredKvBindings('{\n  "kv_namespaces": []\n}', { kv_namespaces: [] });
     const bindings = (JSON.parse(patched) as WranglerConfig).kv_namespaces?.map((namespace) => namespace.binding);

@@ -131,6 +131,20 @@ describe('validateManifest', () => {
     expect(errorsOf({ ...MINIMAL, extensions: [] })).toEqual(['extensions: must be an object']);
   });
 
+  it('validates features.kv: UPPER_SNAKE bindings, namespace names only for declared bindings', () => {
+    expect(errorsOf({ ...MINIMAL, features: { kv: { bindings: ['CACHE'], namespaceNames: { CACHE: 'old-cache' } } } })).toEqual([]);
+    expect(errorsOf({ ...MINIMAL, features: { kv: { bindings: [] } } })).toEqual([]);
+    const errors = errorsOf({ ...MINIMAL, features: { kv: { bindings: ['cache'], namespaceNames: { OTHER: 'x', CACHE: '' }, extra: 1 } } });
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('features.kv.bindings: "cache" is invalid'),
+        expect.stringContaining('features.kv.extra: unknown key'),
+        expect.stringContaining('features.kv.namespaceNames.OTHER: is not listed'),
+      ]),
+    );
+    expect(errorsOf({ ...MINIMAL, features: { kv: { bindings: 'CACHE', namespaceNames: [] } } })).toHaveLength(2);
+  });
+
   it('checks feature value types', () => {
     const errors = errorsOf({
       ...MINIMAL,

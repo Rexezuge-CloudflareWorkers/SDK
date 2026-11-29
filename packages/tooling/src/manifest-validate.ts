@@ -56,10 +56,28 @@ class Check {
   }
 }
 
+const BINDING_RE = /^[A-Z][A-Z0-9_]*$/;
+
+function checkKv(c: Check, value: unknown): void {
+  const kv = c.obj('features.kv', value);
+  if (!kv) return;
+  c.keys('features.kv', kv, ['bindings', 'namespaceNames']);
+  const bindings = c.strings('features.kv.bindings', kv.bindings) ? kv.bindings : [];
+  for (const binding of bindings) c.str('features.kv.bindings', binding, BINDING_RE, 'an UPPER_SNAKE binding name');
+  if (kv.namespaceNames === undefined) return;
+  const names = c.obj('features.kv.namespaceNames', kv.namespaceNames);
+  if (!names) return;
+  for (const [binding, name] of Object.entries(names)) {
+    const at = `features.kv.namespaceNames.${binding}`;
+    if (!bindings.includes(binding)) c.fail(at, 'is not listed in features.kv.bindings');
+    c.str(at, name);
+  }
+}
+
 function checkFeatures(c: Check, value: unknown): void {
   const features = c.obj('features', value);
   if (!features) return;
-  c.keys('features', features, ['d1', 'web', 'background', 'backupD1', 'durableObjects', 'queues', 'workflows', 'email', 'android']);
+  c.keys('features', features, ['d1', 'kv', 'web', 'background', 'backupD1', 'durableObjects', 'queues', 'workflows', 'email', 'android']);
   if (features.d1 !== undefined) {
     const d1 = c.obj('features.d1', features.d1);
     if (d1) {
@@ -69,6 +87,7 @@ function checkFeatures(c: Check, value: unknown): void {
       if (d1.migrationsDir !== undefined) c.str('features.d1.migrationsDir', d1.migrationsDir);
     }
   }
+  if (features.kv !== undefined) checkKv(c, features.kv);
   if (features.web !== undefined) {
     const web = c.obj('features.web', features.web);
     if (web) {

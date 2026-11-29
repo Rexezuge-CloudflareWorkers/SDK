@@ -37,6 +37,18 @@ export interface ManifestD1 {
   readonly migrationsDir?: string;
 }
 
+export interface ManifestKv {
+  /**
+  KV binding names the deployment needs (UPPER_SNAKE). `prepare-wrangler` adds any a hand-written config lacks and provisions
+  their namespaces; a repo that declares none gets no KV binding and no namespace.
+  */
+  readonly bindings: readonly string[];
+  /**
+  Binding to namespace name, for a namespace that predates the kit's `<worker>-<binding>` convention. Keys must be listed in `bindings`.
+  */
+  readonly namespaceNames?: Readonly<Record<string, string>>;
+}
+
 export interface ManifestWeb {
   /**
   The SPA is served by Cloudflare Pages.
@@ -50,6 +62,7 @@ export interface ManifestWeb {
 
 export interface ManifestFeatures {
   readonly d1?: ManifestD1;
+  readonly kv?: ManifestKv;
   readonly web?: ManifestWeb;
   readonly background?: boolean;
   readonly backupD1?: boolean;
