@@ -1,5 +1,13 @@
 # @rexezuge/web
 
+## 1.14.0
+
+### Patch Changes
+
+- @rexezuge/contracts@1.14.0
+  - @rexezuge/errors@1.14.0
+  - @rexezuge/shared@1.14.0
+
 ## 1.13.0
 
 ### Patch Changes
