@@ -1,9 +1,10 @@
 # AGENTS.md
 
-pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Eleven public packages in
+pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Thirteen public packages in
 `packages/` (`errors`, `runtime`, `shared`, `i18n`, `d1`, `identity`, `web`,
-`http`, `contracts`, `tooling`, `testing`, all `@rexezuge/*`) plus private `codemods/`
-(`@rexezuge/sdk-codemods`).
+`http`, `contracts`, `tooling`, `testing`, `cli`, `create-worker`, all `@rexezuge/*`) plus private `codemods/`
+(`@rexezuge/sdk-codemods`). Family conventions (commits, branches, god-files, `null`/`undefined`, UI copy) are in
+[`docs/conventions.md`](docs/conventions.md).
 
 ## Commands
 
@@ -115,7 +116,7 @@ one direction that never looks like a bug. Use truthiness or `== null`.
 
 - Packages version in lockstep via the `fixed` group in `.changeset/config.json`.
   Every PR touching `packages/*` must add one changeset file (`pnpm changeset`,
-  `minor` for features, `major` for breaking). Highest bump wins; all eleven move
+  `minor` for features, `major` for breaking). Highest bump wins; all thirteen move
   together.
 - Never write a changeset for an ignored or private package (`ignore` in
   `.changeset/config.json`, `private: true`): it can never version or publish,
