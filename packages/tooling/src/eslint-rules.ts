@@ -193,6 +193,10 @@ export const SONARJS_RULES: Readonly<Record<string, unknown>> = {
   // False positives: connection method names like 'imap-password' and field
   // names like 'password_hash'.
   'sonarjs/no-hardcoded-passwords': 'off',
+  // Task markers are governed by `rexezuge/todo-format` (`TODO(<scope>): <text>` is the family form);
+  // the stock tags flag even the scoped form, so every tracked gap became an error.
+  'sonarjs/todo-tag': 'off',
+  'sonarjs/fixme-tag': 'off',
   // Third-party deprecations are warnings, not errors.
   'sonarjs/deprecation': 'warn',
   // Nested ternaries in complex data-mapping code.

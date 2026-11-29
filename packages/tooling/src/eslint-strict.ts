@@ -7,7 +7,7 @@ import type tseslint from 'typescript-eslint';
  *
  * Every rule here exists because a family repo once re-implemented something the
  * kit now owns; each message names the kit API to use instead. They use two
- * kit-local rules (`rexezuge/restricted-import`, `rexezuge/no-hand-built-envelope`)
+ * kit-local rules (`rexezuge/restricted-import`, `rexezuge/no-hand-built-envelope`, `rexezuge/todo-format`)
  * and `no-restricted-globals` rather than `no-restricted-imports` /
  * `no-restricted-syntax`: flat config replaces a rule's options per file instead
  * of merging them, so a strict entry in those two would silently erase the layer
@@ -96,7 +96,39 @@ const noHandBuiltEnvelope: Rule.RuleModule = {
   },
 };
 
-export const REXEZUGE_PLUGIN = { rules: { 'restricted-import': restrictedImport, 'no-hand-built-envelope': noHandBuiltEnvelope } };
+/**
+ * A task marker is `TODO(<scope>): <text>` (or `FIXME(...)`): who or what it waits on, and what is to be done.
+ * A bare `TODO`, `TODO:` or `TODO(sdk)` with no text is a note nobody can act on, so it is an error.
+ * Only a marker that starts a comment line is a marker, so prose that mentions the word is left alone.
+ * This replaces `sonarjs/todo-tag` and `sonarjs/fixme-tag`, which flagged the scoped form too.
+ */
+const TODO_MARKER = /^[\s*/]*(TODO|FIXME)\b(.*)$/;
+const TODO_FORMAT = /^\([^()\s]+\):\s*\S/;
+
+const todoFormat: Rule.RuleModule = {
+  meta: {
+    type: 'suggestion',
+    schema: [],
+    messages: { bare: '`{{tag}}` needs a scope and a description: `{{tag}}(<scope>): <what is to be done>`.' },
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          for (const line of comment.value.split('\n')) {
+            const match = TODO_MARKER.exec(line);
+            if (match === null || TODO_FORMAT.test(match[2] ?? '')) continue;
+            context.report({ loc: comment.loc ?? { line: 1, column: 0 }, messageId: 'bare', data: { tag: match[1] ?? 'TODO' } });
+          }
+        }
+      },
+    };
+  },
+};
+
+export const REXEZUGE_PLUGIN = {
+  rules: { 'restricted-import': restrictedImport, 'no-hand-built-envelope': noHandBuiltEnvelope, 'todo-format': todoFormat },
+};
 
 const TS_FILES = ['**/*.{ts,mts,cts,tsx}'];
 const SOURCE_FILES = ['**/*.{js,mjs,cjs,ts,mts,cts,tsx,jsx}'];
@@ -158,9 +190,9 @@ export function strictConfigs(options: StrictOptions): ConfigInput[] {
       },
     },
     {
-      files: TS_FILES,
+      files: SOURCE_FILES,
       plugins: { rexezuge: REXEZUGE_PLUGIN },
-      rules: {},
+      rules: { 'rexezuge/todo-format': 'error' },
     },
     // Rules of one name replace each other per file, so each region states its
     // whole ban list: framework + kit outside the http layer and apps/api (the
