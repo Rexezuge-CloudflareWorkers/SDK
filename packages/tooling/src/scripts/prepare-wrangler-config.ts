@@ -30,11 +30,14 @@
  * - `WRANGLER_PATCH_JSON` — top-level keys merged into the config.
  * - `WRANGLER_VARS_PATCH_JSON` — `vars` entries merged into the config.
  *
- * KV bindings come from the manifest's `features.kv` (none declared: none added).
+ * Templates come from the manifest's `features.workers` (`template`, and `config` to write; default
+ * `apps/api/wrangler.template.jsonc` to `wrangler.jsonc`). KV bindings come from the manifest's `features.kv` (none declared: none added).
  */
 import { loadManifest } from '../manifest.ts';
+import type { FamilyManifest } from '../manifest.ts';
 import { setOutput } from './lib/github-actions.ts';
 import { applyTopLevelPatch, applyVarsPatch, ensureMinimumConfigVersion, prepareConfigFile } from './wrangler-config/patches.ts';
+import { withWranglerPaths } from './wrangler-config/types.ts';
 import { provisionWranglerResources } from './wrangler-config/resources.ts';
 import { isEntrypoint } from './lib/entrypoint.ts';
 
@@ -44,16 +47,13 @@ import { isEntrypoint } from './lib/entrypoint.ts';
  * directory must do so before importing this module). Returns the created resources.
  */
 export function main(): string[] {
-  prepareConfigFile();
-  ensureMinimumConfigVersion();
-  applyTopLevelPatch();
-  applyVarsPatch();
-  // KV is manifest-driven: a repo that declares no `features.kv` gets no KV binding and no namespace (no phantom CACHE).
-  const kv = loadManifest(process.cwd())?.features?.kv;
-  const created = provisionWranglerResources({
-    namespaceNames: { ...kv?.namespaceNames },
-    requiredKvBindings: kv?.bindings ?? [],
-  });
+  // Manifest-driven: each `features.workers` entry is prepared in turn; none declared is the one default worker.
+  const manifest = loadManifest(process.cwd());
+  const workers = manifest?.features?.workers ?? [{}];
+  if (workers.length > 1 && process.env['WRANGLER_JSONC']?.trim()) {
+    throw new Error('WRANGLER_JSONC holds one config, but features.workers declares several; use WRANGLER_PATCH_JSON instead.');
+  }
+  const created = workers.flatMap((worker) => withWranglerPaths(worker, () => prepareOne(manifest)));
 
   // Published as a step output rather than only printed. The backup workflow needs
   // to know whether the D1 database *existed* or was created moments ago: a fresh one
@@ -61,9 +61,22 @@ export function main(): string[] {
   // of safety. The alternative — re-reading the placeholder id out of
   // `wrangler.jsonc` — is unreachable, because `provisionWranglerResources` patches
   // the placeholder away before the reader ever runs.
-  setOutput('created', created.join(','));
+  setOutput('created', [...new Set(created)].join(','));
   console.log('Wrangler configuration is ready.');
   return created;
+}
+
+function prepareOne(manifest: FamilyManifest | null): string[] {
+  prepareConfigFile();
+  ensureMinimumConfigVersion();
+  applyTopLevelPatch();
+  applyVarsPatch();
+  // KV is manifest-driven: a repo that declares no `features.kv` gets no KV binding and no namespace (no phantom CACHE).
+  const kv = manifest?.features?.kv;
+  return provisionWranglerResources({
+    namespaceNames: { ...kv?.namespaceNames },
+    requiredKvBindings: kv?.bindings ?? [],
+  });
 }
 
 if (isEntrypoint(import.meta.url)) {

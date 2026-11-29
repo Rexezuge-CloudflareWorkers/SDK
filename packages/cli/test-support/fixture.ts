@@ -61,6 +61,7 @@ export function conformantFiles(version = CLI_VERSION): Record<string, string> {
     'vitest.config.mts':
       "import { defineRepoVitestConfig } from '@rexezuge/tooling/vitest-repo';\nexport default defineRepoVitestConfig({ scope: '@demo' });\n",
     '.github/workflows/ci.yml': CALLER,
+    '.github/workflows/backup-main.yml': CALLER.replace('worker-ci', 'backup-main'),
     LICENSE: 'MIT',
     '.editorconfig': 'root = true\n',
     'AGENTS.md': '# Agents\n',

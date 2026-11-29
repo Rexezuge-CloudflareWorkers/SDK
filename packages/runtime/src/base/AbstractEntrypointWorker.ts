@@ -1,6 +1,6 @@
 import { dispatchCronToDurableObject } from '../cron/dispatchCronToDurableObject.ts';
 import type { DurableObjectNamespaceLike } from '../cron/dispatchCronToDurableObject.ts';
-import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
+import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
 
 /**
  * Minimal Workers-compatible context types so backend-runtime typechecks
@@ -66,14 +66,13 @@ abstract class AbstractEntrypointWorker {
   /**
    * The sink for an unhandled rejection at this base's boundaries.
    *
-   * Overridable because the default hands the caught value to `console.error`
-   * verbatim, which is only safe when nothing in the call path can carry a
-   * secret. A consumer whose entrypoint can transitively carry one overrides
-   * this to a redacting sink, and keeps the static message as the argument, so
-   * the redaction decision stays in the consumer where the threat model lives.
+   * Redacted by default (charter: static message, never a caught value): the default logs the
+   * static message plus `errorName` and, when the value carries a short `type` or `code`, `errorCode`,
+   * and never the message or stack, which can carry a token. This is the open side: an app that ships
+   * to a log sink it controls overrides this to receive the raw `error`, and owns what reaches it.
    */
   protected reportUnhandled(message: string, error: unknown): void {
-    console.error(message, error);
+    reportRedacted(message, error);
   }
 
   protected abstract onRequest(request: Request, env: Env, ctx: WorkerExecutionContext): Promise<Response>;

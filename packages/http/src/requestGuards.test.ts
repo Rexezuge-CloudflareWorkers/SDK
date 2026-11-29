@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { checkContentLength, checkContentType, checkMethod, checkOrigin, isMutatingMethod, requestOrigin } from './requestGuards.ts';
+import {
+  MethodGuardError,
+  checkContentLength,
+  checkContentType,
+  checkMethod,
+  checkOrigin,
+  isMutatingMethod,
+  requestOrigin,
+} from './requestGuards.ts';
 
 const URL_BASE = 'https://app.example.com/user/things';
 
@@ -48,6 +56,7 @@ describe('the other guards', () => {
     expect(checkMethod('get')).toBeNull();
     expect(checkMethod('PROPFIND')?.status).toBe(405);
     expect(checkMethod('PROPFIND', ['PROPFIND'])).toBeNull();
+    expect((checkMethod('POST', ['get', 'GET', 'HEAD']) as MethodGuardError).allow).toBe('GET, HEAD');
   });
 
   it('requires JSON on a mutation with a body, and only there', () => {

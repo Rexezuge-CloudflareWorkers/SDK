@@ -209,10 +209,24 @@ class RedactingWorker extends AbstractEntrypointWorker {
 }
 
 describe('AbstractEntrypointWorker error reporting', () => {
-  it('reports through console.error by default', async () => {
+  it('reports a redacted console.error by default', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     await new BoomWorker().fetch(new Request('https://x/'), {}, ctx);
-    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.fetch, expect.any(Error));
+    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.fetch, { errorName: 'Error' });
+  });
+
+  it('never logs the message, stack or value by default, only the name and a safe code', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    error.mockClear();
+    class Leaky extends AbstractEntrypointWorker {
+      protected async onRequest(): Promise<Response> {
+        throw Object.assign(new TypeError('token=ya29.secret'), { code: 'E_UPSTREAM' });
+      }
+    }
+    await new Leaky().fetch(new Request('https://x/'), {}, ctx);
+    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.fetch, { errorName: 'TypeError', errorCode: 'E_UPSTREAM' });
+    expect(JSON.stringify(error.mock.calls)).not.toContain('ya29');
+    error.mockRestore();
   });
 
   it('routes the caught value to an override instead, with the static message intact', async () => {

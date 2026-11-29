@@ -102,6 +102,11 @@ both a Worker and a browser.
   without a `params` entry (also a type error), `params` keys that differ from the
   path's, a `GET` with a body, an error status outside 400–599, an unknown method
   or auth surface, and a missing `response`.
+- **Trailing wildcard, nothing else.** A final `/:path*` (or bare `/*`, shorthand for `:path*`) captures the rest
+  of the path, slashes included, as a typed param (`params: z.object({ path: z.string() })`; the bare form names
+  it `path`). `registerContract` registers it as Hono's `:path{.+}`, so the remainder is never empty, and
+  `buildPath` encodes each sub-segment and refuses `.`/`..`. `*` anywhere else is a `TypeError`. The OpenAPI path
+  of a wildcard reads `/{path}{.+}`: valid for routing, rough in Swagger.
 - **Frozen and branded.** Only `defineEndpoint` makes an endpoint (`isEndpoint`),
   and `defineContract` refuses a spread copy, non-identifier names, and two
   endpoints with the same method and path.
@@ -112,26 +117,27 @@ both a Worker and a browser.
 
 ## Extending
 
-| You want                                              | Door                                                                       |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| Your shapes                                           | any zod 4 schema for `params` / `query` / `body` / `response`              |
-| Extra documented errors, your own wording             | `errors: [409]` or `errors: { 404: 'No such item' }`                       |
-| A 204 endpoint                                        | `response: null`                                                           |
-| Docs grouping                                         | `summary`, `description`, `tags`                                           |
-| Compose contracts                                     | `defineContract({ ...a, ...b })`                                           |
-| A hand-written route (errorMapping, a raw `Response`) | `schemaFromEndpoint(endpoint)` in your own `FamilyRoute` subclass          |
-| Types elsewhere                                       | `EndpointInput`, `EndpointOutput`, `EndpointServerInput`, `EndpointResult` |
-| Build a URL yourself                                  | `buildPath(endpoint.path, params)`                                         |
+| You want                                              | Door                                                                                                                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Your shapes                                           | any zod 4 schema for `params` / `query` / `body` / `response`                                                                                                                                          |
+| Extra documented errors, your own wording             | `errors: [409]` or `errors: { 404: 'No such item' }`                                                                                                                                                   |
+| A 204 endpoint                                        | `response: null`                                                                                                                                                                                       |
+| A text body (`text/plain`, any `text/*`)              | `response: { kind: 'text' }` / `{ kind: 'text', mediaType: 'text/markdown' }`: the handler returns a string, OpenAPI documents `string` under that media type, the client resolves the unparsed string |
+| Docs grouping                                         | `summary`, `description`, `tags`                                                                                                                                                                       |
+| Compose contracts                                     | `defineContract({ ...a, ...b })`                                                                                                                                                                       |
+| A hand-written route (errorMapping, a raw `Response`) | `schemaFromEndpoint(endpoint)` in your own `FamilyRoute` subclass                                                                                                                                      |
+| Types elsewhere                                       | `EndpointInput`, `EndpointOutput`, `EndpointServerInput`, `EndpointResult`                                                                                                                             |
+| Build a URL yourself                                  | `buildPath(endpoint.path, params)`                                                                                                                                                                     |
 
 ## Types
 
-| Type                     | Is                                                                         |
-| ------------------------ | -------------------------------------------------------------------------- |
-| `EndpointInput<E>`       | what the client passes: `params`, `query`, `body` (zod input), as declared |
-| `EndpointOutput<E>`      | what the client resolves: the response's zod output, or `null`             |
-| `EndpointServerInput<E>` | what the handler receives: validated zod output                            |
-| `EndpointResult<E>`      | what the handler returns: the response's zod input, or `null`              |
-| `PathParamNames<P>`      | `'id' \| 'sub'` for `'/a/:id/b/:sub'`                                      |
+| Type                     | Is                                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------------------- |
+| `EndpointInput<E>`       | what the client passes: `params`, `query`, `body` (zod input), as declared                   |
+| `EndpointOutput<E>`      | what the client resolves: the response's zod output, `string` for a text response, or `null` |
+| `EndpointServerInput<E>` | what the handler receives: validated zod output                                              |
+| `EndpointResult<E>`      | what the handler returns: the response's zod input, `string` for a text response, or `null`  |
+| `PathParamNames<P>`      | `'id' \| 'sub'` for `'/a/:id/b/:sub'`                                                        |
 
 A slot whose input accepts `{}` or `undefined` (an all-optional query) is optional
 in `EndpointInput`. Keep response schemas JSON-safe: the client receives JSON, so a

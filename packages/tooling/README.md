@@ -118,9 +118,12 @@ repo's layout stays out of its lint config.
 | `layers[]`         | `name`, `dir` (no globs), `mayImport[]` (layer names; `[]` isolates the layer from the whole scope), optional `typeOnly[]`, `package`, `forbid[]` + `forbidMessage`, `http`, `browser`. Replaces the canonical layer table.                                                           |
 | `quality.coverage` | `{lines, branches, functions, statements}`. The default `thresholds` of `defineUnitVitestConfig` / `defineRepoVitestConfig` (an explicit `thresholds` option wins).                                                                                                                   |
 | `quality.godFiles` | `{soft, hard}`, read by `check-god-files`. **May only be lowered**: the validator refuses a value above the family 300 / 400.                                                                                                                                                         |
+| `features.workers` | `[{template, config?}]`: the workers `prepare-wrangler` / `init-secrets` handle. Absent: `apps/api/wrangler.template.jsonc` to `wrangler.jsonc`. Paths are repo-relative; `config` is unique.                                                                                         |
 | `extensions`       | The open side. One object per owner namespace, free-form, never read by the kit.                                                                                                                                                                                                      |
 
-`features.kv` drives `prepare-wrangler`'s KV provisioning: it adds the listed bindings a hand-written config lacks and creates their namespaces
+`features.workers` makes the template path manifest-driven: each `{ template, config? }` entry is copied to its `config` (default `wrangler.jsonc`) and
+provisioned in turn, and `init-secrets` visits the same configs. List each `config` in `worker-cd.yml`'s `worker-configs` input so it is deployed too.
+`WRANGLER_JSONC` holds one config, so it is refused when several workers are declared. `features.kv` drives `prepare-wrangler`'s KV provisioning: it adds the listed bindings a hand-written config lacks and creates their namespaces
 (`<worker>-<binding lower-cased>`, or the name `namespaceNames` gives for a namespace that predates that convention). **No `features.kv`, no KV binding and no
 namespace**: a repo without a cache no longer gets a phantom `CACHE`. A placeholder KV id the config itself carries is still resolved. `features.web.buildScript`
 names a **root** `package.json` script that builds the SPA (a wrapper such as `verify:tailwind && build`); CI and CD run `pnpm run <script>` instead of

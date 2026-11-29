@@ -49,7 +49,8 @@ import { parse } from 'jsonc-parser';
 import { isEntrypoint } from './lib/entrypoint.ts';
 import { fail } from './lib/github-actions.ts';
 import { isEmptySecretsStoreListing, parseWranglerNames } from './lib/wrangler-table.ts';
-import { CONFIG_PATH, type WranglerConfig } from './wrangler-config/types.ts';
+import { loadManifest } from '../manifest.ts';
+import { configPath, withWranglerPaths, type WranglerConfig } from './wrangler-config/types.ts';
 
 /**
  * The secret names the AES-GCM key generator produces, matched by **shape**.
@@ -143,17 +144,17 @@ function wrangler(args: readonly string[], input?: string): string {
 }
 
 function parseWranglerConfig(): WranglerConfig {
-  if (!existsSync(CONFIG_PATH)) {
+  if (!existsSync(configPath())) {
     throw new Error(
-      `${CONFIG_PATH} not found. Run scripts/prepare-wrangler-config.ts first — it is what creates the file this script reads.`,
+      `${configPath()} not found. Run scripts/prepare-wrangler-config.ts first — it is what creates the file this script reads.`,
     );
   }
   // `parse` is error-tolerant and returns a partial object, so an empty result means
   // malformed JSON rather than "no secrets declared". Treating that as an empty list
   // would report success having created nothing.
-  const config = parse(readFileSync(CONFIG_PATH, 'utf8')) as WranglerConfig;
+  const config = parse(readFileSync(configPath(), 'utf8')) as WranglerConfig;
   if (config.secrets_store_secrets === undefined && Object.keys(config).length === 0) {
-    throw new Error(`${CONFIG_PATH} is empty or not valid JSONC. Run scripts/prepare-wrangler-config.ts to regenerate it.`);
+    throw new Error(`${configPath()} is empty or not valid JSONC. Run scripts/prepare-wrangler-config.ts to regenerate it.`);
   }
   return config;
 }
@@ -232,12 +233,22 @@ function createSecret(storeId: string, secretName: string, secretValue: string):
 
 export async function main(): Promise<void> {
   console.log('Initializing Cloudflare secrets...');
-  const config = parseWranglerConfig();
-  const plan = planSecrets(config);
-
-  if (plan.length === 0) {
+  // One pass per manifest worker (`features.workers`), or the one default config.
+  const workers = loadManifest(process.cwd())?.features?.workers ?? [{}];
+  let planned = 0;
+  for (const worker of workers) planned += await withWranglerPaths(worker, initializeOne);
+  if (planned === 0) {
     throw new Error('wrangler.jsonc declares no secrets_store_secrets entries, so there is nothing to initialize.');
   }
+  console.log('Secret initialization complete');
+}
+
+/**
+ * Initialize the secrets one config declares; returns how many it declares.
+ */
+async function initializeOne(): Promise<number> {
+  const config = parseWranglerConfig();
+  const plan = planSecrets(config);
 
   const listedByStore = new Map<string, Set<string> | undefined>();
 
@@ -258,8 +269,7 @@ export async function main(): Promise<void> {
     createSecret(storeId, secretName, await generatorFor(secretName)());
     existing.add(secretName);
   }
-
-  console.log('Secret initialization complete');
+  return plan.length;
 }
 
 // Top-level await rather than `.catch(console.error)`, so a rejected `main` surfaces

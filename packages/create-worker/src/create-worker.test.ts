@@ -55,6 +55,7 @@ describe('scaffold', () => {
       '.github/workflows/continuous-integration.yml',
       '.github/workflows/continuous-deployment.yml',
       '.github/workflows/scheduled-version-update.yml',
+      '.github/workflows/backup-main.yml',
       '.github/workflows/backup-d1.yml',
     ]) {
       expect(existsSync(path.join(dir, file)), file).toBe(true);

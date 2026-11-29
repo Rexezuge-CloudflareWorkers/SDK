@@ -22,3 +22,13 @@ export function workflowFixes(repo: Repo, plan: Plan): void {
     plan.write(target, renderCaller(kind), `caller of ${kind}`);
   }
 }
+
+/**
+ * Create the `backup-main.yml` caller when no workflow calls the reusable one. Never replaces a file: an existing
+ * `backup-main.yml` that is not a caller is converted by {@link workflowFixes}, and one that already is stays.
+ */
+export function backupMainFix(_repo: Repo, plan: Plan): void {
+  const target = `.github/workflows/${callerFile('backup-main')}`;
+  if (plan.read(target) !== null) return;
+  plan.write(target, renderCaller('backup-main'), 'caller of backup-main (secrets-gated)');
+}

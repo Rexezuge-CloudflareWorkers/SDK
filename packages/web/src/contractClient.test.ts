@@ -122,3 +122,31 @@ describe('createContractClient', () => {
     }
   });
 });
+
+describe('text responses and wildcard paths', () => {
+  const textContract = defineContract({
+    record: defineEndpoint({
+      method: 'GET',
+      path: '/*',
+      auth: 'public',
+      params: z.object({ path: z.string() }),
+      response: { kind: 'text' },
+    }),
+  });
+
+  it('resolves the body as an unparsed string, even when it looks like JSON', async () => {
+    const fetchFn = vi.fn<FetchFn>(async () => new Response('{"not":"parsed"}', { headers: { 'Content-Type': 'text/plain' } }));
+    const api = createContractClient(textContract, { fetchFn, validateResponses: true });
+    const body = await api.record({ params: { path: 'a/b c' } });
+    expectTypeOf(body).toEqualTypeOf<string>();
+    expect(body).toBe('{"not":"parsed"}');
+    const [url, init] = fetchFn.mock.calls[0] ?? [];
+    expect(url).toBe('/a/b%20c');
+    expect(new Headers(init?.headers).get('Accept')).toBe('text/*');
+  });
+
+  it('still decodes a failure from the error envelope', async () => {
+    const fetchFn = fetchReturning({ Exception: { Type: 'NotFound', Message: 'No record' } }, 404);
+    await expect(createContractClient(textContract, { fetchFn }).record({ params: { path: 'x' } })).rejects.toBeInstanceOf(NotFoundError);
+  });
+});

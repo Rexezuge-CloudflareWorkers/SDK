@@ -91,13 +91,15 @@ Triggered by the caller's `workflow_run` (the CI workflow, named exactly `Contin
 
 `deploy-worker` runs `rexezuge prepare-wrangler`, `rexezuge init-secrets`, `wrangler d1 migrations apply <binding> --remote` (when d1), the SPA build (when web), `pre-deploy`, a dry run per config as an unretried gate, then the deploys.
 
-| Input                     | Default                            | Meaning                                                                                   |
-| ------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------- |
-| `worker-configs`          | `./wrangler.jsonc`                 | Wrangler configs to deploy, one per line (several workers: list each).                    |
-| `web-filter`              | `''`                               | As in CI.                                                                                 |
-| `pages-dir`               | `apps/web/dist`                    | The directory Pages serves.                                                               |
-| `pages-wrangler-template` | `apps/web/wrangler.template.jsonc` | Copied to `wrangler.jsonc` for the Pages deploy (service bindings) when it exists.        |
-| `pre-deploy`              | `''`                               | Commands (one per line) run before the dry run; they see the Cloudflare credentials only. |
+| Input                     | Default                            | Meaning                                                                                                                             |
+| ------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `worker-configs`          | `./wrangler.jsonc`                 | Wrangler configs to deploy, one per line (several workers: list each; each is the `config` of a manifest `features.workers` entry). |
+| `web-filter`              | `''`                               | As in CI.                                                                                                                           |
+| `pages-dir`               | `apps/web/dist`                    | The directory Pages serves.                                                                                                         |
+| `pages-wrangler-template` | `apps/web/wrangler.template.jsonc` | Copied to `wrangler.jsonc` for the Pages deploy (service bindings) when it exists.                                                  |
+| `pre-deploy`              | `''`                               | Commands (one per line) run before the dry run; they see the Cloudflare credentials only.                                           |
+
+**The wrangler template** is the manifest's `features.workers[].template` (default `apps/api/wrangler.template.jsonc`, written to `wrangler.jsonc`); there is no workflow input for it.
 
 **Required secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. **Variables (optional):** `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON` (wrangler config sources; see tooling's `prepare-wrangler`) and `CLOUDFLARE_PAGES_PROJECT_NAME`.
 
@@ -121,7 +123,7 @@ Backups land under `<manifest name>/production`; the artifact name is `backup_pr
 
 ### `backup-main.yml`
 
-Mirrors `main` to Azure DevOps and GitLab. The one file serves both roles: the SDK runs it on its own `push` and schedule, and consumers call it (`on: workflow_call`). It uses no composite action, because a relative `./` path in a reusable workflow resolves against the caller's repository. **Secrets:** `BACKUP_REPO_AZURE_DEVOPS_SSH_KEY` + `BACKUP_REPO_AZURE_DEVOPS_REPO_URL`, and/or `BACKUP_REPO_GITLAB_SSH_KEY` + `BACKUP_REPO_GITLAB_REPO_URL`. Unconfigured destinations skip.
+Mirrors `main` to Azure DevOps and GitLab. Every repo carries a caller (`rexezuge sync --write` and `create-worker` write it; `workflows.backup-main` warns when it is missing), and it is secrets-gated: with no destination configured it skips. The one file serves both roles: the SDK runs it on its own `push` and schedule, and consumers call it (`on: workflow_call`). It uses no composite action, because a relative `./` path in a reusable workflow resolves against the caller's repository. **Secrets:** `BACKUP_REPO_AZURE_DEVOPS_SSH_KEY` + `BACKUP_REPO_AZURE_DEVOPS_REPO_URL`, and/or `BACKUP_REPO_GITLAB_SSH_KEY` + `BACKUP_REPO_GITLAB_REPO_URL`. Unconfigured destinations skip.
 
 ### `version-update.yml`
 

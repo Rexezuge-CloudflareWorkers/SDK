@@ -1,5 +1,5 @@
 import type { WorkerExecutionContext } from './AbstractEntrypointWorker.ts';
-import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
+import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
 
 /**
  * The queue consumer base, converged from the `AbstractQueueWorker` copies in
@@ -40,7 +40,7 @@ abstract class AbstractQueueWorker<TBatch = unknown> {
    * `AbstractEntrypointWorker.reportUnhandled`.
    */
   protected reportUnhandled(message: string, error: unknown): void {
-    console.error(message, error);
+    reportRedacted(message, error);
   }
 
   protected abstract onQueue(batch: TBatch, env: Env, ctx: WorkerExecutionContext): Promise<void>;

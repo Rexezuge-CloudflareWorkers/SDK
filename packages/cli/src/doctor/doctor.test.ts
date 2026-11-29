@@ -131,7 +131,7 @@ describe('doctor', () => {
     expect(await failing({ ...base, '.github/workflows/ci.yml': 'name: CI\njobs:\n  build:\n    runs-on: ubuntu-latest\n' })).toContain(
       'workflows.callers',
     );
-    const none = withoutFiles(base, ['.github/workflows/ci.yml']);
+    const none = withoutFiles(base, ['.github/workflows/ci.yml', '.github/workflows/backup-main.yml']);
     expect(await failing(none)).toContain('workflows.callers');
   });
 

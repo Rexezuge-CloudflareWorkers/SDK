@@ -179,3 +179,59 @@ describe('schemaFromEndpoint / routeFromEndpoint', () => {
     expect((await rawApp.request('/ping', post)).status).toBe(202);
   });
 });
+
+describe('catch-all and text endpoints', () => {
+  const catchAll = defineContract({
+    record: defineEndpoint({
+      method: 'GET',
+      path: '/*',
+      summary: 'Read a record',
+      auth: 'public',
+      params: z.object({ path: z.string() }),
+      response: { kind: 'text' },
+      errors: [404],
+    }),
+  });
+
+  function app(): ReturnType<typeof createApiApp<Env>> {
+    return createApiApp<Env>({
+      logger: () => silent,
+      docs: { info: { title: 'Records', version: '1' } },
+      routes: (a) =>
+        registerContract(a, catchAll, {
+          record: ({ params }) => {
+            if (params.path === 'missing') throw new NotFoundError('No such record');
+            return `record:${params.path}`;
+          },
+        }),
+    });
+  }
+
+  it('captures the remainder (slashes included) and answers text/plain', async () => {
+    const response = await app().request('/a/b/c');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=UTF-8');
+    expect(await response.text()).toBe('record:a/b/c');
+    expect((await app().request('/')).status).toBe(404);
+  });
+
+  it('still answers the error envelope for a failure', async () => {
+    const response = await app().request('/missing');
+    expect(response.status).toBe(404);
+    expect(((await response.json()) as { Exception: { Type: string } }).Exception.Type).toBe('NotFound');
+  });
+
+  it('documents text/plain in the response schema', () => {
+    const schema = schemaFromEndpoint(catchAll.record);
+    expect(schema.responses?.['200']).toMatchObject({ content: { 'text/plain': { schema: { type: 'string' } } } });
+  });
+
+  it('serves a custom text media type', async () => {
+    const page = defineEndpoint({ method: 'GET', path: '/readme', auth: 'public', response: { kind: 'text', mediaType: 'text/markdown' } });
+    const Route = routeFromEndpoint<typeof page, Env>(page, () => '# hi');
+    const served = createApiApp<Env>({ logger: () => silent, docs: false, routes: (a) => a.get('/readme', Route) });
+    const response = await served.request('/readme');
+    expect(response.headers.get('content-type')).toBe('text/markdown; charset=UTF-8');
+    expect(await response.text()).toBe('# hi');
+  });
+});

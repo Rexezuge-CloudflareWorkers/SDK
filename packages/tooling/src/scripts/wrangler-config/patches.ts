@@ -13,7 +13,7 @@
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { applyEdits, modify, parse } from 'jsonc-parser';
-import { CONFIG_PATH, TEMPLATE_PATH, type WranglerConfig } from './types.ts';
+import { configPath, templatePath, type WranglerConfig } from './types.ts';
 
 /**
 The config's current text and its parsed form.
@@ -24,7 +24,7 @@ export interface ConfigFile {
 }
 
 export function readConfig(): ConfigFile {
-  const content = readFileSync(CONFIG_PATH, 'utf8');
+  const content = readFileSync(configPath(), 'utf8');
   return { content, config: parse(content) as WranglerConfig };
 }
 
@@ -40,7 +40,7 @@ export function writeConfigValue(content: string, path: Array<string | number>, 
 Write the config, guaranteeing a trailing newline so Prettier sees a fixed point.
 */
 export function writeConfig(content: string): void {
-  writeFileSync(CONFIG_PATH, content.endsWith('\n') ? content : `${content}\n`);
+  writeFileSync(configPath(), content.endsWith('\n') ? content : `${content}\n`);
 }
 
 /**
@@ -110,8 +110,8 @@ export function prepareConfigFile(): void {
     console.log('Wrote wrangler.jsonc from WRANGLER_JSONC repository variable.');
     return;
   }
-  copyFileSync(TEMPLATE_PATH, CONFIG_PATH);
-  console.log(`WRANGLER_JSONC is empty; copied ${displayPath(TEMPLATE_PATH)} to ${displayPath(CONFIG_PATH)}.`);
+  copyFileSync(templatePath(), configPath());
+  console.log(`WRANGLER_JSONC is empty; copied ${displayPath(templatePath())} to ${displayPath(configPath())}.`);
 }
 
 /**
@@ -123,7 +123,7 @@ export function prepareConfigFile(): void {
  * the whole reason the check exists.
  */
 export function ensureMinimumConfigVersion(): void {
-  const template = parse(readFileSync(TEMPLATE_PATH, 'utf8')) as { $minimumVersion?: unknown };
+  const template = parse(readFileSync(templatePath(), 'utf8')) as { $minimumVersion?: unknown };
   if (typeof template.$minimumVersion !== 'number') {
     return;
   }
@@ -131,7 +131,7 @@ export function ensureMinimumConfigVersion(): void {
   const currentVersion = config.$version;
   if (typeof currentVersion !== 'number' || currentVersion < template.$minimumVersion) {
     throw new Error(
-      `wrangler.jsonc version (${typeof currentVersion === 'number' ? currentVersion : 'missing'}) is below minimum template version (${template.$minimumVersion}). Regenerate it from ${displayPath(TEMPLATE_PATH)}.`,
+      `wrangler.jsonc version (${typeof currentVersion === 'number' ? currentVersion : 'missing'}) is below minimum template version (${template.$minimumVersion}). Regenerate it from ${displayPath(templatePath())}.`,
     );
   }
 }

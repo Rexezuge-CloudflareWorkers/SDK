@@ -57,8 +57,20 @@ Extra error statuses: a list (catalog wording) or status → description.
 type EndpointErrors = readonly number[] | Readonly<Record<number, string>>;
 
 /**
+ * A non-JSON success response: `{ kind: 'text' }` is `text/plain`. The handler returns a string, the OpenAPI
+ * schema documents `string` under that media type, and the client resolves it to the string, unparsed.
+ */
+interface TextResponse {
+  readonly kind: 'text';
+  /**
+  The media type, any `text/*`. Defaults to `text/plain`.
+  */
+  readonly mediaType?: `text/${string}`;
+}
+
+/**
  * What you write. `response: null` declares a `204 No Content` endpoint, and
- * the client resolves it to `null`.
+ * the client resolves it to `null`; `response: { kind: 'text' }` a text body (see {@link TextResponse}).
  */
 interface EndpointDefinition {
   method: HttpMethod;
@@ -73,7 +85,7 @@ interface EndpointDefinition {
   params?: z.ZodObject;
   query?: z.ZodObject;
   body?: z.ZodType;
-  response: z.ZodType | null;
+  response: z.ZodType | TextResponse | null;
   errors?: EndpointErrors;
 }
 
@@ -149,15 +161,37 @@ type EndpointServerInput<E extends EndpointDefinition> = Simplify<
 /**
 What the client resolves to: the response schema's output, or `null` for a 204.
 */
-type EndpointOutput<E extends EndpointDefinition> = E extends { response: infer R extends z.ZodType } ? z.output<R> : null;
+type EndpointOutput<E extends EndpointDefinition> = E extends { response: TextResponse }
+  ? string
+  : E extends { response: infer R extends z.ZodType }
+    ? z.output<R>
+    : null;
 
 /**
 What a handler returns for serialization: the response schema's *input*, or `null`.
 */
-type EndpointResult<E extends EndpointDefinition> = E extends { response: infer R extends z.ZodType } ? z.input<R> : null;
+type EndpointResult<E extends EndpointDefinition> = E extends { response: TextResponse }
+  ? string
+  : E extends { response: infer R extends z.ZodType }
+    ? z.input<R>
+    : null;
 
 const METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const AUTH_SURFACES: readonly AuthSurface[] = ['access', 'apiKey', 'public'];
+
+/**
+Whether a response declaration is the text form (a zod schema has no `kind`).
+*/
+function isTextResponse(response: EndpointDefinition['response']): response is TextResponse {
+  return typeof response === 'object' && response !== null && (response as { kind?: unknown }).kind === 'text';
+}
+
+/**
+The media type of a text response.
+*/
+function textMediaType(response: TextResponse): string {
+  return response.mediaType ?? 'text/plain';
+}
 
 /**
 Endpoints `defineEndpoint` made: the brand that cannot be forged by spreading.
@@ -222,7 +256,10 @@ function normalizeErrors(definition: EndpointDefinition): EndpointError[] {
 function defineEndpoint<const D extends EndpointDefinition>(definition: D & RequireParams<D>): Endpoint<D> {
   if (!METHODS.includes(definition.method)) fail(definition, `method must be one of ${METHODS.join(', ')}`);
   if (!AUTH_SURFACES.includes(definition.auth)) fail(definition, `auth must be one of ${AUTH_SURFACES.join(', ')}`);
-  if (definition.response === undefined) fail(definition, 'response is required (a schema, or null for 204)');
+  if (definition.response === undefined) fail(definition, "response is required (a schema, { kind: 'text' }, or null for 204)");
+  if (isTextResponse(definition.response) && !/^text\/[\w.+-]+$/.test(textMediaType(definition.response))) {
+    fail(definition, `text response mediaType ${textMediaType(definition.response)} must be text/*`);
+  }
   if (definition.method === 'GET' && definition.body !== undefined) fail(definition, 'a GET endpoint cannot declare a body');
   let names: string[];
   try {
@@ -250,7 +287,7 @@ function isEndpoint(value: unknown): value is Endpoint {
   return typeof value === 'object' && value !== null && DEFINED.has(value);
 }
 
-export { defineEndpoint, isEndpoint };
+export { defineEndpoint, isEndpoint, isTextResponse, textMediaType };
 export type {
   AuthSurface,
   Endpoint,
@@ -262,4 +299,5 @@ export type {
   EndpointResult,
   EndpointServerInput,
   HttpMethod,
+  TextResponse,
 };

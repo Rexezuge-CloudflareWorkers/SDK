@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
+import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
 
 /**
  * The Durable Object base: one `fetch` entry, error containment inside it.
@@ -36,7 +36,7 @@ abstract class AbstractDurableObjectWorker<TEnv = Env> extends DurableObject<TEn
    * message, the consumer owns whether the caught value may be logged as-is.
    */
   protected reportUnhandled(message: string, error: unknown): void {
-    console.error(message, error);
+    reportRedacted(message, error);
   }
 
   /**

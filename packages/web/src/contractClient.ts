@@ -16,7 +16,7 @@
  * ## Closed / open
  *
  * Closed: the URL is built from the endpoint (`buildPath`, every segment
- * encoded), the method is the endpoint's, a `204` endpoint resolves `null`, and
+ * encoded), the method is the endpoint's, a `204` endpoint resolves `null`, a `{ kind: 'text' }` endpoint resolves the body string, and
  * a failure is always a `ServiceError`. Response validation, when on, fails as
  * `BadGatewayError` (the server answered something the contract does not allow)
  * and never quotes the body.
@@ -25,7 +25,7 @@
  * non-contract calls), every `createApiClient` option, per-call `signal` and
  * `headers`, and `validateResponses`.
  */
-import { buildPath } from '@rexezuge/contracts';
+import { buildPath, isTextResponse } from '@rexezuge/contracts';
 import type { Contract, ContractEndpoints, Endpoint, EndpointInput, EndpointOutput } from '@rexezuge/contracts';
 import { BadGatewayError } from '@rexezuge/errors';
 import { buildQuery, createApiClient } from './api.ts';
@@ -117,12 +117,14 @@ function createContractClient<C extends ContractEndpoints>(
       const path = `${buildPath(endpoint.path, slots.params)}${slots.query === undefined ? '' : buildQuery(slots.query)}`;
       const result = await api.request<unknown>(path, {
         method: endpoint.method,
+        ...(isTextResponse(endpoint.response) && { responseType: 'text' as const }),
         ...(slots.body !== undefined && { body: slots.body }),
         ...(callOptions.signal !== undefined && { signal: callOptions.signal }),
         ...(callOptions.headers !== undefined && { headers: callOptions.headers }),
       });
       if (endpoint.response === null) return null;
-      if (!validate) return result;
+      // A text response is a string as sent: there is no schema to parse it with.
+      if (isTextResponse(endpoint.response) || !validate) return result;
       const parsed = endpoint.response.safeParse(result);
       if (!parsed.success) {
         // The method and path only: a body that broke the contract may carry

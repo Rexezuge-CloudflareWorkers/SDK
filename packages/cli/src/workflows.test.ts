@@ -194,6 +194,7 @@ describe('caller templates', () => {
       'continuous-integration.yml',
       'continuous-deployment.yml',
       'scheduled-version-update.yml',
+      'backup-main.yml',
       'backup-d1.yml',
     ]);
   });

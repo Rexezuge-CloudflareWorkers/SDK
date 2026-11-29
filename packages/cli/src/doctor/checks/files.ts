@@ -36,6 +36,21 @@ export const fileChecks: readonly Check[] = [
     },
   },
   {
+    id: 'workflows.backup-main',
+    severity: 'warn',
+    title: 'A workflow calls the backup-main reusable workflow',
+    message: 'The repo does not mirror main: there is no caller of backup-main.yml.',
+    fix: `Add a caller of \`${WORKFLOW_PREFIX}backup-main.yml@v1\` (rexezuge sync --write). It is secrets-gated: with none of the BACKUP_REPO_* secrets set it skips.`,
+    autoFixable: true,
+    run: (repo) => {
+      const calls = new RegExp(String.raw`uses:\s*${WORKFLOW_PREFIX.replaceAll('.', String.raw`\.`)}backup-main\.yml`);
+      const files = repo.files.filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file));
+      return files.some((file) => calls.test(repo.read(file) ?? ''))
+        ? { ok: true }
+        : { ok: false, details: ['no workflow calls backup-main.yml'] };
+    },
+  },
+  {
     id: 'files.license',
     severity: 'error',
     title: 'LICENSE exists',

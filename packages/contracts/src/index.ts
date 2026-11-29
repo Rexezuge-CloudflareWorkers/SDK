@@ -11,7 +11,7 @@
 export { defineContract } from './contract.ts';
 export type { Contract, ContractEndpoints } from './contract.ts';
 
-export { defineEndpoint, isEndpoint } from './endpoint.ts';
+export { defineEndpoint, isEndpoint, isTextResponse, textMediaType } from './endpoint.ts';
 export type {
   AuthSurface,
   Endpoint,
@@ -23,7 +23,8 @@ export type {
   EndpointResult,
   EndpointServerInput,
   HttpMethod,
+  TextResponse,
 } from './endpoint.ts';
 
-export { buildPath, pathParamNames } from './path.ts';
+export { buildPath, honoPath, pathParamNames, wildcardParamName } from './path.ts';
 export type { PathParamNames, PathValue } from './path.ts';

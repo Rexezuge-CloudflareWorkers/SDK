@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { conformantFiles, makeRepo } from '../../test-support/fixture.ts';
+import { conformantFiles, makeRepo, withoutFiles } from '../../test-support/fixture.ts';
 import { runDoctor } from '../doctor/run.ts';
 import { lineDelta } from './plan.ts';
 import { runSync } from './run.ts';
@@ -118,6 +118,62 @@ describe('sync', () => {
     const root = makeRepo(files);
     await runSync(root, true);
     expect(readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8')).toContain(`'@rexezuge/http': ${CLI_VERSION}\n`);
+  });
+
+  describe('vendored scripts and backup-main', () => {
+    const VENDORED = {
+      ...conformantFiles(),
+      'package.json': JSON.stringify({
+        name: 'demo',
+        prettier: '@rexezuge/tooling/prettier',
+        engines: { node: '>=24' },
+        scripts: {
+          checks: 'true',
+          typecheck: 'tsc --noEmit',
+          lint: 'true',
+          'lint:check': 'true',
+          format: 'true',
+          'format:check': 'true',
+          test: 'true',
+          'test:coverage': 'true',
+          typegen: 'true',
+          'typecheck:scripts': 'tsc -p scripts/tsconfig.json',
+        },
+        devDependencies: { '@rexezuge/tooling': 'catalog:' },
+      }),
+      'scripts/prepare-wrangler-config.ts': 'export const copy = 1;\n',
+      'scripts/init-secrets.ts': 'export const copy = 2;\n',
+      'scripts/tsconfig.json': '{}',
+    };
+
+    it('removes vendored prepare/init scripts, then the orphaned scripts tsconfig and typecheck:scripts', async () => {
+      const root = makeRepo(VENDORED);
+      await runSync(root, true);
+      expect(existsSync(path.join(root, 'scripts'))).toBe(false);
+      const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+      expect(pkg.scripts['typecheck:scripts']).toBeUndefined();
+      expect(pkg.scripts['typecheck']).toBe('tsc --noEmit');
+    });
+
+    it('keeps scripts/tsconfig.json and typecheck:scripts while a TypeScript script remains', async () => {
+      const root = makeRepo({ ...VENDORED, 'scripts/seed.ts': 'export const seed = 1;\n' });
+      await runSync(root, true);
+      expect(existsSync(path.join(root, 'scripts/prepare-wrangler-config.ts'))).toBe(false);
+      expect(existsSync(path.join(root, 'scripts/seed.ts'))).toBe(true);
+      expect(existsSync(path.join(root, 'scripts/tsconfig.json'))).toBe(true);
+      expect(readFileSync(path.join(root, 'package.json'), 'utf8')).toContain('typecheck:scripts');
+    });
+
+    it('creates the backup-main caller when missing, and leaves an existing caller alone', async () => {
+      const files = withoutFiles(conformantFiles(), ['.github/workflows/backup-main.yml']);
+      const root = makeRepo(files);
+      const result = await runSync(root, true);
+      expect(result.changes.map((change) => change.path)).toContain('.github/workflows/backup-main.yml');
+      const text = readFileSync(path.join(root, '.github/workflows/backup-main.yml'), 'utf8');
+      expect(text).toContain(`uses: ${WORKFLOW_REF}/backup-main.yml@v1`);
+      expect(text).toContain('secrets: inherit');
+      expect((await runSync(root, true)).changes.map((change) => change.path)).not.toContain('.github/workflows/backup-main.yml');
+    });
   });
 
   it('counts added and removed lines', () => {

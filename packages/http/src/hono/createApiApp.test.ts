@@ -212,7 +212,16 @@ describe('createApiApp — hardening', () => {
   });
 
   it('rejects a method outside the allow-list with 405', async () => {
-    expect((await app.request('/user/things', { method: 'PROPFIND' })).status).toBe(405);
+    const response = await app.request('/user/things', { method: 'PROPFIND' });
+    expect(response.status).toBe(405);
+    expect(response.headers.get('Allow')).toBe('GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
+  });
+
+  it('answers Allow from the configured hardening.methods', async () => {
+    const readOnly = build({ hardening: { methods: ['GET'] }, routes: (a) => a.get('/api/x', (c) => c.json({})) });
+    const response = await readOnly.request('/api/x', { method: 'POST' });
+    expect(response.status).toBe(405);
+    expect(response.headers.get('Allow')).toBe('GET');
   });
 
   it('rejects a declared or streamed body over the ceiling with 413', async () => {

@@ -14,6 +14,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // jsdom suites on a loaded 1 GB runner can exceed the 5 s default; a slow pass must not read as a failure.
+    testTimeout: 15_000,
     // Measured only under `test:coverage`; plain `test` never collects it.
     // Thresholds are the coverage this package had when the gate landed,
     // rounded down — a floor that stops regressions, not a target.

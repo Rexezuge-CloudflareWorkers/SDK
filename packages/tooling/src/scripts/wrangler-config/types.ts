@@ -14,15 +14,38 @@
 
 import path from 'node:path';
 
+export const DEFAULT_TEMPLATE = 'apps/api/wrangler.template.jsonc';
+export const DEFAULT_CONFIG = 'wrangler.jsonc';
+
+let override: { template?: string; config?: string } = {};
+
 /**
-The config the deploy targets.
+ * Run `work` with the template and config of one manifest worker (`features.workers`). Resolution order for each
+ * path: this override, the `WRANGLER_*_PATH` environment variable, the default.
+ */
+export function withWranglerPaths<T>(paths: { template?: string; config?: string }, work: () => T): T {
+  const previous = override;
+  override = paths;
+  try {
+    return work();
+  } finally {
+    override = previous;
+  }
+}
+
+/**
+The config the deploy targets. Resolved on each call, so a manifest worker can change it.
 */
-export const CONFIG_PATH = process.env['WRANGLER_CONFIG_PATH'] ?? path.join(process.cwd(), 'wrangler.jsonc');
+export function configPath(): string {
+  return path.resolve(process.cwd(), override.config ?? process.env['WRANGLER_CONFIG_PATH'] ?? DEFAULT_CONFIG);
+}
 
 /**
 The committed template the config is materialized from.
 */
-export const TEMPLATE_PATH = process.env['WRANGLER_TEMPLATE_PATH'] ?? path.join(process.cwd(), 'apps/api/wrangler.template.jsonc');
+export function templatePath(): string {
+  return path.resolve(process.cwd(), override.template ?? process.env['WRANGLER_TEMPLATE_PATH'] ?? DEFAULT_TEMPLATE);
+}
 
 /**
  * The id a template carries for a D1 database that does not exist yet.

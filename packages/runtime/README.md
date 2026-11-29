@@ -68,12 +68,12 @@ class DispatcherWorker extends AbstractQueueWorker<MessageBatch<EmailQueueMessag
 }
 ```
 
-**Redacting the error log.** Every base's catch reports through a `reportUnhandled(message, error)` hook that defaults to `console.error`. That default hands the caught value to the log verbatim, which is only safe when nothing in the call path can carry a secret. Override it where that is not true — the message stays a literal from `BASE_WORKER_MESSAGES`, so the override never has to interpolate untrusted text into a log line:
+**The error log is redacted by default.** Every base's catch reports through a `reportUnhandled(message, error)` hook. The default logs the static message (a literal from `BASE_WORKER_MESSAGES`) plus `{ errorName, errorCode? }`: the class name and, when the value carries a short `type` or `code`, that identifier. It never logs the message, the stack or the value, because a D1 message names tables and an upstream error can carry a token. An app that ships to a log sink it controls overrides the hook and receives the raw value there, owning what reaches the sink:
 
 ```ts
 class TokenRefresher extends AbstractDurableObjectWorker<Env> {
   protected override reportUnhandled(message: string, error: unknown): void {
-    logTokenAdjacentError('error', message); // never interpolates `error`
+    controlledSink.error(message, error); // the open side: you decided what this sink may hold
   }
 }
 ```

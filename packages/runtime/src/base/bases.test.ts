@@ -49,7 +49,7 @@ describe('AbstractDurableObjectWorker', () => {
     const response = await object.fetch(new Request('https://do.invalid/'));
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'Internal Error' });
-    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.durableObjectFetch, expect.any(Error));
+    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.durableObjectFetch, { errorName: 'Error' });
     error.mockRestore();
   });
 
@@ -88,7 +88,7 @@ describe('AbstractQueueWorker', () => {
     expect(consumer.reported).toEqual([BASE_WORKER_MESSAGES.queue]);
   });
 
-  it('defaults to console.error with the caught value', async () => {
+  it('defaults to a redacted console.error (name only)', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     class Plain extends AbstractQueueWorker {
       protected onQueue(): Promise<void> {
@@ -96,7 +96,7 @@ describe('AbstractQueueWorker', () => {
       }
     }
     await expect(new Plain().queue(undefined, {}, workerCtx)).rejects.toThrow('x');
-    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.queue, expect.any(Error));
+    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.queue, { errorName: 'Error' });
     error.mockRestore();
   });
 });
@@ -133,7 +133,7 @@ describe('AbstractWorkflowWorker', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const flow = new Flow({} as never, { FACTOR: 3 });
     await expect(flow.run(event(-1), step)).rejects.toThrow('negative');
-    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.workflow, expect.any(Error));
+    expect(error).toHaveBeenCalledWith(BASE_WORKER_MESSAGES.workflow, { errorName: 'Error' });
     error.mockRestore();
   });
 });
