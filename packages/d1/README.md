@@ -1,6 +1,6 @@
 # @rexezuge/d1
 
-D1 retry engine, error classifier, `BaseDAO`, SQL splitter, and AES-GCM envelope.
+D1 retry engine, error classifier, `BaseDAO` (+ `EncryptedDAO`, `BackgroundTaskRunDAO`), D1 Sessions bookmarks, SQL splitter, and AES-GCM envelope.
 
 Depends on `@rexezuge/errors` (failures surface as `DatabaseError` with the classifier's verdict in `retryable`) and `@rexezuge/shared` (base64 for the crypto envelope).
 
@@ -36,6 +36,8 @@ class UserDAO extends BaseDAO {
 }
 ```
 
+Generic helpers every DAO inherits: `findRowById<T>(table, id, { idColumn?, columns? })` (metered, `T | null`) and `deleteRowsOlderThan(table, timeColumn, cutoff, limit, { idColumn?, extraCondition? })` — one bounded `DELETE … WHERE id IN (SELECT … LIMIT ?)` batch, which is also a runtime `PruningTarget` in one line. The static `BaseDAO.deleteOlderThan(db, …)` stays for callers outside a DAO.
+
 `BaseDAO` wraps every statement in the retry engine. `D1Queryable` / `D1PreparedStatement` / `D1Result` are structural types, so fakes, Miniflare, and real D1 bindings all satisfy them. `assertSqlIdentifier` guards the one thing bindings cannot parameterize — table/column names.
 
 ## 3. SQL splitting and schema errors
@@ -64,6 +66,64 @@ const cleartext = await decryptSecret({ ciphertext, iv }, env.BACKUP_ENCRYPTION_
 ```
 
 Key material is base64 of exactly 32 bytes; a missing or wrong-sized key throws `AesGcmKeyError` rather than storing the secret in the clear. The IV is random per call — reusing one under a key destroys GCM's guarantees, which is why it is returned alongside the ciphertext instead of being internal.
+
+## 5. `EncryptedDAO`
+
+A DAO whose rows hold AES-GCM envelopes. The key is a constructor **port** — one base64 key, or keys in preference order for rotation — resolved by the composition root, never read from `env` inside the DAO:
+
+```ts
+class ConnectedApplicationDAO extends EncryptedDAO {
+  public async save(id: string, credentials: Credentials) {
+    const { ciphertext, iv } = await this.sealJson(credentials); // always under keys[0]
+    await this.run('UPDATE apps SET encrypted_credentials = ?, credentials_iv = ? WHERE id = ?', [ciphertext, iv, id]);
+  }
+  public async load(row: Row) {
+    return this.openJson<Credentials>({ ciphertext: row.encrypted_credentials, iv: row.credentials_iv }); // tries each key, fails closed
+  }
+}
+new ConnectedApplicationDAO(env.DB, [env.MASTER_KEY, env.PREVIOUS_MASTER_KEY], meter);
+```
+
+`this.masterKey` (the write key) stays readable for subclasses that call `encryptSecret` themselves. An empty key list throws `AesGcmKeyError` at construction.
+
+## 6. `BackgroundTaskRunDAO`
+
+The `background_task_runs` table, implementing `@rexezuge/runtime`'s `TaskRunRecorder` (`startRun` / `succeedRun` / `failRun` / `skipRun`) and `PruningTarget` (`deleteOlderThan`) **structurally** — `d1` does not depend on `runtime`:
+
+```ts
+const runs = new BackgroundTaskRunDAO(env.DB, meter, { clock, ids }); // Clock / IdGenerator ports from @rexezuge/shared
+class RefreshTask extends AbstractScheduledTask<Env> {
+  protected createRunRecorder() {
+    return runs;
+  }
+}
+await runs.listRuns({ taskType: 'refresh', limit: 25, cursor }); // keyset-paginated, newest first
+```
+
+`partial_success` is derived from `itemsFailed > 0`; a skip reason is a summary; the prune never deletes a `running` row. Ship the table with `BACKGROUND_TASK_RUNS_SCHEMA` (idempotent DDL; `BACKGROUND_TASK_RUNS_MIGRATION` is the `{ name, sql }` form). A table that predates `application_id` applies `BACKGROUND_TASK_RUNS_ADD_APPLICATION_ID` once.
+
+## 7. D1 Sessions bookmarks
+
+Framework-free primitives for the `x-d1-bookmark` round-trip (`@rexezuge/http` owns the middleware form):
+
+```ts
+import { openSession, readBookmark, withBookmark } from '@rexezuge/d1';
+
+const session = openSession(env.DB, readBookmark(request)); // bookmark, else 'first-primary'
+const response = await app.fetch(request, { ...env, DB: session }, ctx);
+return withBookmark(response, session); // stamps the header + Access-Control-Expose-Headers; copies immutable responses
+```
+
+## Extending
+
+| Owned by the kit                                                                       | Yours                                                                                               |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Retry schedule, error normalisation, per-statement metering, identifier allow-listing  | Your SQL in `BaseDAO` subclasses; the `billedRowsForTable` port                                     |
+| Cipher, IV policy, write-under-first-key, fail-closed decrypt (`EncryptedDAO`)         | Where the keys come from (the constructor port), which columns hold envelopes                       |
+| Run status derivation, `running`-row retention, keyset paging (`BackgroundTaskRunDAO`) | Ownership-scoped queries in a subclass (reuse `toRun` / `RUN_COLUMNS_SQL`); `Clock` / `IdGenerator` |
+| Header name, constraint default, immutable-response handling (bookmarks)               | Which requests get a session, and which binding                                                     |
+
+See [`docs/design-charter.md`](../../docs/design-charter.md).
 
 ---
 
