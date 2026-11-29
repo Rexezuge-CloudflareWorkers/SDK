@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DatabaseError, NotFoundError, RateLimitedError, ServiceError } from '@rexezuge/errors';
-import { errorBody, toErrorResponse, toServiceError } from './ErrorMapper.ts';
+import { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, toServiceError, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
+import { errorResponses, exceptionResponse } from './openApiErrors.ts';
 
 const json = (body: unknown, status: number, headers?: Record<string, string>): Response => Response.json(body, { status, headers });
 
@@ -63,5 +64,90 @@ describe('toErrorResponse', () => {
   it('falls through when the surface declines to handle the error', () => {
     const response = toErrorResponse(new NotFoundError(), json, { toResponse: () => {} });
     expect(response.status).toBe(404);
+  });
+});
+
+describe('errorResponseFromUnknown', () => {
+  it('is the canonical name; toErrorResponse is its deprecated alias', () => {
+    expect(toErrorResponse).toBe(errorResponseFromUnknown);
+  });
+
+  it('answers a structural ZodError as a 400 naming the first issue', async () => {
+    class ZodError extends Error {
+      public readonly issues = [{ path: ['body', 'name'], message: 'Required' }];
+    }
+    const zodError = new ZodError('zod');
+    Object.defineProperty(zodError, 'name', { value: 'ZodError' });
+    const response = errorResponseFromUnknown(zodError, json);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ Exception: { Type: 'BadRequest', Message: 'Invalid request: body.name: Required' } });
+  });
+
+  it('answers a chanfana MultiException as a 400 naming its first nested issue', async () => {
+    const nested = { message: 'Expected string', path: ['query', 'limit'] };
+    const multi = Object.assign(new Error('Multiple Exceptions'), { status: 400, errors: [nested], buildResponse: () => [] });
+    const body = (await errorResponseFromUnknown(multi, json).json()) as { Exception: { Message: string } };
+    expect(body.Exception.Message).toBe('Invalid request: query.limit: Expected string');
+  });
+
+  it('keeps a non-400 chanfana status and masks an invisible message', async () => {
+    const hidden = Object.assign(new Error('secret'), { status: 404, isVisible: false, buildResponse: () => [] });
+    const response = errorResponseFromUnknown(hidden, json);
+    expect(response.status).toBe(404);
+    expect(JSON.stringify(await response.json())).not.toContain('secret');
+  });
+
+  it('maps a Hono HTTPException by its status', () => {
+    const httpException = Object.assign(new Error('nope'), { status: 403, getResponse: () => new Response() });
+    expect(errorResponseFromUnknown(httpException, json).status).toBe(403);
+  });
+
+  it('types a raw D1 error as DatabaseError and masks it', async () => {
+    const body = (await errorResponseFromUnknown(new Error('D1_ERROR: no such table: users'), json).json()) as {
+      Exception: { Type: string; Message: string };
+    };
+    expect(body.Exception.Type).toBe('DatabaseError');
+    expect(body.Exception.Message).not.toContain('users');
+  });
+
+  it('answers a retryable DatabaseError as a masked 503', async () => {
+    const response = errorResponseFromUnknown(new DatabaseError('Failed to read: database is locked', true), json);
+    expect(response.status).toBe(503);
+    expect(JSON.stringify(await response.json())).not.toContain('locked');
+  });
+
+  it('answers a spent D1 daily allowance as 503 with Retry-After until the reset', () => {
+    const mapped = mapError(new Error('exceeded'), { dailyLimit: () => ({ resetsAt: 61_000 }), clock: { now: () => 1000 } });
+    expect(mapped.status).toBe(503);
+    expect(mapped.headers['Retry-After']).toBe('60');
+    expect(mapped.body.Exception.Type).toBe('ServiceUnavailable');
+  });
+
+  it('answers an unknown value as 500 without leaking it', async () => {
+    const response = errorResponseFromUnknown(new Error('token=abc'), json);
+    expect(response.status).toBe(500);
+    expect(JSON.stringify(await response.json())).not.toContain('token');
+  });
+});
+
+describe('errorResponses', () => {
+  it('describes each status with its catalog type and a masked 5xx', () => {
+    const responses = errorResponses([400, 500]);
+    expect(responses['400']?.content['application/json'].schema.properties.Exception.properties.Type.example).toBe('BadRequest');
+    expect(responses['500']?.content['application/json'].schema.properties.Exception.properties.Message.example).toBe(
+      INTERNAL_SERVER_MESSAGE,
+    );
+  });
+
+  it('takes descriptions from a record and falls back for an uncatalogued status', () => {
+    const responses = errorResponses({ 404: 'No such volume', 418: 'Teapot' });
+    expect(responses['404']?.description).toBe('No such volume');
+    expect(responses['418']?.content['application/json'].schema.properties.Exception.properties.Type.example).toBe('InternalServerError');
+  });
+
+  it('builds a single entry with explicit examples', () => {
+    const entry = exceptionResponse('Conflict', { type: 'Conflict', message: 'Already a member.' });
+    expect(entry.content['application/json'].schema.properties.Exception.properties.Message.example).toBe('Already a member.');
+    expect(exceptionResponse('Default').content['application/json'].schema.properties.Exception.properties.Type.example).toBe('BadRequest');
   });
 });

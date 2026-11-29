@@ -10,8 +10,9 @@
  * chanfana-shaped, and four repos shipped four copies of each while the kit's
  * zero-dependency rule silently prevented the fix.
  *
- * So this is the one package that breaks the rule, deliberately. It is also the
- * only one a repo can choose to skip — nothing in the other eight imports it.
+ * So this is the one package that breaks the rule, deliberately — and only in its
+ * `/hono` subpath. It is also the only one a repo can choose to skip: nothing in
+ * the other eight imports it.
  *
  * ## What converged here
  *
@@ -22,6 +23,17 @@
  * | `accessAuth`      | Edge-Sonic's — the copy that replaced a `ctx.access` branch that could never execute |
  * | `ErrorMapper`     | Edge-Sonic's — split by surface, not by convenience                    |
  * | `routeBase`       | All three incompatible shapes, with their shared parts converged       |
+ * | `requestGuards`   | HttpHardening ×4, AWS `RequestGuards`, Image-Host's CSRF guard, Pigeongram's origin check |
+ * | `openApiErrors`   | AWS-AccessBridge's `exceptionResponses`                                |
+ *
+ * ## Two entry points
+ *
+ * This root barrel is **framework-free**: structural context types only, no
+ * `hono` or `chanfana` import, so a bare-`Request` dispatcher (a Durable Object,
+ * Pigeongram's route table) can take it. Everything that imports `hono` or
+ * `chanfana` — `createApiApp`, `FamilyRoute`, the auth and hardening middleware —
+ * lives at `@rexezuge/http/hono`, and those two optional peers are required only
+ * by a repo that imports that subpath.
  *
  * ## The null rule
  *
@@ -52,8 +64,23 @@ export type { HeaderContext } from './securityHeaders.ts';
 export { AccessAuthError, authenticateAccess, identityFromBinding, verifyAccessJwt } from './accessAuth.ts';
 export type { AccessAuthOptions, AccessBinding, AccessIdentity, AccessJwtVerifier } from './accessAuth.ts';
 
-export { errorBody, toErrorResponse, toServiceError, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
-export type { ErrorMapperOptions } from './ErrorMapper.ts';
+export { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, toServiceError, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
+export type { DailyLimitDetector, ErrorMapperOptions, MappedError } from './ErrorMapper.ts';
+
+export { errorResponses, exceptionResponse } from './openApiErrors.ts';
+export type { ExceptionResponse, ExceptionSchema, ExceptionSchemaOptions } from './openApiErrors.ts';
+
+export {
+  checkContentLength,
+  checkContentType,
+  checkMethod,
+  checkOrigin,
+  isMutatingMethod,
+  requestOrigin,
+  DEFAULT_ALLOWED_METHODS,
+  DEFAULT_MAX_BODY_BYTES,
+} from './requestGuards.ts';
+export type { OriginGuardOptions } from './requestGuards.ts';
 
 export { BaseRoute, createRouteHandler } from './routeBase.ts';
 export type { RouteContext, RouteHandler, RouteHandlerOptions } from './routeBase.ts';
