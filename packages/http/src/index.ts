@@ -53,6 +53,7 @@ export type { RateLimitContext, RateLimitHandler, RateLimitOptions } from './rat
 
 export {
   applySecurityHeaders,
+  assertCorpPathsAreNotSensitive,
   buildContentSecurityPolicy,
   inlineScriptHashes,
   securityHeaders,
@@ -63,7 +64,16 @@ export {
   SECURITY_HEADERS,
   STRICT_TRANSPORT_SECURITY,
 } from './securityHeaders.ts';
-export type { HeaderContext, PathMatcher, SecurityHeadersOptions, SensitivePath } from './securityHeaders.ts';
+export { ERROR_DOCUMENT_TYPES, ErrorDocument, errorDocument, escapeXml } from './errorDocument.ts';
+export type { ErrorDocumentType } from './errorDocument.ts';
+export type {
+  CrossOriginResourcePolicyOptions,
+  CrossOriginResourcePolicyValue,
+  HeaderContext,
+  PathMatcher,
+  SecurityHeadersOptions,
+  SensitivePath,
+} from './securityHeaders.ts';
 
 export { AccessAuthError, authenticateAccess, identityFromBinding, verifyAccessJwt } from './accessAuth.ts';
 export type { AccessAuthOptions, AccessBinding, AccessIdentity, AccessJwtVerifier } from './accessAuth.ts';

@@ -364,6 +364,51 @@ masked 5xx one. The status, `Allow` / `Retry-After`, redaction and logging are n
 matching shape wins, a surface-wide `toResponse` wins over a shape, and a `toBody` that throws or returns something
 unserializable falls back to the default envelope.
 
+#### Non-JSON bodies (`DAV:error` XML)
+
+A shape may return `errorDocument(body, contentType)` instead of a JSON-able value. The media type must be one of
+`application/xml`, `text/xml`, `application/problem+json`, `application/problem+xml` or `text/plain` (never HTML or SVG);
+anything else throws inside the shape and the default envelope answers. The kit appends `; charset=utf-8` and still owns
+the status, `Allow` / `Retry-After`, the security headers (`nosniff`) and redaction. **Escape every interpolated value**
+with `escapeXml`, including `message`: it turns `& < > " '` into entities and drops characters XML 1.0 cannot carry.
+
+```ts
+import { errorDocument, escapeXml } from '@rexezuge/http';
+
+createApiApp<Env>({
+  errors: {
+    shapes: [
+      {
+        match: '/dav/*',
+        toBody: (e) =>
+          errorDocument(
+            `<?xml version="1.0" encoding="utf-8"?><D:error xmlns:D="DAV:"><D:message>${escapeXml(e.message)}</D:message></D:error>`,
+            'application/xml',
+          ),
+      },
+    ],
+  },
+});
+```
+
+### Per-path `Cross-Origin-Resource-Policy`
+
+Every response carries `Cross-Origin-Resource-Policy: same-origin`, which blocks a cross-site `<img src>` on a public share link. Relax it per path:
+
+```ts
+createApiApp<Env>({
+  securityHeaders: { crossOriginResourcePolicy: { paths: [{ match: '/i/*', policy: 'cross-origin' }] } },
+});
+```
+
+The default stays `same-origin` (`default` only accepts that literal). A path is relaxed only for a `GET` / `HEAD` that answered 2xx or 304, so an error envelope, a 429 and any mutation stay `same-origin`. A `sensitivePaths` path is never relaxed: a relaxed string that overlaps a sensitive string entry throws at construction, and an overlap the kit cannot decide up front (a `RegExp` or a predicate on either side) is refused per request. `policy` is `'cross-origin'` or `'same-site'`; `Cross-Origin-Embedder-Policy` is unchanged.
+
+### Multipart contract endpoints and empty query values
+
+A contract endpoint with `body: { kind: 'multipart', fields?, files }` (see `@rexezuge/contracts`) is parsed by `registerContract`: undeclared or repeated parts are `400`, each file is held to its `maxBytes` (`413`) and its allow-list of media types (`415`, with magic-byte checks for PNG, JPEG, GIF, WebP, AVIF and PDF; other types are declaration-only). `createApiApp` registers the route with its content-type guard, which then accepts `multipart/form-data` for that method and path only; no `contentType.exclude` is needed and every other route keeps its allow-list. The body is buffered by `formData()`, so give the path a `hardening.maxBodyBytes` ceiling that fits the files. A route registered by hand with `routeFromEndpoint` is not admitted automatically.
+
+A contract endpoint also keeps an empty query value as `''` (`?q=` is `{ q: '' }`); chanfana alone turns it into `null`, which a string schema rejects.
+
 ### Empty-body handshakes (`allowEmptyBody`)
 
 Microsoft Graph validates a webhook with an empty `POST` declaring `Content-Type: text/plain`, sometimes without `Content-Length`. Rather than `exclude` the whole path from the content-type guard, list it in `hardening.contentType.allowEmptyBody` (same matchers as `exclude`): on those paths only, a request with **no body** passes whatever its type, and the guard stays on for everything else. Emptiness is read from the stream, never trusted from the header: `Content-Length: 0` or no `Content-Length` makes the guard read the first chunk, and a body that turns out to be non-empty is checked against `allowed` like any other (a `Content-Length: 0` claim is dropped, the stream replayed to the route intact). It is never on by default and the patterns are logged at startup.

@@ -12,6 +12,7 @@
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono';
 import { routePath } from 'hono/route';
 import { CATALOG, NotFoundError, ServiceError } from '@rexezuge/errors';
+import { ErrorDocument } from '../errorDocument.ts';
 import { mapError } from '../ErrorMapper.ts';
 import type { ErrorMapperOptions, MappedError } from '../ErrorMapper.ts';
 import { sensitivePathMatcher } from '../securityHeaders.ts';
@@ -42,6 +43,9 @@ interface ShapedError {
  * shape whose `match` accepts the request path wins. Status, `Allow` / `Retry-After` headers, masking, redaction
  * and logging stay the kit's: a shape cannot change them. A `toBody` that throws or returns something that is not
  * JSON-serializable falls back to the default envelope.
+ *
+ * `toBody` may instead return an {@link ErrorDocument} (`errorDocument(body, 'application/xml')`) to answer a
+ * non-JSON body, e.g. `DAV:error` XML. The media type is restricted to an allow-list of inert types.
  */
 interface ErrorShape {
   match: PathMatcher;
@@ -106,20 +110,24 @@ function logMapped(logger: HttpLogger | undefined, mapped: MappedError, fields: 
  * Map, log and answer one failure on a Hono context. Shared by `onError` and
  * `FamilyRoute`, so both produce byte-identical envelopes.
  */
-function shapedBody(shapes: readonly ErrorShape[] | undefined, path: string, mapped: MappedError): string | null {
+function shapedBody(
+  shapes: readonly ErrorShape[] | undefined,
+  path: string,
+  mapped: MappedError,
+): { body: string; contentType: string } | null {
   const shape = shapes?.find((entry) => sensitivePathMatcher(entry.match)(path));
   if (shape === undefined) return null;
   try {
     const type = mapped.error.type;
-    const json = JSON.stringify(
-      shape.toBody({
-        status: mapped.status,
-        type,
-        code: CATALOG[type as keyof typeof CATALOG]?.code ?? null,
-        message: mapped.body.Exception.Message,
-      }),
-    );
-    return typeof json === 'string' ? json : null;
+    const shaped = shape.toBody({
+      status: mapped.status,
+      type,
+      code: CATALOG[type as keyof typeof CATALOG]?.code ?? null,
+      message: mapped.body.Exception.Message,
+    });
+    if (shaped instanceof ErrorDocument) return { body: shaped.body, contentType: `${shaped.contentType}; charset=utf-8` };
+    const json = JSON.stringify(shaped);
+    return typeof json === 'string' ? { body: json, contentType: 'application/json' } : null;
   } catch {
     // A broken dialect must not turn a mapped failure into a second one: the default envelope answers.
     return null;
@@ -144,7 +152,7 @@ function respondWithError(c: Context, error: unknown, options: ErrorBoundaryOpti
   if (custom !== undefined) return custom;
   const shaped = shapedBody(options.shapes, c.req.path, mapped);
   if (shaped !== null)
-    return new Response(shaped, { status: mapped.status, headers: { ...mapped.headers, 'Content-Type': 'application/json' } });
+    return new Response(shaped.body, { status: mapped.status, headers: { ...mapped.headers, 'Content-Type': shaped.contentType } });
   return Response.json(mapped.body, { status: mapped.status, headers: mapped.headers });
 }
 

@@ -3,6 +3,7 @@ import { BadRequestError, InternalServerError } from '@rexezuge/errors';
 import { apiKeyAuth } from './auth.ts';
 import { createApiApp } from './createApiApp.ts';
 import type { ApiAppOptions } from './createApiApp.ts';
+import { errorDocument, escapeXml } from '../errorDocument.ts';
 import type { ErrorShape } from './errorHandler.ts';
 
 interface Env {
@@ -168,5 +169,50 @@ describe('errors.shapes — per-path body dialect', () => {
       post('/v1/bad'),
     );
     expect(surface.status).toBe(418);
+  });
+});
+
+describe('errors.shapes — non-JSON documents', () => {
+  const dav: ErrorShape = {
+    match: '/v1/*',
+    toBody: (error) => errorDocument(`<D:error xmlns:D="DAV:"><D:m>${escapeXml(error.message)}</D:m></D:error>`, 'application/xml'),
+  };
+
+  it('answers XML for a route error and a guard rejection, with kit-owned status and headers', async () => {
+    const app = build({ errors: { shapes: [dav] } });
+    const route = await app.request(post('/v1/bad'));
+    expect(route.status).toBe(400);
+    expect(route.headers.get('content-type')).toBe('application/xml; charset=utf-8');
+    expect(route.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await route.text()).toBe('<D:error xmlns:D="DAV:"><D:m>model is required</D:m></D:error>');
+    const guard = await app.request(post('/v1/bad', {}, '{"too":"big"}'));
+    expect(guard.status).toBe(413);
+    expect(guard.headers.get('content-type')).toContain('application/xml');
+    const masked = await app.request(post('/v1/boom'));
+    expect(masked.status).toBe(500);
+    expect(await masked.text()).not.toContain('hunter2');
+  });
+
+  it('falls back to the JSON envelope for a media type outside the allow-list', async () => {
+    const html: ErrorShape = {
+      match: '/v1/*',
+      toBody: () => errorDocument('<script>x</script>', 'text/html' as 'text/xml'),
+    };
+    const response = await build({ errors: { shapes: [html] } }).request(post('/v1/bad'));
+    expect(response.status).toBe(400);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(JSON.stringify(await json(response))).toContain('model is required');
+  });
+
+  it('does not mistake a plain {body, contentType} object for a document', async () => {
+    const lookalike: ErrorShape = { match: '/v1/*', toBody: () => ({ body: '<x/>', contentType: 'application/xml' }) };
+    const response = await build({ errors: { shapes: [lookalike] } }).request(post('/v1/bad'));
+    expect(response.headers.get('content-type')).toBe('application/json');
+  });
+
+  it('escapeXml escapes markup and drops characters XML cannot carry', () => {
+    expect(escapeXml(`a&b<c>"d"'e'`)).toBe('a&amp;b&lt;c&gt;&quot;d&quot;&apos;e&apos;');
+    expect(escapeXml('ok\u0000\u0008\u000B\uD800￾\tz\n\u{1F600}')).toBe('ok\tz\n\u{1F600}');
+    expect(errorDocument('t', 'text/plain').contentType).toBe('text/plain');
   });
 });
