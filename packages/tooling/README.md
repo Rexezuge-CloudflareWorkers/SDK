@@ -317,6 +317,16 @@ export default defineWebViteConfig({
 });
 ```
 
+A proxy entry also takes `headers` (static request headers) and `origin: true`, the first-class fix for local
+`/user` mutations being rejected by the worker's origin guard: the dev proxy rewrites `Origin` to the target's origin
+and `Referer` to the same origin (path kept), so the guard sees the worker's own origin. Development only (a build has
+no proxy), and refused for a non-loopback target (`localhost`, `127.0.0.1`, `[::1]`), so it cannot forge the Origin of a
+deployed worker; combining it with an `Origin`/`Referer` entry in `headers` is refused too.
+
+```ts
+proxy: { '/user': { target: 'http://localhost:8787', changeOrigin: true, origin: true } },
+```
+
 `spaShellEmbedPlugin(target)` is the converged body of all eight copies of the
 `spa-shell-embed` plugin, including Edge-Sonic's fix of skipping a build that
 emitted no `dist/index.html` rather than throwing. Paths resolve from the directory
