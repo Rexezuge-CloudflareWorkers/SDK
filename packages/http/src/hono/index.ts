@@ -45,6 +45,6 @@ export { createErrorHandler, createNotFoundHandler, respondWithError } from './e
 export type { ErrorBoundaryOptions, ErrorShape, ShapedError, UnhandledContext } from './errorHandler.ts';
 
 export { consoleLogger, requestContext, REQUEST_ID_HEADER } from './requestContext.ts';
-export type { RequestContextOptions } from './requestContext.ts';
+export type { DefaultLoggerOptions, RequestContextOptions } from './requestContext.ts';
 
 export type { FamilyContext, FamilyEnv, FamilyMiddleware, FamilyVariables, FromEnv, HttpLogger } from './types.ts';

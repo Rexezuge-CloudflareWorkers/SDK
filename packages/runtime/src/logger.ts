@@ -24,6 +24,7 @@
  * up without being rebuilt.
  */
 import { redactingSink } from './redactingSink.ts';
+import type { RedactingSinkOptions } from './redactingSink.ts';
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -139,9 +140,33 @@ function consoleSink(level: LogLevel, message: string, args: readonly unknown[])
 const defaultSink: LogSink = redactingSink(consoleSink);
 
 /**
- * @param sink Where each accepted emit goes. Defaults to `redactingSink(consoleSink)`; pass {@link consoleSink} to opt out of redaction.
+ * The options form of {@link createLogger}'s fourth argument. Redaction is always on in this form: the sink (the
+ * console by default) is wrapped in {@link redactingSink} with `redaction`, so it only ever sees redacted arguments.
  */
-function createLogger(namespace?: string, fullRepoName?: string, env?: unknown, sink: LogSink = defaultSink): Logger {
+interface CreateLoggerOptions {
+  /**
+   * Where the redacted emits go. Defaults to the console. Receives redacted arguments only.
+   */
+  sink?: LogSink;
+  /**
+   * Extra key names and patterns, or `{ mode: 'strict' }`: only primitives are logged, an `Error` becomes `[Name]`
+   * and every other object `[redacted object]`, for a repo that relays user content.
+   */
+  redaction?: RedactingSinkOptions;
+}
+
+/**
+ * @param sinkOrOptions Where each accepted emit goes. Defaults to `redactingSink(consoleSink)`; a bare {@link LogSink} is
+ * used as given (pass {@link consoleSink} to opt out of redaction), and the {@link CreateLoggerOptions} form always redacts.
+ */
+function createLogger(
+  namespace?: string,
+  fullRepoName?: string,
+  env?: unknown,
+  sinkOrOptions: LogSink | CreateLoggerOptions = defaultSink,
+): Logger {
+  const sink: LogSink =
+    typeof sinkOrOptions === 'function' ? sinkOrOptions : redactingSink(sinkOrOptions.sink ?? consoleSink, sinkOrOptions.redaction);
   const argsStr = [fullRepoName, namespace]
     .filter(Boolean)
     .map((s) => `[${s}]`)
@@ -169,4 +194,4 @@ function createLogger(namespace?: string, fullRepoName?: string, env?: unknown, 
 }
 
 export { consoleSink, createLogger, isLogLevel, resetLogLevelForTests, resolveLogLevel, setLogLevel };
-export type { LogLevel, Logger, LogSink };
+export type { CreateLoggerOptions, LogLevel, Logger, LogSink };

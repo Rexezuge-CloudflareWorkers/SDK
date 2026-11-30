@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLogRedactor, REDACTED, UNLOGGABLE } from './LogRedactor.ts';
+import { createLogRedactor, REDACTED, REDACTED_OBJECT, UNLOGGABLE } from './LogRedactor.ts';
 import type { LogRedactorOptions } from './LogRedactor.ts';
 
 const { redactString } = createLogRedactor();
@@ -225,5 +225,70 @@ describe('createLogRedactor', () => {
   it('adds keys and patterns, never removes defaults', () => {
     const extra = createLogRedactor({ keys: ['ticket'], patterns: [/TCK-\d+/] });
     expect(extra.redactArgs([{ ticket: 1, token: 2 }, 'TCK-9'])).toEqual([{ ticket: REDACTED, token: REDACTED }, REDACTED]);
+  });
+});
+
+describe('log redactor: strict mode', () => {
+  const strict = (value: unknown): unknown => createLogRedactor({ mode: 'strict' }).redactArgs([value])[0];
+
+  it('turns every non-primitive into a marker, whatever it holds', () => {
+    expect(strict({ note: 'user typed this', nested: { deep: 1 } })).toBe(REDACTED_OBJECT);
+    expect(strict(['a', 'b'])).toBe(REDACTED_OBJECT);
+    expect(strict(new Map([['k', 'v']]))).toBe(REDACTED_OBJECT);
+    expect(strict(new Headers({ 'x-a': 'b' }))).toBe(REDACTED_OBJECT);
+    expect(strict(new Date())).toBe(REDACTED_OBJECT);
+    expect(strict(() => 1)).toBe(REDACTED_OBJECT);
+    expect(strict(Symbol('s'))).toBe(REDACTED_OBJECT);
+    expect(strict(new Uint8Array(2))).toBe(REDACTED_OBJECT);
+  });
+
+  it('keeps primitives, with strings still pattern-redacted', () => {
+    const { redactArgs, redactString } = createLogRedactor({ mode: 'strict' });
+    expect(redactArgs([1, true, undefined, null, 10n, 'Bearer abc.def', `jwt ${JWT}`])).toEqual([
+      1,
+      true,
+      undefined,
+      null,
+      '10',
+      `Bearer ${REDACTED}`,
+      `jwt ${REDACTED}`,
+    ]);
+    expect(redactString('password=hunter2')).toBe(`password=${REDACTED}`);
+  });
+
+  it('reduces an Error to its name, never its message, stack, cause or props', () => {
+    const error = Object.assign(new TypeError('user said secret=abc'), { detail: 'x' });
+    expect(strict(error)).toBe('[TypeError]');
+    class Custom extends Error {
+      override name = 'not a safe name\nwith injected line';
+    }
+    expect(strict(new Custom('m'))).toBe('[Error]');
+  });
+
+  it('answers a marker rather than throwing for a hostile value', () => {
+    const hostile = new Proxy(
+      {},
+      {
+        getPrototypeOf(): never {
+          throw new Error('no');
+        },
+      },
+    );
+    expect(strict(hostile)).toBe(REDACTED_OBJECT);
+  });
+
+  it('keeps extra keys and patterns working on strings', () => {
+    const extra = createLogRedactor({ mode: 'strict', patterns: [/TCK-\d+/] });
+    expect(extra.redactArgs(['TCK-9'])).toEqual([REDACTED]);
+  });
+
+  it('refuses a combination that implies walking objects, and an unknown mode', () => {
+    expect(() => createLogRedactor({ mode: 'strict', maxDepth: 3 })).toThrow(TypeError);
+    expect(() => createLogRedactor({ mode: 'strict', maxEntries: 3 })).toThrow(TypeError);
+    expect(() => createLogRedactor({ mode: 'Strict' as 'strict' })).toThrow(TypeError);
+  });
+
+  it('leaves the default mode walking objects', () => {
+    expect(createLogRedactor({ mode: 'default' }).redactArgs([{ a: 1 }])).toEqual([{ a: 1 }]);
   });
 });

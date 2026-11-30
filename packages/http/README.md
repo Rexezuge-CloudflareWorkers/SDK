@@ -187,6 +187,12 @@ the shared redactor (`createLogRedactor` from `@rexezuge/shared`, the core behin
 cycles and size are capped and nothing throws. There is no raw mode; to use your own sink pass `logger`
 (`(env) => createLogger('api', 'Owner/Repo', env)` from `@rexezuge/runtime`, redacting by default).
 
+**Strict mode for an API that relays user content.** `logger` also takes `{ redaction }` in place of a factory:
+`createApiApp({ logger: { redaction: { mode: 'strict' } } })` makes the default logger an allowlist. Every argument that is not a primitive becomes
+`'[redacted object]'`, an `Error` becomes `[Name]`, and strings still go through key/pattern redaction. `redaction` also takes extra `keys` and
+`patterns` in the default mode. Strict mode cannot be combined with `maxDepth`/`maxEntries`; the app throws at construction. For your own logger use
+`createLogger(…, env, { redaction: { mode: 'strict' } })` from `@rexezuge/runtime`.
+
 ### Content-Security-Policy for the HTML shell
 
 The default HTML policy is `script-src 'self'`: **no inline script** (it used to carry `'unsafe-inline'`; see the

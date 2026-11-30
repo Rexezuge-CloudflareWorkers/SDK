@@ -185,6 +185,8 @@ const sink = redactingSink(consoleSink, { keys: ['ticket', /^pin$/i], patterns: 
 const logger = createLogger('Sync', 'my-repo', env, sink);
 ```
 
+**Strict mode for repos that relay user content.** `createLogger('Relay', 'my-repo', env, { redaction: { mode: 'strict' } })` (or `redactingSink(inner, { mode: 'strict' })`) is an allowlist: every non-primitive argument becomes `'[redacted object]'`, an `Error` becomes `[Name]`, and strings, the message included, still go through key/pattern redaction. The options form (`{ sink?, redaction? }`) always redacts, so a custom `sink` there only sees redacted arguments; strict cannot be combined with `maxDepth`/`maxEntries`.
+
 `consoleSink` is the raw, unredacted sink and stays exported only as an explicit opt-out (and as the thing `redactingSink` wraps). Passing it to `createLogger` sends tokens, cookies and credentials that reach a log call straight to the log tail; only do so behind your own redaction.
 
 `KV_DOMAINS` / `buildKvKey` / `clampTtl` keep every repo's key shapes and TTL ceilings identical.
