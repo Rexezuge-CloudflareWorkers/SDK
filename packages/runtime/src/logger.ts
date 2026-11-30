@@ -23,6 +23,8 @@
  * that, and every emit re-reads so an already-constructed logger picks the level
  * up without being rebuilt.
  */
+import { redactingSink } from './redactingSink.ts';
+
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 const LOG_LEVELS: Record<LogLevel, number> = {
@@ -94,10 +96,9 @@ interface Logger {
  * one. Without a seam, that consumer has to reimplement the logger itself
  * (level resolution included) or ship its secrets to the log tail.
  *
- * A deny-list is consumer policy and deliberately not here: the key names that
- * mean "secret" are a property of the consumer's data model, and the kit
- * redaction-guessing across nine repos' vocabularies would redact diagnostic
- * fields and train everyone to ignore the markers.
+ * Redaction is the default, not an add-on: {@link createLogger} wraps {@link consoleSink} in
+ * {@link redactingSink}, which redacts by key name and by value pattern and which a consumer can only
+ * extend. Only a sink passed explicitly can skip it.
  *
  * The sink receives the level **and the namespace prefix already applied**, so a
  * consumer that forwards to an aggregator does not have to reconstruct either.
@@ -107,11 +108,12 @@ interface LogSink {
 }
 
 /**
- * The default sink: today's behaviour, verbatim.
+ * The RAW console sink: every argument is forwarded verbatim, with no redaction.
  *
- * Named rather than inlined so {@link createLogger}'s signature stays a plain
- * optional argument and a consumer can wrap it — `createLogger(ns, repo, env,
- * redactingSink(consoleSink))` — without reimplementing the level check.
+ * **This is an explicit opt-out.** It is exported so a consumer that has its own redaction (or a test) can
+ * name it, and so {@link redactingSink} has something to wrap. Passing it to {@link createLogger} puts
+ * tokens, cookies and credentials that reach a log call straight into the log tail. The logger's default is
+ * `redactingSink(consoleSink)`.
  */
 function consoleSink(level: LogLevel, message: string, args: readonly unknown[]): void {
   const line = `[${level.toUpperCase()}] ${message}`;
@@ -134,10 +136,12 @@ function consoleSink(level: LogLevel, message: string, args: readonly unknown[])
   }
 }
 
+const defaultSink: LogSink = redactingSink(consoleSink);
+
 /**
- * @param sink Where each accepted emit goes. Defaults to {@link consoleSink}.
+ * @param sink Where each accepted emit goes. Defaults to `redactingSink(consoleSink)`; pass {@link consoleSink} to opt out of redaction.
  */
-function createLogger(namespace?: string, fullRepoName?: string, env?: unknown, sink: LogSink = consoleSink): Logger {
+function createLogger(namespace?: string, fullRepoName?: string, env?: unknown, sink: LogSink = defaultSink): Logger {
   const argsStr = [fullRepoName, namespace]
     .filter(Boolean)
     .map((s) => `[${s}]`)

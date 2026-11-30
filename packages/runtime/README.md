@@ -164,10 +164,28 @@ import { createLogger, KvCache } from '@rexezuge/runtime';
 
 const logger = createLogger('Sync', 'my-repo', env); // level from env.LOG_LEVEL ?? process.env, defaults to info
 logger.info('starting sync');
+logger.error('upstream failed', { authorization: 'Bearer abc', status: 502 }); // logs { authorization: '[REDACTED]', status: 502 }
 
 const cache = new KvCache(env.CACHE); // fail-soft: reads null, writes false, D1/DO stay authoritative
 await cache.putText('session', 'sess:abc', 'payload', { ttlSeconds: 300 });
 ```
+
+**Logs are redacted by default.** `createLogger`'s default sink is `redactingSink(consoleSink)`. It redacts by key and by value, never throws and never mutates what you logged:
+
+- **Keys** (case-insensitive substring, at any depth, in plain objects, arrays, `Error` properties, `Headers` and `Map`): `authorization`, `cookie` (so `set-cookie`), `password`, `secret`, `token`, `api-key`, `access-key`, `private-key`, `session`, `credential`, `signature`. The value under a match is replaced whole with `[REDACTED]`. Over-redaction is deliberate (a field named `tokens` goes too); a leaked secret cannot be taken back.
+- **Value patterns** inside any string, including `Error` messages and stacks: `Bearer <x>` / `Basic <x>`, JWTs, AWS access key ids (`AKIA` / `ASIA`), `sk-` / `sk-ant-` API keys and `token=...` style pairs.
+- **Limits**: depth 6, 100 entries per container, 8192 characters per string, 1000 nodes per call, cycles cut as `[Circular]`. Anything that cannot be walked becomes `[unloggable]`.
+
+Extend it, never weaken it: options add key names and patterns and can only lower the limits.
+
+```ts
+import { consoleSink, createLogger, redactingSink } from '@rexezuge/runtime';
+
+const sink = redactingSink(consoleSink, { keys: ['ticket', /^pin$/i], patterns: [/TCK-\d+/] });
+const logger = createLogger('Sync', 'my-repo', env, sink);
+```
+
+`consoleSink` is the raw, unredacted sink and stays exported only as an explicit opt-out (and as the thing `redactingSink` wraps). Passing it to `createLogger` sends tokens, cookies and credentials that reach a log call straight to the log tail; only do so behind your own redaction.
 
 `KV_DOMAINS` / `buildKvKey` / `clampTtl` keep every repo's key shapes and TTL ceilings identical.
 
