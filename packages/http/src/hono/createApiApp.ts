@@ -240,7 +240,7 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
 function createApiApp<E extends object, V extends object = object>(options: ApiAppOptions<E, V> = {}): ApiApp<E, V> {
   const hono = new Hono<FamilyEnv<E, V>>();
   hono.onError(createErrorHandler(options.errors));
-  hono.notFound(createNotFoundHandler());
+  hono.notFound(createNotFoundHandler(options.errors));
 
   mountPlatform(hono, options);
 

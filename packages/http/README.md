@@ -297,27 +297,38 @@ createApiApp<Env>({
 
 ## Extending
 
-| You want                                   | Door                                                                                                                                                      |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Your own routes                            | `routes(app)`, or register on the returned app; `FamilyRoute.handleRequest`                                                                               |
-| Custom verbs (PROPFIND, MKCOL, LOCK, …)    | `routes(app, { hono })`: raw Hono routes at the same slot (see below)                                                                                     |
-| Routes from a shared contract              | `registerContract(app, contract, handlers)`; `schemaFromEndpoint` for a hand-written `FamilyRoute`                                                        |
-| Middleware before / after authentication   | `hooks.beforeAuth` / `hooks.afterAuth` (a handler, or `{ path, handler }`)                                                                                |
-| Another authenticated surface              | `auth: { '/partner/*': apiKeyAuth({ verify }) }`                                                                                                          |
-| Your PAT / HMAC / path-key scheme          | `apiKeyAuth({ verify })` — return a principal or `null`; throw a `ServiceError` for 403                                                                   |
-| Map a verified address to your account     | `accessAuth({ resolveUserId })`                                                                                                                           |
-| Extra trusted origins (Pages, custom host) | `hardening.origin.allowedOrigins` (a list, or `(env) => list`)                                                                                            |
-| Uploads                                    | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes`                                                    |
-| A bigger body on one path                  | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                                                                       |
-| A body ceiling from a binding              | `hardening.maxBodyBytes: (env) => Number(env.MAX_BODY_BYTES)` (or `(env) => ({ default, paths })`), resolved per request; invalid fails closed with a 500 |
-| A non-JSON plane under a guarded prefix    | `hardening.contentType.exclude` / `hardening.origin.exclude` (logged at startup)                                                                          |
-| A webhook handshake that is an empty POST  | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)                                                            |
-| A path a rate-limit rule must not charge   | `rateLimits[].exclude`                                                                                                                                    |
-| Your logger / redacting sink               | `logger: (env, requestId) => createLogger(…, sink)`                                                                                                       |
-| A protocol dialect (Subsonic, WebDAV)      | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                                                                   |
-| More context variables                     | the `V` type parameter                                                                                                                                    |
-| Which paths are `no-store`                 | `sensitivePaths: ['/generate-totp', '/user/', /^\/export\//, (path) => …]` (see below)                                                                    |
-| Diagnose a 5xx in your own log sink        | `errors.reportUnhandled(error, { status, requestId, method, route })`                                                                                     |
+| You want                                             | Door                                                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your own routes                                      | `routes(app)`, or register on the returned app; `FamilyRoute.handleRequest`                                                                               |
+| Custom verbs (PROPFIND, MKCOL, LOCK, …)              | `routes(app, { hono })`: raw Hono routes at the same slot (see below)                                                                                     |
+| Routes from a shared contract                        | `registerContract(app, contract, handlers)`; `schemaFromEndpoint` for a hand-written `FamilyRoute`                                                        |
+| Middleware before / after authentication             | `hooks.beforeAuth` / `hooks.afterAuth` (a handler, or `{ path, handler }`)                                                                                |
+| Another authenticated surface                        | `auth: { '/partner/*': apiKeyAuth({ verify }) }`                                                                                                          |
+| Your PAT / HMAC / path-key scheme                    | `apiKeyAuth({ verify })` — return a principal or `null`; throw a `ServiceError` for 403                                                                   |
+| Map a verified address to your account               | `accessAuth({ resolveUserId })`                                                                                                                           |
+| Extra trusted origins (Pages, custom host)           | `hardening.origin.allowedOrigins` (a list, or `(env) => list`)                                                                                            |
+| Uploads                                              | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes`                                                    |
+| A bigger body on one path                            | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                                                                       |
+| A body ceiling from a binding                        | `hardening.maxBodyBytes: (env) => Number(env.MAX_BODY_BYTES)` (or `(env) => ({ default, paths })`), resolved per request; invalid fails closed with a 500 |
+| A non-JSON plane under a guarded prefix              | `hardening.contentType.exclude` / `hardening.origin.exclude` (logged at startup)                                                                          |
+| A webhook handshake that is an empty POST            | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)                                                            |
+| A path a rate-limit rule must not charge             | `rateLimits[].exclude`                                                                                                                                    |
+| Your logger / redacting sink                         | `logger: (env, requestId) => createLogger(…, sink)`                                                                                                       |
+| A protocol dialect (Subsonic, WebDAV)                | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                                                                   |
+| A per-path error body (an OpenAI-compatible `/v1/*`) | `errors.shapes: [{ match: '/v1/*', toBody: (e) => ({ error: { message: e.message, type: e.type, code: e.code } }) }]`                                     |
+| More context variables                               | the `V` type parameter                                                                                                                                    |
+| Which paths are `no-store`                           | `sensitivePaths: ['/generate-totp', '/user/', /^\/export\//, (path) => …]` (see below)                                                                    |
+| Diagnose a 5xx in your own log sink                  | `errors.reportUnhandled(error, { status, requestId, method, route })`                                                                                     |
+
+### Per-path error shapes (`errors.shapes`)
+
+An OpenAI-compatible gateway must answer `{ error: { message, type, code } }` on `/v1/*` while the SPA's `/user/*` keeps
+`{ Exception }`. `errors.shapes` shapes **only the body**, per path, for the error boundary and for every rejection the
+kit answers directly: the 404, auth, the method / body-size / content-type / origin guards and both rate-limit 429s.
+`toBody` receives `{ status, type, code, message }` (never the raw error); `message` is the exposed 4xx message or the generic
+masked 5xx one. The status, `Allow` / `Retry-After`, redaction and logging are not reachable from a shape. The first
+matching shape wins, a surface-wide `toResponse` wins over a shape, and a `toBody` that throws or returns something
+unserializable falls back to the default envelope.
 
 ### Empty-body handshakes (`allowEmptyBody`)
 

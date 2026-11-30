@@ -14,7 +14,39 @@ import { routePath } from 'hono/route';
 import { CATALOG, NotFoundError, ServiceError } from '@rexezuge/errors';
 import { mapError } from '../ErrorMapper.ts';
 import type { ErrorMapperOptions, MappedError } from '../ErrorMapper.ts';
+import { sensitivePathMatcher } from '../securityHeaders.ts';
+import type { PathMatcher } from '../securityHeaders.ts';
 import type { HttpLogger } from './types.ts';
+
+/**
+ * What a {@link ErrorShape} may see of a failure: the facts the kit has already decided to publish, and nothing
+ * else. `message` is the exposed message of a 4xx or the generic masked one of a 5xx, never a raw 5xx message;
+ * the raw error, its stack and its cause are not reachable from here.
+ */
+interface ShapedError {
+  readonly status: number;
+  /**
+  The taxonomy type (`Unauthorized`, `RateLimited`, ...).
+  */
+  readonly type: string;
+  /**
+  The catalog machine code (`UNAUTHORIZED`), or `null` for a type the catalog does not know.
+  */
+  readonly code: string | null;
+  readonly message: string;
+}
+
+/**
+ * A per-path error dialect for the **body** only: an OpenAI-compatible `/v1/*` gateway answers
+ * `{ error: { message, type, code } }` while the rest of the app keeps the `{ Exception }` envelope. The first
+ * shape whose `match` accepts the request path wins. Status, `Allow` / `Retry-After` headers, masking, redaction
+ * and logging stay the kit's: a shape cannot change them. A `toBody` that throws or returns something that is not
+ * JSON-serializable falls back to the default envelope.
+ */
+interface ErrorShape {
+  match: PathMatcher;
+  toBody(error: ShapedError): unknown;
+}
 
 /**
 What a {@link ErrorBoundaryOptions.reportUnhandled} sink is told about the request, beside the raw error.
@@ -37,6 +69,11 @@ interface UnhandledContext {
  * reach it). A sink that throws is swallowed: reporting must never change the response.
  */
 interface ErrorBoundaryOptions extends ErrorMapperOptions {
+  /**
+   * Per-path body dialects, used by this boundary and by every guard rejection that answers directly (method,
+   * body size, content type, origin, rate limit, auth). A surface-wide `toResponse` still wins over a shape.
+   */
+  shapes?: readonly ErrorShape[];
   reportUnhandled?(error: unknown, context: UnhandledContext): void;
 }
 
@@ -69,6 +106,26 @@ function logMapped(logger: HttpLogger | undefined, mapped: MappedError, fields: 
  * Map, log and answer one failure on a Hono context. Shared by `onError` and
  * `FamilyRoute`, so both produce byte-identical envelopes.
  */
+function shapedBody(shapes: readonly ErrorShape[] | undefined, path: string, mapped: MappedError): string | null {
+  const shape = shapes?.find((entry) => sensitivePathMatcher(entry.match)(path));
+  if (shape === undefined) return null;
+  try {
+    const type = mapped.error.type;
+    const json = JSON.stringify(
+      shape.toBody({
+        status: mapped.status,
+        type,
+        code: CATALOG[type as keyof typeof CATALOG]?.code ?? null,
+        message: mapped.body.Exception.Message,
+      }),
+    );
+    return typeof json === 'string' ? json : null;
+  } catch {
+    // A broken dialect must not turn a mapped failure into a second one: the default envelope answers.
+    return null;
+  }
+}
+
 function respondWithError(c: Context, error: unknown, options: ErrorBoundaryOptions = {}): Response {
   const mapped = mapError(error, options);
   const custom = options.toResponse?.(mapped.error, mapped.status);
@@ -84,7 +141,11 @@ function respondWithError(c: Context, error: unknown, options: ErrorBoundaryOpti
       // A failing sink must not turn a mapped failure into a second one.
     }
   }
-  return custom ?? Response.json(mapped.body, { status: mapped.status, headers: mapped.headers });
+  if (custom !== undefined) return custom;
+  const shaped = shapedBody(options.shapes, c.req.path, mapped);
+  if (shaped !== null)
+    return new Response(shaped, { status: mapped.status, headers: { ...mapped.headers, 'Content-Type': 'application/json' } });
+  return Response.json(mapped.body, { status: mapped.status, headers: mapped.headers });
 }
 
 function createErrorHandler(options: ErrorBoundaryOptions = {}): ErrorHandler {
@@ -92,11 +153,12 @@ function createErrorHandler(options: ErrorBoundaryOptions = {}): ErrorHandler {
 }
 
 /**
-A miss is a `404 NotFound` envelope, never Hono's `404 Not Found` text.
+A miss is a `404 NotFound` envelope, never Hono's `404 Not Found` text. It answers through the same options as
+`onError` (a surface `toResponse`, per-path `shapes`, `headers`), so a miss on a shaped path is shaped too.
 */
-function createNotFoundHandler(): NotFoundHandler {
+function createNotFoundHandler(options: ErrorBoundaryOptions = {}): NotFoundHandler {
   return (c: Context): Response =>
-    respondWithError(c, new NotFoundError(`No route matches ${c.req.method} ${new URL(c.req.url).pathname}.`));
+    respondWithError(c, new NotFoundError(`No route matches ${c.req.method} ${new URL(c.req.url).pathname}.`), options);
 }
 
 /**
@@ -117,4 +179,4 @@ function answerRejection(c: Context, error: unknown): Response {
 }
 
 export { answerRejection, createErrorHandler, createNotFoundHandler, ERROR_OPTIONS_KEY, respondWithError };
-export type { ErrorBoundaryOptions, UnhandledContext };
+export type { ErrorBoundaryOptions, ErrorShape, ShapedError, UnhandledContext };
