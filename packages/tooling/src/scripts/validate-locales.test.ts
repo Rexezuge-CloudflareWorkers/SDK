@@ -49,6 +49,32 @@ describe('validateLocales', () => {
     expect(validateLocales(root).problems).toStrictEqual([]);
   });
 
+  it('ignores test files and anything else that is not a locale bundle in the locales directory', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'locales-'));
+    for (const name of ['en.ts', 'de.ts']) {
+      writeFileSync(path.join(root, name), `const strings = ${JSON.stringify(EN)};\nexport { strings };\n`, 'utf8');
+    }
+    // Would be parsed as a bundle (and fail) if the scan were by extension alone.
+    writeFileSync(path.join(root, 'locales.test.ts'), "import { it } from 'vitest';\nit('x', () => {});\n", 'utf8');
+    writeFileSync(path.join(root, 'de.spec.ts'), "import { it } from 'vitest';\n", 'utf8');
+    writeFileSync(path.join(root, 'en.test.ts'), 'not a bundle', 'utf8');
+    writeFileSync(path.join(root, 'index.ts'), "export * from './en.ts';\n", 'utf8');
+    mkdirSync(path.join(root, '__snapshots__'));
+    mkdirSync(path.join(root, 'helpers'));
+    const report = validateLocales(root);
+    expect(report.locales).toStrictEqual(['de', 'en']);
+    expect(report.problems).toStrictEqual([]);
+  });
+
+  it('ignores test files beside json bundles and directory bundles too', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'locales-'));
+    writeBundles(root, 'en', EN);
+    writeBundles(root, 'de', EN);
+    writeFileSync(path.join(root, 'locales.test.json'), '{ nope', 'utf8');
+    mkdirSync(path.join(root, 'fixtures.test'));
+    expect(validateLocales(root).problems).toStrictEqual([]);
+  });
+
   it('CLI returns 1 with problems and 0 without', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'locales-'));
     writeBundles(root, 'en', EN);

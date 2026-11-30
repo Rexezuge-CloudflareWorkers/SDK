@@ -30,6 +30,10 @@ Every command takes `--cwd <dir>` (the repo; default `.`) and `--help`, exits **
 
 `--dir` defaults to the manifest's `features.d1.migrationsDir` (then `migrations`) for `migrations`, and to `apps/web/src/locales` for `locales`.
 
+### `locales validate` and what counts as a bundle
+
+Only locale bundles are read: a directory or a `.json` / `.ts` file named like a locale tag (`en`, `pt-BR`, `zh-Hans`). `*.test.*` and `*.spec.*` files, `index.ts`, snapshot directories and helpers living beside the bundles are ignored, so a locale-parity test can sit in the locales directory.
+
 ### `prepare-wrangler` template coverage
 
 A `WRANGLER_JSONC` override outlives the template it was copied from, and nothing injects a missing binding at deploy time: the worker deploys with the path that needed the queue, workflow, Durable Object or secret silently dead. So `prepare-wrangler` fails, after the patches and before provisioning anything, when the config does not declare something the template does. Coverage is **presence by identity, never by value**: the binding (or Durable Object `name`, Durable Object migration class, cron, var name, `secrets.required` entry), because a deployment supplies its own ids and domains. A config may declare more than the template. The comparison is generic (any top-level array of `binding`/`name` objects, or object with a `binding`, is covered), so a repo's `scripts/deploy/check-wrangler-coverage.ts` and its `pre-deploy` step can be deleted; error messages name fields and keys, never a value. `rexezuge prepare-wrangler --check` runs only this comparison against the `wrangler.jsonc` on disk (no write, no provisioning, no network).
