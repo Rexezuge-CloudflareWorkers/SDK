@@ -79,7 +79,15 @@ describe('salted HKDF envelope', () => {
 
   it('fails closed on a missing, malformed or wrong-length key, on both directions', async () => {
     const envelope = await encryptSecretSalted('v', key, { info: INFO });
-    for (const bad of [undefined, null, '', '   ', 'not base64!!', bytesToBase64(new Uint8Array(16)), bytesToBase64(new Uint8Array(33))]) {
+    for (const bad of [
+      undefined,
+      null,
+      '',
+      ' '.repeat(3),
+      'not base64!!',
+      bytesToBase64(new Uint8Array(16)),
+      bytesToBase64(new Uint8Array(33)),
+    ]) {
       await expect(encryptSecretSalted('v', bad, { info: INFO })).rejects.toThrow(AesGcmKeyError);
       await expect(decryptSecretSalted(envelope, bad, { info: INFO })).rejects.toThrow(AesGcmKeyError);
     }

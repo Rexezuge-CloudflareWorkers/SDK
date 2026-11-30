@@ -104,7 +104,7 @@ interface HardeningOptions<E> {
 function discardBody(request: Request): void {
   const body = request.body;
   if (body === null || body.locked) return;
-  body.cancel().catch(() => undefined);
+  body.cancel().catch(() => {});
 }
 
 function reject(request: Request, error: Error): never {
@@ -143,7 +143,7 @@ function capGuard(maxBytes: number): MiddlewareHandler {
       if (done) break;
       size += value.byteLength;
       if (size > maxBytes) {
-        await reader.cancel().catch(() => undefined);
+        await reader.cancel().catch(() => {});
         throw new PayloadTooLargeError();
       }
       chunks.push(value);
@@ -205,7 +205,7 @@ async function peekBody(request: Request): Promise<{ empty: boolean; request: Re
   let first = await reader.read();
   // A zero-length chunk is not data; skip to the first byte or the end.
   while (!first.done && first.value.byteLength === 0) first = await reader.read();
-  const release = (): void => void reader.cancel().catch(() => undefined);
+  const release = (): void => void reader.cancel().catch(() => {});
   if (first.done) return { empty: true, request, release };
   const head = first.value;
   const replay = new ReadableStream<Uint8Array>({

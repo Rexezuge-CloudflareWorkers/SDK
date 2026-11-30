@@ -72,7 +72,7 @@ const DEFAULT_SECURITY_SCHEMES: Readonly<Required<DocsSecurity>> = {
 
 const DEFAULT_SECURITY_NAMES: SecurityNames = { access: ['CloudflareAccess'], apiKey: ['ApiKey'] };
 
-const SCHEME_NAME = /^[A-Za-z0-9._-]+$/;
+const SCHEME_NAME = /^[\w.-]+$/i;
 
 const namesByApp = new WeakMap<object, SecurityNames>();
 

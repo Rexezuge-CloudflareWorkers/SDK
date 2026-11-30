@@ -20,23 +20,27 @@ function build(options: ApiAppOptions<Env> = {}): ReturnType<typeof createApiApp
   });
 }
 
-/** A body stream that records whether anyone cancelled it, and what it delivers. */
+/**
+A body stream that records whether anyone cancelled it, and what it delivers.
+*/
 function streamBody(
   chunks: string[],
-  state: { cancelled: boolean } = { cancelled: false },
   hang = false,
-): { body: ReadableStream<Uint8Array>; state: typeof state } {
+  failCancel = false,
+): { body: ReadableStream<Uint8Array>; state: { cancelled: boolean } } {
+  const state = { cancelled: false };
   const encoder = new TextEncoder();
   let index = 0;
   const body = new ReadableStream<Uint8Array>({
     pull(controller): void | Promise<void> {
       const chunk = chunks[index++];
       // A hanging source never finishes by itself: only a cancel ends it, as with a slow or malicious client.
-      if (chunk === undefined) return hang ? new Promise<void>(() => undefined) : controller.close();
-      else controller.enqueue(encoder.encode(chunk));
+      if (chunk === undefined) return hang ? new Promise<void>(() => {}) : controller.close();
+      controller.enqueue(encoder.encode(chunk));
     },
     cancel(): void {
       state.cancelled = true;
+      if (failCancel) throw new Error('cancel failed');
     },
   });
   return { body, state };
@@ -77,7 +81,7 @@ describe('hardening.contentType.allowEmptyBody', () => {
     expect(
       (await app.request(post('/api/webhooks/outlook/notify', { 'content-type': 'text/plain', 'content-length': '5' }, 'hello'))).status,
     ).toBe(415);
-    const lying = streamBody(['', 'payload'], undefined, true);
+    const lying = streamBody(['', 'payload'], true);
     expect(
       (await app.request(post('/api/webhooks/outlook/notify', { 'content-type': 'text/plain', 'content-length': '0' }, lying.body))).status,
     ).toBe(415);
@@ -105,7 +109,7 @@ describe('hardening.contentType.allowEmptyBody', () => {
   });
 
   it('announces the patterns at startup, like exclude', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     build({ hardening: ALLOW });
     expect(warn.mock.calls.flat().join(' ')).toContain(
       'allowEmptyBody: the content-type guard admits an empty body on /api/webhooks/outlook/*',
@@ -162,5 +166,46 @@ describe('guard rejections release the request body (no dangling stream promise)
       routes: (a) => a.post('/api/echo', async (c) => c.json(await c.req.json())),
     }).request(post('/api/echo', { 'content-type': 'application/json' }, body));
     expect(await res.json()).toEqual({ a: 1 });
+  });
+});
+
+describe('a body that refuses to be cancelled', () => {
+  const unhandled: unknown[] = [];
+  const record = (reason: unknown): void => void unhandled.push(reason);
+
+  it('never leaks the failed cancel as an unhandled rejection, whichever guard rejected', async () => {
+    process.on('unhandledRejection', record);
+    const app = build({ hardening: { ...ALLOW, maxBodyBytes: 6 } });
+    const wrongType = streamBody(['x'], true, true);
+    expect((await app.request(post('/api/other', { 'content-type': 'text/plain', 'content-length': '1' }, wrongType.body))).status).toBe(
+      415,
+    );
+    const lying = streamBody(['', 'payload'], true, true);
+    expect(
+      (await app.request(post('/api/webhooks/outlook/notify', { 'content-type': 'text/plain', 'content-length': '0' }, lying.body))).status,
+    ).toBe(415);
+    const oversized = streamBody(['aaaa', 'bbbb'], true, true);
+    expect((await app.request(post('/api/other', { 'content-type': 'application/json' }, oversized.body))).status).toBe(413);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    process.off('unhandledRejection', record);
+    expect(unhandled).toEqual([]);
+  });
+
+  it('propagates a downstream cancel of a replayed (peeked) body to the source', async () => {
+    const source = streamBody(['{"a":', '1}'], true);
+    const app = build({
+      hardening: ALLOW,
+      routes: (a) =>
+        a.post('/api/webhooks/outlook/drop', async (c) => {
+          await c.req.raw.body?.cancel();
+          return c.json({ ok: true });
+        }),
+    });
+    const res = await app.request(
+      post('/api/webhooks/outlook/drop', { 'content-type': 'application/json', 'content-length': '0' }, source.body),
+    );
+    expect(res.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(source.state.cancelled).toBe(true);
   });
 });
