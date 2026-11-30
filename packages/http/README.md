@@ -443,6 +443,19 @@ On a matching path **exactly** those types are accepted and the global `allowed`
 
 Precedence: a registered multipart contract route wins over a rule (on that method and path the guard takes the types the contract declared and ignores `allow`), and a path that is in both a rule and `exclude` is still guarded by the rule. `exclude` keeps working unchanged for what it always did, but reach for `allowByPath` first.
 
+### The body cap streams
+
+A body with no `Content-Length` (or one next to `Transfer-Encoding`) is **counted, never buffered**. The handler receives a pass-through `ReadableStream`: chunks are forwarded as they are pulled and only a running byte total is kept, so a chunked 5 GiB WebDAV upload under a 5 GiB per-path cap costs one chunk of memory, not 5 GiB. Backpressure is preserved (the source is pulled only as fast as the handler or a downstream `fetch` reads).
+
+| Situation | Result |
+| --- | --- |
+| Declared `Content-Length` over the cap | `413` at once, before any read (unchanged fast path) |
+| Body ends, or overflows, inside the first 64 KiB | decided before the handler starts: `413` and the handler never runs, even if it would not have read the body |
+| Overflow later, mid-stream | the stream errors with a `PayloadTooLargeError` and the source is cancelled. A handler that lets it escape (`await request.json()`, a stream copy, a `fetch(url, { body })` that rejects) is answered `413` by the error boundary |
+| Overflow later, and the handler caught the error and answered something else (`500`, `502`, `200`) | the kit replaces that response with the `413` envelope, because the upload was truncated. A response already streaming to the client cannot be replaced; there the connection is cut |
+
+The only bytes held back are the 64 KiB lookahead (a constant, not a buffer that grows), so a handler starts after the first 64 KiB or the whole body has arrived, whichever is smaller. Cancelling uses the same tolerant release as every other guard, so nothing is reported as an unhandled rejection under Node/undici or workerd.
+
 ### Custom verbs, per-path limits and excludes (a WebDAV worker)
 
 `routes(app)` gets chanfana's router, which registers one method per route and rejects `on([…], …)`. The second argument is the raw Hono instance, mounted at the same position, so every guard, limiter, auth step and the error boundary still apply (the routes are just not in the OpenAPI document). The method guard still decides which verbs exist: list the custom ones in `hardening.methods`. A request outside the list is a `405` that carries `Allow: <the configured methods>` (RFC 9110); the header comes from `mapError`, so `FamilyRoute` and `errorResponseFromUnknown` answer it too (`MethodGuardError.allow`). An unregistered method on a registered path is a `404` envelope, not a `405`, because Hono does not distinguish them.
@@ -468,7 +481,7 @@ createApiApp<Env>({
 });
 ```
 
-`maxBodyBytes` caps a declared `Content-Length` and a streamed (chunked) body alike, and the streamed cap replaces the request body, so a JSON body chanfana validates is capped before it is parsed.
+`maxBodyBytes` caps a declared `Content-Length` and a streamed (chunked) body alike, and the streamed cap replaces the request body, so a JSON body chanfana validates is capped before it is parsed. See [The body cap streams](#the-body-cap-streams) for exactly how.
 
 Closed, with no flag: the slot order, the error envelope and its masking, `no-store` on every response of a sensitive path, the CSP
 (strict everywhere, Swagger UI's directory on the docs page only), log redaction (no caught value, message or stack in a log line), `email_verified` enforcement, the origin guard on `/user/*`, the

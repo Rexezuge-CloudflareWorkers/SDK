@@ -24,6 +24,7 @@ import {
 } from '../requestGuards.ts';
 import { sensitivePathMatcher } from '../securityHeaders.ts';
 import type { PathMatcher } from '../securityHeaders.ts';
+import { capBody, discardBody, releaseReader } from './bodyStreams.ts';
 import { answerRejection } from './errorHandler.ts';
 import type { ContentTypePathRule } from './contentTypePaths.ts';
 import type { MultipartRegistry } from './multipart.ts';
@@ -116,36 +117,6 @@ interface HardeningOptions<E> {
 }
 
 /**
- * Release a request body the guard is not going to read. A rejected request leaves its body stream unconsumed (or,
- * for the streaming cap, half-read behind a locked reader); under workerd that dangling stream is torn down after the
- * response is sent and its teardown surfaces as an unhandled rejection, although the right envelope was already
- * answered. Cancelling it ourselves, and swallowing the cancel's own rejection, settles the promise on our side.
- */
-function discardBody(request: Request): void {
-  const body = request.body;
-  if (body === null || body.locked) return;
-  // `cancel()` rejects on an already-closed or errored stream (never throws synchronously): nothing is left to release.
-  body.cancel().catch(() => {});
-}
-
-/**
- * Cancel a reader the guard has already read from, tolerating a stream that is closed, errored or detached.
- *
- * It yields one timer tick first. Under Node's undici a `FormData` body is produced by a `pull()` that is still
- * awaiting its next part when the guard stops reading; cancelling at that instant closes the stream under it, and
- * its `enqueue` then throws "ReadableStream is already closed" as an unhandled rejection that no caller can catch.
- * One tick lets the pending pull land first. workerd is unaffected and pays a sub-millisecond on a rejection only.
- */
-async function releaseReader(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
-  try {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await reader.cancel();
-  } catch {
-    // Already closed, errored or released: the stream is as released as it will get.
-  }
-}
-
-/**
  * Answer a rejection: release the body, then respond through the error boundary. Never throws, so no guard path
  * produces a rejected promise.
  */
@@ -196,7 +167,7 @@ function capGuard(maxBytes: number): MiddlewareHandler {
     const rejection = checkContentLength(request, maxBytes);
     if (rejection) return reject(c, request, rejection);
     // A declared length within the ceiling is trusted only without `Transfer-Encoding`; otherwise the stream is
-    // counted. The body is buffered and replaced, so a body parsed later is capped too.
+    // counted, never buffered (see `bodyStreams.ts`).
     if (request.body === null || (request.headers.has('content-length') && !request.headers.has('transfer-encoding'))) {
       await next();
       return;
@@ -207,29 +178,17 @@ function capGuard(maxBytes: number): MiddlewareHandler {
       await next();
       return;
     }
-    const reader = request.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBytes) {
-        await releaseReader(reader);
-        return answerRejection(c, new PayloadTooLargeError());
-      }
-      chunks.push(value);
-    }
-    c.req.raw = new Request(request, {
-      body: new ReadableStream({
-        start(controller): void {
-          for (const chunk of chunks) controller.enqueue(chunk);
-          controller.close();
-        },
-      }),
-      duplex: 'half',
-    } as RequestInit);
+    const capped = await capBody(request, maxBytes);
+    if (capped.overflow) return answerRejection(c, new PayloadTooLargeError());
+    c.req.raw = capped.request;
     await next();
+    // The handler outlived a mid-stream overflow (it swallowed the stream error, or answered 500 for a failed
+    // downstream fetch): the truth is 413, unless it already said so.
+    if (capped.tripped() && c.res.status !== 413) {
+      // Drop the handler's response first: Hono would otherwise copy its headers (a stale Content-Length) onto the 413.
+      c.res = undefined;
+      answerRejection(c, new PayloadTooLargeError());
+    }
   };
 }
 
