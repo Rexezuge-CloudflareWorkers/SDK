@@ -12,6 +12,7 @@
  * value — so an override can forward it without itself becoming a place where
  * untrusted text reaches a log line.
  */
+import { writeRedactedConsole } from '../redactedConsole.ts';
 
 /**
  * Every boundary that reports an unhandled rejection.
@@ -63,7 +64,7 @@ function reportRedacted(message: string, error: unknown): void {
       }
     }
   }
-  console.error(message, fields);
+  writeRedactedConsole('error', message, fields);
 }
 
 export { BASE_WORKER_MESSAGES, reportRedacted };

@@ -3,6 +3,7 @@ import type { WorkerExecutionContext } from '../base/AbstractEntrypointWorker.ts
 import { assertFinalMembers } from '../base/finalMembers.ts';
 import { createLogger } from '../logger.ts';
 import type { Logger } from '../logger.ts';
+import { writeRedactedConsole } from '../redactedConsole.ts';
 
 /**
 The slice of a platform `Message<Body>` the dispatcher touches.
@@ -160,7 +161,7 @@ abstract class EmailEventsDispatcher<TBody, TParams = TBody> extends AbstractQue
    * caught value can carry message content, so it is dropped by default.
    */
   protected override reportUnhandled(message: string, _error: unknown): void {
-    console.error(message);
+    writeRedactedConsole('error', message);
   }
 
   private async instanceIdFor(queue: string, messageId: string): Promise<string> {

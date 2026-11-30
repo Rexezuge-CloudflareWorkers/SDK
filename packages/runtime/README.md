@@ -180,6 +180,8 @@ const cache = new KvCache(env.CACHE); // fail-soft: reads null, writes false, D1
 await cache.putText('session', 'sess:abc', 'payload', { ttlSeconds: 300 });
 ```
 
+**Logs are redacted by default, in every form and on every default port.** The options form (`{ sink?, redaction? }`) reads `LOG_LEVEL` from `env` exactly like the bare-sink form (default `info`, unknown values `info`). `AbstractScheduledTask`'s default `logger()`, the worker bases' default `reportUnhandled` and `EmailEventsDispatcher`'s default `logger()` / `reportUnhandled` go through the same default redactor; override a port only to be stricter.
+
 **Logs are redacted by default.** `createLogger`'s default sink is `redactingSink(consoleSink)`, built on `createLogRedactor` from `@rexezuge/shared` (also what `@rexezuge/http`'s default request logger uses). It redacts by key and by value, never throws and never mutates what you logged:
 
 - **Keys** (case-insensitive substring, at any depth, in plain objects, arrays, `Error` properties, `Headers` and `Map`): `authorization`, `cookie` (so `set-cookie`), `password`, `secret`, `token`, `api-key`, `access-key`, `private-key`, `session`, `credential`, `signature`. The value under a match is replaced whole with `[REDACTED]`. Over-redaction is deliberate (a field named `tokens` goes too); a leaked secret cannot be taken back.
