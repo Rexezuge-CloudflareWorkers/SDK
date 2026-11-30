@@ -160,7 +160,13 @@ export default ApiWorker;
 | 10  | `afterAuth` hooks       | yours: request scope, audit                                                           |
 | 11  | `routes(app)`           | yours                                                                                 |
 
-Anything that throws — a route, a guard, a hook — reaches `app.onError`, which
+The hardening guards (method, body size, content type, origin) do not throw: they answer
+a rejection directly through the same boundary (`respondWithError`, with your `errors`
+options), so the envelope, log line, `Allow` and `Retry-After` are identical and the
+security headers and request id still apply. No rejected promise is created, which
+matters under workerd (vitest-pool-workers), where one is reported as an unhandled
+rejection even though `onError` answers it. Anything else that throws — a route, an
+auth surface, a hook — reaches `app.onError`, which
 maps it through the kit mapper to the `{Exception:{Type,Message}}` envelope: 4xx
 messages kept, 5xx masked, zod/chanfana validation → 400, a retryable
 `DatabaseError` → 503, a spent D1 allowance → 503 + `Retry-After`. The log line
