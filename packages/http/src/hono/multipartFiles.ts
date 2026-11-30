@@ -4,7 +4,7 @@
  * Every message is static: no part name or value is echoed.
  */
 import { BadRequestError, PayloadTooLargeError, UnsupportedMediaTypeError } from '@rexezuge/errors';
-import { isFilePattern, patternPrefix } from '@rexezuge/contracts';
+import { isActiveContentType, isFilePattern, looksLikeActiveContent, patternPrefix } from '@rexezuge/contracts';
 import type { MultipartFilePattern, MultipartFileSpec } from '@rexezuge/contracts';
 
 type FileSpecs = Readonly<Record<string, MultipartFileSpec>>;
@@ -46,25 +46,35 @@ A well-formed concrete `type/subtype`: what a declared part type must look like 
 const CONCRETE_TYPE = /^[a-z\d][a-z\d!#$&^_.+-]{0,126}\/[a-z\d][a-z\d!#$&^_.+-]{0,126}$/;
 
 /**
- * Whether `declared` (a part's lower-cased type, parameters stripped) is allowed by `mediaTypes`: listed exactly, or
- * inside a listed `family/*`. A wildcard never admits an empty or malformed type, nor the literal `image/*`.
+ * How `declared` (a part's lower-cased type, parameters stripped) is allowed by `mediaTypes`: `'exact'` when listed,
+ * `'family'` when only inside a listed `family/*`, `null` when not. A wildcard never admits an empty or malformed type,
+ * the literal `image/*`, or active content (`ACTIVE_CONTENT_MEDIA_TYPES`, any `+xml`): those only match exactly.
  */
+function mediaTypeMatch(declared: string, mediaTypes: readonly string[]): 'exact' | 'family' | null {
+  if (!CONCRETE_TYPE.test(declared)) return null;
+  if (mediaTypes.includes(declared)) return 'exact';
+  if (isActiveContentType(declared)) return null;
+  return mediaTypes.includes(`${declared.slice(0, declared.indexOf('/'))}/*`) ? 'family' : null;
+}
+
 function mediaTypeAllowed(declared: string, mediaTypes: readonly string[]): boolean {
-  if (!CONCRETE_TYPE.test(declared)) return false;
-  if (mediaTypes.includes(declared)) return true;
-  const family = declared.slice(0, declared.indexOf('/'));
-  return mediaTypes.includes(`${family}/*`);
+  return mediaTypeMatch(declared, mediaTypes) !== null;
 }
 
 async function checkFile(file: File, spec: MultipartFileSpec): Promise<void> {
   if (file.size > spec.maxBytes) throw new PayloadTooLargeError('A file in the request is larger than this endpoint allows.');
   const declared = baseType(file.type);
-  if (!mediaTypeAllowed(declared, spec.mediaTypes)) {
+  const match = mediaTypeMatch(declared, spec.mediaTypes);
+  if (match === null) {
     throw new UnsupportedMediaTypeError('A file in the request has a media type this endpoint does not accept.');
   }
   // Exact or under a wildcard: a type the kit can sniff must match its bytes.
-  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-  if (matchesSignature(declared, head) === false) {
+  const head = new Uint8Array(await file.slice(0, 512).arrayBuffer());
+  if (matchesSignature(declared, head.subarray(0, 16)) === false) {
+    throw new UnsupportedMediaTypeError('A file in the request does not match its declared media type.');
+  }
+  // Admitted only by a family: bytes that read as SVG, HTML or XML are refused whatever the part declares.
+  if (match === 'family' && looksLikeActiveContent(head)) {
     throw new UnsupportedMediaTypeError('A file in the request does not match its declared media type.');
   }
 }
