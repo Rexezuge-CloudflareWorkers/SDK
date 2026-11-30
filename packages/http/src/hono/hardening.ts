@@ -8,10 +8,10 @@
  * `app.onError` and leaves in the same envelope (and with the same security
  * headers and request id) as every other failure.
  */
-import { bodyLimit } from 'hono/body-limit';
 import type { MiddlewareHandler } from 'hono';
 import { PayloadTooLargeError } from '@rexezuge/errors';
 import {
+  isMutatingMethod,
   checkContentLength,
   checkContentType,
   checkMethod,
@@ -60,6 +60,15 @@ interface ContentTypePolicy {
    * visible. There is deliberately no way to switch the guard off.
    */
   exclude?: readonly PathMatcher[];
+  /**
+   * Paths **inside** `paths` where a request with **no body** passes whatever its `Content-Type` (Microsoft Graph's
+   * subscription handshake is an empty `POST` declaring `text/plain`). Narrower than `exclude`: the guard still
+   * runs there, and any non-empty body is checked against `allowed` exactly as elsewhere. Emptiness is established
+   * from the stream, never from the headers alone: `Content-Length: 0` or no `Content-Length` makes the guard read
+   * the first chunk, and a body that turns out to be non-empty is checked (fail closed). Off everywhere by default;
+   * the patterns are logged once at startup.
+   */
+  allowEmptyBody?: readonly PathMatcher[];
 }
 
 /**
@@ -86,10 +95,27 @@ interface HardeningOptions<E> {
   origin?: OriginPolicy<E>;
 }
 
+/**
+ * Release a request body the guard is not going to read. A rejected request leaves its body stream unconsumed (or,
+ * for the streaming cap, half-read behind a locked reader); under workerd that dangling stream is torn down after the
+ * response is sent and its teardown surfaces as an unhandled rejection, although the right envelope was already
+ * answered. Cancelling it ourselves, and swallowing the cancel's own rejection, settles the promise on our side.
+ */
+function discardBody(request: Request): void {
+  const body = request.body;
+  if (body === null || body.locked) return;
+  body.cancel().catch(() => undefined);
+}
+
+function reject(request: Request, error: Error): never {
+  discardBody(request);
+  throw error;
+}
+
 function methodGuard(methods: readonly string[] = DEFAULT_ALLOWED_METHODS): MiddlewareHandler {
   return async (c, next): Promise<void> => {
     const rejection = checkMethod(c.req.method, methods);
-    if (rejection) throw rejection;
+    if (rejection) reject(c.req.raw, rejection);
     await next();
   };
 }
@@ -102,16 +128,36 @@ function assertMaxBytes(maxBytes: number): void {
 
 function capGuard(maxBytes: number): MiddlewareHandler {
   assertMaxBytes(maxBytes);
-  const streamed = bodyLimit({
-    maxSize: maxBytes,
-    onError: (): never => {
-      throw new PayloadTooLargeError();
-    },
-  });
   return async (c, next): Promise<Response | void> => {
-    const rejection = checkContentLength(c.req.raw, maxBytes);
-    if (rejection) throw rejection;
-    return streamed(c, next);
+    const request = c.req.raw;
+    const rejection = checkContentLength(request, maxBytes);
+    if (rejection) reject(request, rejection);
+    // A declared length within the ceiling is trusted only without `Transfer-Encoding`; otherwise the stream is
+    // counted. The body is buffered and replaced, so a body parsed later is capped too.
+    if (request.body === null || (request.headers.has('content-length') && !request.headers.has('transfer-encoding'))) return next();
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new PayloadTooLargeError();
+      }
+      chunks.push(value);
+    }
+    c.req.raw = new Request(request, {
+      body: new ReadableStream({
+        start(controller): void {
+          for (const chunk of chunks) controller.enqueue(chunk);
+          controller.close();
+        },
+      }),
+      duplex: 'half',
+    } as RequestInit);
+    return next();
   };
 }
 
@@ -149,10 +195,61 @@ function describeMatchers(entries: readonly PathMatcher[]): string {
   return entries.map((entry) => (typeof entry === 'function' ? '[predicate]' : String(entry))).join(', ');
 }
 
-function contentTypeGuard(allowed?: readonly string[]): MiddlewareHandler {
+/**
+ * Read ahead to the first chunk to learn whether a body is really empty. Returns the request to keep using: the
+ * original when empty (its body released), or one whose body replays the chunk and the rest of the stream.
+ */
+async function peekBody(request: Request): Promise<{ empty: boolean; request: Request; release: () => void }> {
+  if (request.body === null) return { empty: true, request, release: (): void => undefined };
+  const reader = request.body.getReader();
+  let first = await reader.read();
+  // A zero-length chunk is not data; skip to the first byte or the end.
+  while (!first.done && first.value.byteLength === 0) first = await reader.read();
+  const release = (): void => void reader.cancel().catch(() => undefined);
+  if (first.done) return { empty: true, request, release };
+  const head = first.value;
+  const replay = new ReadableStream<Uint8Array>({
+    start(controller): void {
+      controller.enqueue(head);
+    },
+    async pull(controller): Promise<void> {
+      const next = await reader.read();
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+    cancel: (reason): Promise<void> => reader.cancel(reason),
+  });
+  return { empty: false, request: new Request(request, { body: replay, duplex: 'half' } as RequestInit), release };
+}
+
+function contentTypeGuard(allowed?: readonly string[], allowEmptyBody?: readonly PathMatcher[]): MiddlewareHandler {
+  const emptyOk = allowEmptyBody === undefined || allowEmptyBody.length === 0 ? null : sensitivePathMatcher(...allowEmptyBody);
   return async (c, next): Promise<void> => {
-    const rejection = checkContentType(c.req.raw, allowed);
-    if (rejection) throw rejection;
+    let request = c.req.raw;
+    let release: (() => void) | null = null;
+    if (emptyOk?.(c.req.path) === true && isMutatingMethod(request.method)) {
+      const declared = request.headers.get('content-length')?.trim();
+      // A declared positive length is a body: no peek, the normal check applies.
+      if (declared === undefined || declared === '0') {
+        const peeked = await peekBody(request);
+        if (peeked.empty) {
+          await next();
+          return;
+        }
+        // The header said empty and the stream says otherwise: drop the claim so the check below treats the
+        // body as the body it is.
+        const headers = new Headers(peeked.request.headers);
+        headers.delete('content-length');
+        request = new Request(peeked.request, { headers });
+        release = peeked.release;
+        c.req.raw = request;
+      }
+    }
+    const rejection = checkContentType(request, allowed);
+    if (rejection) {
+      release?.();
+      reject(request, rejection);
+    }
     await next();
   };
 }
@@ -161,7 +258,7 @@ function originGuard<E extends object>(policy: OriginPolicy<E> = {}): Middleware
   return async (c, next): Promise<void> => {
     const allowedOrigins = policy.allowedOrigins === undefined ? [] : resolveFromEnv(policy.allowedOrigins, c.env);
     const rejection = checkOrigin(c.req.raw, { allowedOrigins, allowMissingOrigin: policy.allowMissingOrigin });
-    if (rejection) throw rejection;
+    if (rejection) reject(c.req.raw, rejection);
     await next();
   };
 }

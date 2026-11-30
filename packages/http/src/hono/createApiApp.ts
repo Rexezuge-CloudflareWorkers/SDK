@@ -174,6 +174,10 @@ function logExcludedGuardPaths(hardening: HardeningOptions<never>): void {
   const contentType = hardening.contentType?.exclude ?? [];
   const origin = hardening.origin?.exclude ?? [];
   if (contentType.length > 0) logger.warn(`hardening.contentType.exclude: the content-type guard skips ${describeMatchers(contentType)}`);
+  const emptyBody = hardening.contentType?.allowEmptyBody ?? [];
+  if (emptyBody.length > 0) {
+    logger.warn(`hardening.contentType.allowEmptyBody: the content-type guard admits an empty body on ${describeMatchers(emptyBody)}`);
+  }
   if (origin.length > 0) logger.warn(`hardening.origin.exclude: the origin guard skips ${describeMatchers(origin)}`);
 }
 
@@ -205,7 +209,13 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
   hono.use('*', methodGuard(hardening.methods));
   hono.use('*', bodyLimitGuard(hardening.maxBodyBytes));
   for (const path of hardening.contentType?.paths ?? DEFAULT_CONTENT_TYPE_PATHS) {
-    hono.use(path, unlessExcluded(contentTypeGuard(hardening.contentType?.allowed), hardening.contentType?.exclude));
+    hono.use(
+      path,
+      unlessExcluded(
+        contentTypeGuard(hardening.contentType?.allowed, hardening.contentType?.allowEmptyBody),
+        hardening.contentType?.exclude,
+      ),
+    );
   }
   for (const path of hardening.origin?.paths ?? DEFAULT_ORIGIN_PATHS) {
     hono.use(path, unlessExcluded(originGuard<E>(hardening.origin), hardening.origin?.exclude));
