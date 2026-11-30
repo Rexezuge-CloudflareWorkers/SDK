@@ -35,6 +35,15 @@ export interface ManifestD1 {
   readonly binding: string;
   readonly database: string;
   readonly migrationsDir?: string;
+  /**
+   * The binding predates the UPPER_SNAKE rule and renaming it is a deploy-affecting change (the name is baked into
+   * the deployed Worker's code and bindings). Requires `reason`. `rexezuge doctor` reports it as a WARN.
+   */
+  readonly legacyName?: true;
+  /**
+  Why the legacy name stays. Required with `legacyName`, rejected without it.
+  */
+  readonly reason?: string;
 }
 
 export interface ManifestKv {
@@ -47,6 +56,11 @@ export interface ManifestKv {
   Binding to namespace name, for a namespace that predates the kit's `<worker>-<binding>` convention. Keys must be listed in `bindings`.
   */
   readonly namespaceNames?: Readonly<Record<string, string>>;
+  /**
+   * Binding to the written reason a non-UPPER_SNAKE name stays (see {@link ManifestD1.legacyName}). Keys must be listed in
+   * `bindings`; a binding named here may keep its legacy case, any other must be UPPER_SNAKE.
+   */
+  readonly legacyBindings?: Readonly<Record<string, string>>;
 }
 
 export interface ManifestWeb {

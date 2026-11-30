@@ -111,15 +111,15 @@ repo's layout stays out of its lint config.
 }
 ```
 
-| Field              | Meaning                                                                                                                                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`, `scope`    | Required. `scope` is the npm scope with its `@`; `defineRepoLintConfig` takes it from here when `scope` is not passed.                                                                                                                                                                |
-| `features`         | `d1 {binding, database, migrationsDir?}`, `kv {bindings[], namespaceNames?}`, `web {pages, spaShell, buildScript?, pagesProject?}`, `background`, `backupD1`, `durableObjects[]`, `queues[]`, `workflows[]`, `email`, `android`. Declarative today; scripts and templates key off it. |
-| `layers[]`         | `name`, `dir` (no globs), `mayImport[]` (layer names; `[]` isolates the layer from the whole scope), optional `typeOnly[]`, `package`, `forbid[]` + `forbidMessage`, `http`, `browser`. Replaces the canonical layer table.                                                           |
-| `quality.coverage` | `{lines, branches, functions, statements}`. The default `thresholds` of `defineUnitVitestConfig` / `defineRepoVitestConfig` (an explicit `thresholds` option wins).                                                                                                                   |
-| `quality.godFiles` | `{soft, hard}`, read by `check-god-files`. **May only be lowered**: the validator refuses a value above the family 300 / 400.                                                                                                                                                         |
-| `features.workers` | `[{template, config?}]`: the workers `prepare-wrangler` / `init-secrets` handle. Absent: `apps/api/wrangler.template.jsonc` to `wrangler.jsonc`. Paths are relative to the repo root (not to the template's directory); `config` is unique.                                           |
-| `extensions`       | The open side. One object per owner namespace, free-form, never read by the kit.                                                                                                                                                                                                      |
+| Field              | Meaning                                                                                                                                                                                                                                                                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `scope`    | Required. `scope` is the npm scope with its `@`; `defineRepoLintConfig` takes it from here when `scope` is not passed.                                                                                                                                                                                                       |
+| `features`         | `d1 {binding, database, migrationsDir?, legacyName?, reason?}`, `kv {bindings[], namespaceNames?, legacyBindings?}`, `web {pages, spaShell, buildScript?, pagesProject?}`, `background`, `backupD1`, `durableObjects[]`, `queues[]`, `workflows[]`, `email`, `android`. Declarative today; scripts and templates key off it. |
+| `layers[]`         | `name`, `dir` (no globs), `mayImport[]` (layer names; `[]` isolates the layer from the whole scope), optional `typeOnly[]`, `package`, `forbid[]` + `forbidMessage`, `http`, `browser`. Replaces the canonical layer table.                                                                                                  |
+| `quality.coverage` | `{lines, branches, functions, statements}`. The default `thresholds` of `defineUnitVitestConfig` / `defineRepoVitestConfig` (an explicit `thresholds` option wins).                                                                                                                                                          |
+| `quality.godFiles` | `{soft, hard}`, read by `check-god-files`. **May only be lowered**: the validator refuses a value above the family 300 / 400.                                                                                                                                                                                                |
+| `features.workers` | `[{template, config?}]`: the workers `prepare-wrangler` / `init-secrets` handle. Absent: `apps/api/wrangler.template.jsonc` to `wrangler.jsonc`. Paths are relative to the repo root (not to the template's directory); `config` is unique.                                                                                  |
+| `extensions`       | The open side. One object per owner namespace, free-form, never read by the kit.                                                                                                                                                                                                                                             |
 
 `features.workers` makes the template path manifest-driven: each `{ template, config? }` entry is copied to its `config` (default `wrangler.jsonc`) and
 provisioned in turn, and `init-secrets` visits the same configs. List each `config` in `worker-cd.yml`'s `worker-configs` input so it is deployed too.
@@ -128,6 +128,13 @@ provisioned in turn, and `init-secrets` visits the same configs. List each `conf
 namespace**: a repo without a cache no longer gets a phantom `CACHE`. A placeholder KV id the config itself carries is still resolved. `features.web.buildScript`
 names a **root** `package.json` script that builds the SPA (a wrapper such as `verify:tailwind && build`); CI and CD run `pnpm run <script>` instead of
 `pnpm --filter <scope>/web run build`. `features.web.pagesProject` names the Pages project (else the `CLOUDFLARE_PAGES_PROJECT_NAME` variable, else `<name>-web`).
+
+**Binding names are UPPER_SNAKE.** A repo whose deployed Worker predates the rule cannot rename a binding without a
+deploy-affecting change, so the manifest has a written exception: `features.d1: { binding: 'AccessBridgeDB', database, legacyName: true, reason: '…' }`
+and `features.kv: { bindings: ['AccessBridgeKV'], legacyBindings: { AccessBridgeKV: '…' } }`. The `reason` is required (a
+`legacyName` without one, or a `reason` without `legacyName`, is an error), the name must still be a plain identifier, and an
+exception for a name that is already UPPER_SNAKE is refused. `rexezuge doctor` reports every exception as the WARN
+`manifest.legacy-bindings`; a repo that accepts it silences that check with a written reason in `extensions.doctor.disable`.
 
 The schema is closed: an unknown key is an error with its path (`features.d1.binding: "db" is invalid (an UPPER_SNAKE binding name)`), because a
 typo that is silently ignored is a gate that never ran. Every problem is reported at once.

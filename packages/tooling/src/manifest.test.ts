@@ -157,6 +157,34 @@ describe('validateManifest', () => {
     expect(errorsOf({ ...MINIMAL, features: { kv: { bindings: 'CACHE', namespaceNames: [] } } })).toHaveLength(2);
   });
 
+  it('accepts a legacy binding name only with a written reason, for D1 and KV', () => {
+    const d1 = (extra: object, binding = 'AccessBridgeDB'): string[] =>
+      errorsOf({ ...MINIMAL, features: { d1: { binding, database: 'ab', ...extra } } });
+    expect(d1({ legacyName: true, reason: 'Renaming the binding is a deploy-affecting change for the live worker.' })).toEqual([]);
+    // Without the exception the default rule stands.
+    expect(d1({})).toEqual([expect.stringContaining('features.d1.binding: "AccessBridgeDB" is invalid')]);
+    // The reason is the price: missing, blank, or without legacyName are refused.
+    expect(d1({ legacyName: true })).toEqual([expect.stringContaining('features.d1.reason: must be a non-empty string')]);
+    expect(d1({ legacyName: true, reason: '' })).toEqual([expect.stringContaining('features.d1.reason: must be a non-empty string')]);
+    expect(d1({ reason: 'because' }, 'DB')).toEqual([expect.stringContaining('features.d1.reason: is only meaningful with legacyName')]);
+    expect(d1({ legacyName: false, reason: 'x' })).toEqual(
+      expect.arrayContaining([expect.stringContaining('features.d1.legacyName: must be true')]),
+    );
+    // An exception for a name that needs none is noise; a name that is not even an identifier is still refused.
+    expect(d1({ legacyName: true, reason: 'x' }, 'DB')).toEqual([expect.stringContaining('already UPPER_SNAKE')]);
+    expect(d1({ legacyName: true, reason: 'x' }, 'my-db')).toEqual([expect.stringContaining('is invalid (a binding identifier)')]);
+
+    const kv = (kvValue: object): string[] => errorsOf({ ...MINIMAL, features: { kv: kvValue } });
+    expect(kv({ bindings: ['CACHE', 'AccessBridgeKV'], legacyBindings: { AccessBridgeKV: 'predates the rule; deployed' } })).toEqual([]);
+    expect(kv({ bindings: ['AccessBridgeKV'] })).toEqual([expect.stringContaining('"AccessBridgeKV" is invalid')]);
+    expect(kv({ bindings: ['CACHE'], legacyBindings: { OTHER: 'x' } })).toEqual([expect.stringContaining('OTHER: is not listed')]);
+    expect(kv({ bindings: ['Cache'], legacyBindings: { Cache: '' } })).toEqual([
+      expect.stringContaining('features.kv.legacyBindings.Cache: must be a non-empty string'),
+    ]);
+    expect(kv({ bindings: ['CACHE'], legacyBindings: { CACHE: 'x' } })).toEqual([expect.stringContaining('already UPPER_SNAKE')]);
+    expect(kv({ bindings: [], legacyBindings: [] })).toEqual([expect.stringContaining('legacyBindings: must be an object')]);
+  });
+
   it('validates the SPA build script and the Pages project name', () => {
     const web = (fields: object): string[] => errorsOf({ ...MINIMAL, features: { web: { pages: true, spaShell: false, ...fields } } });
     expect(web({ buildScript: 'build:web', pagesProject: 'my-app-web' })).toEqual([]);

@@ -57,13 +57,43 @@ class Check {
 }
 
 const BINDING_RE = /^[A-Z][A-Z0-9_]*$/;
+/**
+The shape a binding must at least have to be legacy-named: a Workers binding identifier. `legacyName` relaxes the case rule, nothing else.
+*/
+const LEGACY_BINDING_RE = /^[A-Z]\w*$/i;
+
+/**
+ * One binding name: UPPER_SNAKE, or (with a written `reason`) a legacy name that predates the rule. The reason is
+ * the price of the exception, and doctor reports the exception as a WARN until a repo accepts it in writing.
+ */
+function checkBindingName(c: Check, at: string, value: unknown, legacy: boolean, legacyReason: unknown, reasonAt: string): void {
+  if (!legacy) {
+    c.str(at, value, BINDING_RE, 'an UPPER_SNAKE binding name');
+    return;
+  }
+  if (!c.str(reasonAt, legacyReason) || !c.str(at, value, LEGACY_BINDING_RE, 'a binding identifier')) return;
+  if (BINDING_RE.test(value)) c.fail(reasonAt, `${JSON.stringify(value)} is already UPPER_SNAKE: remove the legacy exception`);
+}
 
 function checkKv(c: Check, value: unknown): void {
   const kv = c.obj('features.kv', value);
   if (!kv) return;
-  c.keys('features.kv', kv, ['bindings', 'namespaceNames']);
+  c.keys('features.kv', kv, ['bindings', 'namespaceNames', 'legacyBindings']);
   const bindings = c.strings('features.kv.bindings', kv.bindings) ? kv.bindings : [];
-  for (const binding of bindings) c.str('features.kv.bindings', binding, BINDING_RE, 'an UPPER_SNAKE binding name');
+  const legacy = kv.legacyBindings === undefined ? {} : (c.obj('features.kv.legacyBindings', kv.legacyBindings) ?? {});
+  for (const name of Object.keys(legacy)) {
+    if (!bindings.includes(name)) c.fail(`features.kv.legacyBindings.${name}`, 'is not listed in features.kv.bindings');
+  }
+  for (const binding of bindings) {
+    checkBindingName(
+      c,
+      'features.kv.bindings',
+      binding,
+      Object.hasOwn(legacy, binding),
+      legacy[binding],
+      `features.kv.legacyBindings.${binding}`,
+    );
+  }
   if (kv.namespaceNames === undefined) return;
   const names = c.obj('features.kv.namespaceNames', kv.namespaceNames);
   if (!names) return;
@@ -121,8 +151,13 @@ function checkFeatures(c: Check, value: unknown): void {
   if (features.d1 !== undefined) {
     const d1 = c.obj('features.d1', features.d1);
     if (d1) {
-      c.keys('features.d1', d1, ['binding', 'database', 'migrationsDir']);
-      c.str('features.d1.binding', d1.binding, /^[A-Z][A-Z0-9_]*$/, 'an UPPER_SNAKE binding name');
+      c.keys('features.d1', d1, ['binding', 'database', 'migrationsDir', 'legacyName', 'reason']);
+      if (d1.legacyName !== undefined && d1.legacyName !== true) c.fail('features.d1.legacyName', 'must be true when present');
+      if (d1.legacyName === true) checkBindingName(c, 'features.d1.binding', d1.binding, true, d1.reason, 'features.d1.reason');
+      else {
+        if (d1.reason !== undefined) c.fail('features.d1.reason', 'is only meaningful with legacyName: true');
+        checkBindingName(c, 'features.d1.binding', d1.binding, false, undefined, 'features.d1.reason');
+      }
       c.str('features.d1.database', d1.database);
       if (d1.migrationsDir !== undefined) c.str('features.d1.migrationsDir', d1.migrationsDir);
     }
