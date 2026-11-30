@@ -420,6 +420,27 @@ createApiApp<Env>({
 });
 ```
 
+### Per-path security header narrowing (`securityHeaders.paths`)
+
+A page that needs a stricter policy than the app default (a public share page that loads nothing and may not be framed) says so per path. The rules are **narrow-only** and applied after the defaults:
+
+```ts
+securityHeaders: {
+  paths: [
+    {
+      match: '/share/*',
+      contentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      referrerPolicy: 'no-referrer',
+    },
+  ],
+}
+```
+
+- `referrerPolicy` is one of `no-referrer`, `same-origin`, `strict-origin`, `strict-origin-when-cross-origin`.
+- `contentSecurityPolicy` must contain `default-src` and `frame-ancestors`, each directive once, and must not contain `'unsafe-eval'`, a bare `*`, an `http:` source, or `'unsafe-inline'`, `data:`, `blob:` or a wildcard host in the directive that governs scripts (`script-src`, `script-src-elem`, `script-src-attr`, or `default-src` when `script-src` is absent). No comma, no control character. Anything else throws a `TypeError` at construction.
+- The CSP replaces the default one on an **HTML** response there; the referrer policy applies to any response. The first matching rule wins; other paths are untouched.
+- A `sensitivePaths` match is never weakened. A string rule that overlaps a sensitive entry and carries a CSP, or a referrer weaker than `same-origin`, throws at construction; a `RegExp` or predicate that overlaps at runtime is skipped (only `no-referrer` and `same-origin` apply on a sensitive path, and its CSP is never replaced).
+
 ### Per-path `Cross-Origin-Resource-Policy`
 
 Every response carries `Cross-Origin-Resource-Policy: same-origin`, which blocks a cross-site `<img src>` on a public share link. Relax it per path:

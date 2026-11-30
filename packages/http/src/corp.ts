@@ -96,5 +96,5 @@ function assertCorpPathsAreNotSensitive(options: CrossOriginResourcePolicyOption
   }
 }
 
-export { assertCorpPathsAreNotSensitive, relaxResourcePolicy };
+export { assertCorpPathsAreNotSensitive, relaxResourcePolicy, stringMatchersOverlap };
 export type { CrossOriginResourcePolicyOptions, CrossOriginResourcePolicyValue };
