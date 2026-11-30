@@ -2,7 +2,7 @@
 
 React UI primitives, hooks, and API client for the family SPAs.
 
-Depends on `@rexezuge/errors` (every rejection is a `ServiceError`), `@rexezuge/shared` and `@rexezuge/contracts` (for `createContractClient`). Peer-depends on `react` + `react-dom` 19 — the kit stays version-agnostic and the app owns the renderer — and on `lucide-react` `^1.49`, which three of the converged components use for their glyphs.
+Depends on `@rexezuge/errors` (every rejection is a `ServiceError`), `@rexezuge/shared` and `@rexezuge/contracts` (for `createContractClient`). Peer-depends on `react` + `react-dom` 19 — the kit stays version-agnostic and the app owns the renderer — optionally on `zod` `^4.4.3` (so the app's one copy validates contracts on both ends), and on `lucide-react` `^1.49`, which three of the converged components use for their glyphs.
 
 **Glyphs in, strings out.** No component in this package calls `useTranslation`: every label is a prop, because the app rendering a dialog knows what it says. Icons are the exception — vendoring a glyph's path data freezes it at whatever version was current when it was copied, so `lucide-react` is a peer and the icons come from the app's own copy. `Button` deliberately keeps using this package's own `Spinner` rather than lucide's `Loader2`; chrome is cheap to draw, iconography is not.
 
@@ -72,6 +72,7 @@ function Panel() {
 - **`useSpaLanguage`** — `localStorage`-persisted language with `Accept-Language` default (`DEFAULT_SUPPORTED_LANGUAGES`, `resolveLanguageTag`, `canonicalizeLanguageTag`). Hand the resolved tag to `LanguageSelector`. With a `runtime` (the `createSpaI18n` result) and a `persist` (your `PUT /user/me`) it also loads bundles, reports `status` (`loading` / `ready` / `error`) and `pending`, and `changeLanguage(tag)` runs the load → save → commit flow every local copy hand-rolled, resolving `false` on failure so you show your own notice. `resolveLanguageTag` prefers the region, then the stated or implied script: `zh-HK` and `zh-Hant-TW` resolve to a supported `zh-TW` (they used to land on `zh-CN`).
 - **`useResource(loader, deps, { enabled?, keepDataOnError? })`** — `{ data, error, status, isLoading, reload }`. The loader gets an `AbortSignal` that is aborted on a deps change, `reload` and unmount; only the latest run may set state; `error` is an `Error` (a `ServiceError` from the API client, with `status`); `data` and `error` are `null` when absent.
 - **`useMutation(fn)`** — `{ mutate, mutateAsync, data, error, status, isPending, reset }` for writes. `mutate` never produces an unhandled rejection; `mutateAsync` rethrows. The latest call owns the state; unmount aborts and stops updates.
+- **`CurrentUserGate`** — the shell's session gate over `useCurrentUser` (see below).
 - **`useCurrentUser`** — fetches `CURRENT_USER_PATH` (`/user`), with loading/error states for shell gating.
 
 ## 3. API client
@@ -126,6 +127,22 @@ const { language, changeLanguage, status, pending } = useSpaLanguage({
 ```
 
 Replaces the ten `apps/web/src/i18n.ts` copies. `i18next` and `react-i18next` are **optional peers**, imported only by this subpath; the root barrel never touches them, and the components still take every label as a prop (glyph in, string out). Tag resolution is the kit's `resolveLanguageTag` over `@rexezuge/shared`'s canonicalizer. A supported language with no resource and no loader, or a fallback that is not eager, throws at creation.
+
+### `CurrentUserGate`
+
+```tsx
+import { useCurrentUser } from '@rexezuge/web';
+import { LocalizedCurrentUserGate } from '@rexezuge/web/i18n';
+
+function SpaApp() {
+  const me = useCurrentUser<Me>(client);
+  return <LocalizedCurrentUserGate state={me}>{(user) => <Shell user={user} />}</LocalizedCurrentUserGate>;
+}
+```
+
+The decision table is closed: loading renders the loading state; **only a 401 or 403** renders the sign-in screen (`Unauthorized`); any other error (503, a dropped connection) renders a retry screen whose button calls `reload`; otherwise the children (nodes, or a function of the user). No prop makes a 5xx show the sign-in screen. Open: `renderLoading`, `renderUnauthorized(error)` and `renderError({ error, retry })` slots, and `onAuthenticate`.
+
+The root `CurrentUserGate` takes its `labels` as a prop like every component. `@rexezuge/web/i18n` ships the kit's own labels for all twelve supported locales (`CURRENT_USER_GATE_STRINGS`, `currentUserGateLabels(tag)`, the `useCurrentUserGateLabels()` hook), and `LocalizedCurrentUserGate` is the gate wired to them and to the active i18next language, so an app adds **no locale keys**. Pass `labels={{ retry: '…' }}` to reword part of it.
 
 ## Extending
 

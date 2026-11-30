@@ -118,7 +118,7 @@ repo's layout stays out of its lint config.
 | `layers[]`         | `name`, `dir` (no globs), `mayImport[]` (layer names; `[]` isolates the layer from the whole scope), optional `typeOnly[]`, `package`, `forbid[]` + `forbidMessage`, `http`, `browser`. Replaces the canonical layer table.                                                           |
 | `quality.coverage` | `{lines, branches, functions, statements}`. The default `thresholds` of `defineUnitVitestConfig` / `defineRepoVitestConfig` (an explicit `thresholds` option wins).                                                                                                                   |
 | `quality.godFiles` | `{soft, hard}`, read by `check-god-files`. **May only be lowered**: the validator refuses a value above the family 300 / 400.                                                                                                                                                         |
-| `features.workers` | `[{template, config?}]`: the workers `prepare-wrangler` / `init-secrets` handle. Absent: `apps/api/wrangler.template.jsonc` to `wrangler.jsonc`. Paths are repo-relative; `config` is unique.                                                                                         |
+| `features.workers` | `[{template, config?}]`: the workers `prepare-wrangler` / `init-secrets` handle. Absent: `apps/api/wrangler.template.jsonc` to `wrangler.jsonc`. Paths are relative to the repo root (not to the template's directory); `config` is unique.                                           |
 | `extensions`       | The open side. One object per owner namespace, free-form, never read by the kit.                                                                                                                                                                                                      |
 
 `features.workers` makes the template path manifest-driven: each `{ template, config? }` entry is copied to its `config` (default `wrangler.jsonc`) and
@@ -317,6 +317,16 @@ export default defineWebViteConfig({
 });
 ```
 
+A proxy entry also takes `headers` (static request headers) and `origin: true`, the first-class fix for local
+`/user` mutations being rejected by the worker's origin guard: the dev proxy rewrites `Origin` to the target's origin
+and `Referer` to the same origin (path kept), so the guard sees the worker's own origin. Development only (a build has
+no proxy), and refused for a non-loopback target (`localhost`, `127.0.0.1`, `[::1]`), so it cannot forge the Origin of a
+deployed worker; combining it with an `Origin`/`Referer` entry in `headers` is refused too.
+
+```ts
+proxy: { '/user': { target: 'http://localhost:8787', changeOrigin: true, origin: true } },
+```
+
 `spaShellEmbedPlugin(target)` is the converged body of all eight copies of the
 `spa-shell-embed` plugin, including Edge-Sonic's fix of skipping a build that
 emitted no `dist/index.html` rather than throwing. Paths resolve from the directory
@@ -488,7 +498,7 @@ src/github/
   dependabot.yml                           # weekly; groups kit, toolchain, cloudflare; updates the pnpm catalog
 ```
 
-Each caller is about a dozen lines: its triggers, the permissions the called jobs need, one `uses:` at `@v1` and `secrets: inherit`.
+Each caller is about a dozen lines: its triggers, the permissions the called jobs need, one `uses:` at `@v1` and the secrets the called workflow declares, mapped by name (`secrets: inherit` works only inside the SDK's organization and is not least privilege; see `docs/workflows.md`, "Cross-organization callers").
 `rexezuge sync --write` writes them (replacing a repo's full copy of the same workflow) and a test keeps these files identical to what it writes.
 The composite actions (`setup-env`, `retry-step`) are no longer copied: the reusable workflows call them from the SDK at `@v1`.
 

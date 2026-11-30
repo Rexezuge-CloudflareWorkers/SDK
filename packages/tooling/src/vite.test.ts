@@ -49,6 +49,65 @@ describe('defineWebViteConfig', () => {
     expect(config.server).toMatchObject({ proxy: { '/user': { target: 'http://localhost:8787' } } });
   });
 
+  it('passes static headers through to the proxy entry', () => {
+    const config = defineWebViteConfig({ proxy: { '/api': { target: 'http://localhost:8787', headers: { 'X-Dev': '1' } } } });
+    expect(config.server?.proxy?.['/api']).toMatchObject({ headers: { 'X-Dev': '1' } });
+  });
+
+  it('refuses a header name or value carrying a control character', () => {
+    expect(() => defineWebViteConfig({ proxy: { '/a': { target: 'http://localhost:1', headers: { X: 'a\r\nSet-Cookie: x' } } } })).toThrow(
+      /control character/,
+    );
+  });
+
+  describe('origin', () => {
+    interface Hook {
+      (req: { getHeader: (n: string) => unknown; setHeader: (n: string, v: string) => void }): void;
+    }
+    function run(target: string, requestHeaders: Record<string, string>): Record<string, string> {
+      const entry = defineWebViteConfig({ proxy: { '/user': { target, origin: true } } }).server?.proxy?.['/user'] as {
+        configure: (proxy: { on: (event: string, listener: Hook) => void }) => void;
+        origin?: unknown;
+      };
+      let hook: Hook | undefined;
+      entry.configure({ on: (_event, listener) => (hook = listener) });
+      const headers = { ...requestHeaders };
+      hook?.({ getHeader: (name) => headers[name], setHeader: (name, value) => (headers[name.toLowerCase()] = value) });
+      return headers;
+    }
+
+    it('rewrites Origin and Referer to the worker origin, keeping the Referer path', () => {
+      const headers = run('http://localhost:8787', { origin: 'http://localhost:5173', referer: 'http://localhost:5173/settings?tab=a' });
+      expect(headers['origin']).toBe('http://localhost:8787');
+      expect(headers['referer']).toBe('http://localhost:8787/settings?tab=a');
+    });
+
+    it('sets Origin even when the browser sent none, and leaves an absent Referer absent', () => {
+      const headers = run('http://127.0.0.1:8787/base', {});
+      expect(headers['origin']).toBe('http://127.0.0.1:8787');
+      expect(headers['referer']).toBeUndefined();
+    });
+
+    it('falls back to the origin root for an unparsable Referer', () => {
+      expect(run('http://localhost:8787', { referer: 'not a url' })['referer']).toBe('http://localhost:8787/');
+    });
+
+    it('is not a Vite option: the entry carries a hook, not the flag', () => {
+      const entry = defineWebViteConfig({ proxy: { '/user': { target: 'http://localhost:8787', origin: true } } }).server?.proxy?.['/user'];
+      expect(entry).not.toHaveProperty('origin');
+    });
+
+    it('is refused for a non-loopback target', () => {
+      expect(() => defineWebViteConfig({ proxy: { '/user': { target: 'https://api.example.com', origin: true } } })).toThrow(/loopback/);
+    });
+
+    it('is refused alongside an Origin or Referer header', () => {
+      expect(() =>
+        defineWebViteConfig({ proxy: { '/user': { target: 'http://localhost:8787', origin: true, headers: { Origin: 'x' } } } }),
+      ).toThrow(/origin: true/);
+    });
+  });
+
   it('registers the spa-shell plugin only when a target is given', () => {
     const withShell = defineWebViteConfig({ plugins: [], spaShell: { path: 'apps/api/src/generated/spa-shell.ts' } });
     const without = defineWebViteConfig({ plugins: [] });

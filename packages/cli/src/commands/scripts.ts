@@ -10,7 +10,7 @@ import type { Io } from '../io.ts';
  * so the command changes directory first, then imports.
  */
 export interface ScriptLoaders {
-  prepareWrangler(): Promise<() => unknown>;
+  prepareWrangler(): Promise<(options?: { check?: boolean }) => unknown>;
   initSecrets(): Promise<() => Promise<unknown>>;
 }
 
@@ -32,12 +32,15 @@ async function inRepo(cwd: string, io: Io, label: string, work: () => unknown): 
 
 /**
  * `rexezuge prepare-wrangler`: materialize `wrangler.jsonc` from the template and provision what it names
- * (env: `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON`).
+ * (env: `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON`). The config must cover the template (every
+ * binding, class, cron, var and required secret it declares) or the run fails. `--check` only does that comparison
+ * against the `wrangler.jsonc` on disk: no write, no provisioning, no network.
  */
 export async function prepareWranglerCommand(args: readonly string[], io: Io, loaders: ScriptLoaders = defaultLoaders): Promise<number> {
-  const { cwd, positionals } = parseCommand(args, {} as const);
+  const { cwd, positionals, values } = parseCommand(args, { check: { type: 'boolean' } } as const);
   if (positionals.length > 0) throw new UsageError(`prepare-wrangler takes no arguments, got: ${positionals.join(' ')}`);
-  return inRepo(cwd, io, 'prepare-wrangler', async () => (await loaders.prepareWrangler())());
+  const check = values.check === true;
+  return inRepo(cwd, io, 'prepare-wrangler', async () => (await loaders.prepareWrangler())({ check }));
 }
 
 /**

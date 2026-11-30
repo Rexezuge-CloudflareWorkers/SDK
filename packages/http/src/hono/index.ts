@@ -26,6 +26,9 @@ export type { MaybePromise, RouteResult } from './FamilyRoute.ts';
 export { registerContract, routeFromEndpoint, schemaFromEndpoint } from './contracts.ts';
 export type { ContractHandlers, EndpointHandler, EndpointRoute } from './contracts.ts';
 
+export { DEFAULT_SECURITY_SCHEMES } from './securitySchemes.ts';
+export type { DocsSecurity, SecurityScheme, SurfaceSchemes } from './securitySchemes.ts';
+
 export { accessAuth, apiKeyAuth } from './auth.ts';
 export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiPrincipal, ResolvedUser } from './auth.ts';
 

@@ -62,6 +62,7 @@ import { isEntrypoint } from './lib/entrypoint.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { LOCK_VERSION, readLockFile } from './lib/migrations-lock-format.ts';
 
 /**
 One migration as the lock records it.
@@ -106,6 +107,10 @@ interface MigrationReport {
   The lock as it reads after the run.
   */
   lock: MigrationLockFile | null;
+  /**
+  The lock on disk is the legacy map format: `verify` reports it, a write upgrades it.
+  */
+  legacy?: boolean;
 }
 
 /**
@@ -126,11 +131,6 @@ const NAME_PATTERN = /^(\d{4})_[a-z0-9_]+\.sql$/;
 The squashed-baseline shape. The highest-numbered match is the baseline.
 */
 const SQUASH_PATTERN = /^\d{4}_squash\.sql$/;
-
-/**
-The lock's format version. Bumped only on an incompatible shape change.
-*/
-const LOCK_VERSION = 1;
 
 function sha256Hex(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex');
@@ -216,16 +216,12 @@ function inspectMigrations(migrationsDir: string): MigrationReport {
   }
 
   const lockPath = path.join(migrationsDir, LOCK_NAME);
-  let lock: MigrationLockFile | null = null;
-  if (existsSync(lockPath)) {
-    try {
-      lock = JSON.parse(readFileSync(lockPath, 'utf8')) as MigrationLockFile;
-    } catch {
-      problems.push({ problem: `${LOCK_NAME} is not valid JSON` });
-    }
-  }
+  const read = existsSync(lockPath) ? readLockFile(lockPath, LOCK_NAME) : null;
+  if (read !== null && 'problem' in read) problems.push({ problem: read.problem });
+  const lock = read !== null && 'lock' in read ? read.lock : null;
+  const legacy = read !== null && 'legacy' in read && read.legacy;
 
-  return { files, problems, lock };
+  return { files, problems, lock, ...(legacy && { legacy }) };
 }
 
 /**
@@ -293,6 +289,13 @@ function verifyMigrations(migrationsDir: string, options: { write?: boolean } = 
   // A malformed lock is a finding in its own right, and a `--write` must not
   // overwrite contents it failed to understand.
   if (report.problems.length > 0) {
+    return report;
+  }
+
+  if (options.write !== true && report.legacy === true) {
+    report.problems.push({
+      problem: `${LOCK_NAME} is in the legacy map format — run \`rexezuge migrations lock\` to upgrade it to the kit format (every digest is kept)`,
+    });
     return report;
   }
 
@@ -381,7 +384,7 @@ function verifyMigrationsCli(argv: readonly string[] = process.argv.slice(2)): n
   return 0;
 }
 
-export { inspectMigrations, verifyMigrations, verifyMigrationsCli, LOCK_NAME, LOCK_VERSION };
+export { inspectMigrations, verifyMigrations, verifyMigrationsCli, LOCK_NAME };
 export type { MigrationEntry, MigrationLockFile, MigrationProblem, MigrationReport };
 
 // Run only when this file is the entrypoint.
@@ -394,3 +397,5 @@ export type { MigrationEntry, MigrationLockFile, MigrationProblem, MigrationRepo
 if (isEntrypoint(import.meta.url)) {
   process.exit(verifyMigrationsCli(process.argv.slice(2)));
 }
+
+export { LOCK_VERSION } from './lib/migrations-lock-format.ts';

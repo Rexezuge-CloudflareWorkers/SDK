@@ -15,7 +15,7 @@ Worker, document it at `/docs`, and type the call in the SPA.
 pnpm add @rexezuge/contracts zod
 ```
 
-`zod` 4 is a peer, the same major chanfana 3 uses. It is optional because this
+`zod` 4 is a peer (`^4.4.3`, so your one copy is the one the kit uses; `@rexezuge/http` and `@rexezuge/web` peer on it the same way), the same major chanfana 3 uses. It is optional because this
 package imports nothing from zod at runtime, but you need it to write a schema.
 The package has no runtime dependencies and is framework-free.
 
@@ -114,6 +114,8 @@ both a Worker and a browser.
   authenticated surface, and `500` always. `errors` only adds to that list.
 - **Fail-closed auth on the backend.** An `access`/`apiKey` endpoint answers `401`
   when no auth middleware ran on its path.
+- **OpenAPI security.** `auth` is the only auth fact a contract carries; the backend adapter turns it into the
+  document's `security` and `securitySchemes` (`@rexezuge/http/hono`: defaults and the `docs.security` override).
 
 ## Extending
 

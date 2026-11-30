@@ -5,7 +5,7 @@ import { parse } from 'yaml';
 import { makeRepo } from '../test-support/fixture.ts';
 import { planFor } from './manifest-plan.ts';
 import { loadRepo } from './repo.ts';
-import { callerFile, callersFor, renderCaller, WORKFLOW_REF, WORKFLOW_TAG } from './workflow-callers.ts';
+import { callerFile, callersFor, callerSecrets, renderCaller, WORKFLOW_REF, WORKFLOW_TAG } from './workflow-callers.ts';
 import type { CallerKind } from './workflow-callers.ts';
 
 /**
@@ -18,6 +18,8 @@ const REUSABLE = ['worker-ci', 'worker-cd', 'backup-d1', 'backup-main', 'version
 const KINDS: CallerKind[] = ['ci', 'cd', 'version-update', 'backup-d1', 'backup-main', 'upstream-sync'];
 
 interface Step {
+  name?: string;
+  if?: string;
   uses?: string;
   run?: string;
   env?: Record<string, unknown>;
@@ -25,6 +27,7 @@ interface Step {
 interface Job {
   uses?: string;
   with?: Record<string, unknown>;
+  secrets?: Record<string, string> | string;
   permissions?: Record<string, string>;
   'timeout-minutes'?: number;
   steps?: Step[];
@@ -48,6 +51,8 @@ const stepsOf = (workflow: Workflow): Array<{ job: string; step: Step }> =>
   Object.entries(workflow.jobs).flatMap(([job, body]) => (body.steps ?? []).map((step) => ({ job, step })));
 const inputsOf = (workflow: Workflow): Record<string, Input> =>
   ((workflow.on['workflow_call'] as { inputs?: Record<string, Input> } | null)?.inputs ?? {}) as Record<string, Input>;
+const declaredSecrets = (workflow: Workflow): string[] =>
+  Object.keys((workflow.on['workflow_call'] as { secrets?: Record<string, unknown> } | null)?.secrets ?? {});
 const LEVEL: Record<string, number> = { none: 0, read: 1, write: 2 };
 
 describe('reusable workflows', () => {
@@ -150,7 +155,9 @@ describe('caller templates', () => {
     for (const kind of KINDS) {
       const text = readFileSync(path.join(CALLER_TEMPLATES, callerFile(kind)), 'utf8');
       expect(text, callerFile(kind)).toBe(renderCaller(kind));
-      expect(text.split('\n').filter((line) => line.trim() !== '' && !line.startsWith('#')).length).toBeLessThanOrEqual(22);
+      // ~10 lines of caller, plus its `secrets:` key and one mapping line per secret the kind passes.
+      const budget = 22 + (callerSecrets(kind).length === 0 ? 0 : callerSecrets(kind).length + 1);
+      expect(text.split('\n').filter((line) => line.trim() !== '' && !line.startsWith('#')).length).toBeLessThanOrEqual(budget);
     }
   });
 
@@ -178,14 +185,26 @@ describe('caller templates', () => {
     }
   });
 
-  it('CD triggers on the CI workflow by its name, and every caller passes secrets through', () => {
+  it('CD triggers on the CI workflow by its name', () => {
     const ci = load(path.join(CALLER_TEMPLATES, callerFile('ci')));
     const cd = load(path.join(CALLER_TEMPLATES, callerFile('cd')));
     const name = (parse(readFileSync(path.join(CALLER_TEMPLATES, callerFile('ci')), 'utf8')) as { name: string }).name;
     expect((cd.on['workflow_run'] as { workflows: string[] }).workflows).toStrictEqual([name]);
     expect((ci.on['repository_dispatch'] as { types: string[] }).types).toStrictEqual(['upstream-sync']);
     expect((cd.on['repository_dispatch'] as { types: string[] }).types).toStrictEqual(['upstream-sync']);
-    for (const kind of KINDS) expect(renderCaller(kind)).toContain('secrets: inherit');
+  });
+
+  it('map exactly the secrets their reusable workflow declares, by name, and never inherit', () => {
+    for (const kind of KINDS) {
+      const text = readFileSync(path.join(CALLER_TEMPLATES, callerFile(kind)), 'utf8');
+      expect(text, kind).not.toContain('inherit');
+      const job = Object.values(load(path.join(CALLER_TEMPLATES, callerFile(kind))).jobs)[0] as Job;
+      const called = reusable(/\/([\w-]+)\.yml@/.exec(job.uses ?? '')![1] as string);
+      const mapped = job.secrets === undefined ? [] : Object.keys(job.secrets as Record<string, string>);
+      expect(mapped, kind).toStrictEqual([...callerSecrets(kind)]);
+      expect([...mapped].sort(), kind).toStrictEqual(declaredSecrets(called).sort());
+      for (const name of mapped) expect((job.secrets as Record<string, string>)[name], `${kind} ${name}`).toBe(`\${{ secrets.${name} }}`);
+    }
   });
 
   it('are what a manifest with backupD1 gets from the generator', () => {
@@ -197,6 +216,38 @@ describe('caller templates', () => {
       'backup-main.yml',
       'backup-d1.yml',
     ]);
+  });
+});
+
+describe('reusable workflow secrets', () => {
+  it.each(REUSABLE)('%s declares, optional, every secret it reads except GITHUB_TOKEN', (name) => {
+    const text = readFileSync(path.join(WORKFLOWS, `${name}.yml`), 'utf8');
+    const read = new Set([...text.matchAll(/\bsecrets\.([A-Z][A-Z0-9_]*)\b/g)].map((match) => match[1] as string));
+    read.delete('GITHUB_TOKEN');
+    const workflow = reusable(name);
+    expect(declaredSecrets(workflow).sort(), name).toStrictEqual([...read].sort());
+    const declared = (workflow.on['workflow_call'] as { secrets?: Record<string, { required?: boolean }> } | null)?.secrets ?? {};
+    for (const [secret, spec] of Object.entries(declared)) expect(spec.required, `${name} ${secret}`).toBe(false);
+  });
+
+  it('worker-cd verifies the Cloudflare credentials in plan, after Resolve Trigger and before Checkout, without echoing them', () => {
+    const steps = reusable('worker-cd').jobs['plan']?.steps ?? [];
+    const names = steps.map((step) => step.name);
+    const at = names.indexOf('Verify Cloudflare Credentials');
+    expect(at).toBe(names.indexOf('Resolve Trigger') + 1);
+    expect(at).toBeLessThan(names.indexOf('Checkout Repository'));
+    const step = steps[at] as Step;
+    expect(step.if).toBe("${{ steps.trigger.outputs.deploy == 'true' }}");
+    expect(step.env).toStrictEqual({
+      CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}',
+      CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}',
+    });
+    const run = step.run ?? '';
+    expect(run).not.toMatch(/echo[^\n]*\$\{?CLOUDFLARE_(API_TOKEN|ACCOUNT_ID)/);
+    expect(run).not.toMatch(/set -x/);
+    const annotation = run.split('\n').filter((line) => line.includes('::error'));
+    expect(annotation).toHaveLength(1);
+    expect(annotation[0]).toContain('Missing Cloudflare Credentials');
   });
 });
 

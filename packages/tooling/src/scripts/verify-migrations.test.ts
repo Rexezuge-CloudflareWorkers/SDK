@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -79,5 +80,54 @@ describe('verifyMigrations', () => {
     expect(verifyMigrationsCli([root])).toBe(1);
     expect(verifyMigrationsCli([root, '--write'])).toBe(0);
     expect(verifyMigrationsCli([root])).toBe(0);
+  });
+});
+
+describe('legacy map-format lock', () => {
+  const digestOne = createHash('sha256').update(ONE, 'utf8').digest('hex');
+  const digestTwo = createHash('sha256').update(TWO, 'utf8').digest('hex');
+  function legacyRoot(prefix: string): string {
+    const root = tempMigrations({ '0001_init.sql': ONE, '0002_more.sql': TWO });
+    const map = { '0001_init.sql': `${prefix}${digestOne}`, '0002_more.sql': `${prefix}${digestTwo}` };
+    writeFileSync(path.join(root, LOCK_NAME), JSON.stringify({ version: 1, migrations: map }, null, 2), 'utf8');
+    return root;
+  }
+
+  it('verify fails with a message that names the fix instead of crashing', () => {
+    const report = verifyMigrations(legacyRoot('sha256:'));
+    expect(report.problems).toHaveLength(1);
+    expect(report.problems[0]?.problem).toContain('legacy map format');
+    expect(report.problems[0]?.problem).toContain('rexezuge migrations lock');
+  });
+
+  it.each(['sha256:', ''])('lock upgrades to the kit format and keeps every digest (prefix %j)', (prefix) => {
+    const root = legacyRoot(prefix);
+    const written = verifyMigrations(root, { write: true });
+    expect(written.problems).toStrictEqual([]);
+    const lock = JSON.parse(readFileSync(path.join(root, LOCK_NAME), 'utf8')) as { migrations: unknown };
+    expect(lock.migrations).toStrictEqual([
+      { name: '0001_init.sql', sha256: digestOne },
+      { name: '0002_more.sql', sha256: digestTwo },
+    ]);
+    expect(verifyMigrations(root).problems).toStrictEqual([]);
+  });
+
+  it('lock does not re-bless a file that drifted under the legacy lock', () => {
+    const root = legacyRoot('sha256:');
+    writeFileSync(path.join(root, '0002_more.sql'), 'ALTER TABLE x ADD y;', 'utf8');
+    verifyMigrations(root, { write: true });
+    expect(
+      verifyMigrations(root)
+        .problems.map((p) => p.problem)
+        .join('\n'),
+    ).toContain('changed after locking');
+  });
+
+  it('rejects an unrecognised shape or a malformed digest rather than guessing', () => {
+    const root = tempMigrations({ '0001_init.sql': ONE });
+    writeFileSync(path.join(root, LOCK_NAME), JSON.stringify({ version: 1, migrations: { '0001_init.sql': 'nope' } }), 'utf8');
+    expect(verifyMigrations(root, { write: true }).problems[0]?.problem).toContain('unrecognised shape');
+    writeFileSync(path.join(root, LOCK_NAME), JSON.stringify({ version: 1, migrations: 7 }), 'utf8');
+    expect(verifyMigrations(root).problems[0]?.problem).toContain('unrecognised shape');
   });
 });

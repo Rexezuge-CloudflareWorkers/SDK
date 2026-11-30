@@ -1,3 +1,5 @@
+import { mapCallerSecrets } from '../caller-secrets.ts';
+import { inheritingCallers } from '../doctor/checks/caller-secrets.ts';
 import { WORKFLOW_REF } from '../workflow-callers.ts';
 import { callerFile, callerKindForFile, renderCaller } from '../workflow-callers.ts';
 import type { Repo } from '../repo.ts';
@@ -31,4 +33,15 @@ export function backupMainFix(_repo: Repo, plan: Plan): void {
   const target = `.github/workflows/${callerFile('backup-main')}`;
   if (plan.read(target) !== null) return;
   plan.write(target, renderCaller('backup-main'), 'caller of backup-main (secrets-gated)');
+}
+
+/**
+ * Convert every caller that passes `secrets: inherit` to an explicit mapping, editing only the secrets lines so the
+ * caller's own `with:` inputs and comments survive (unlike {@link workflowFixes}, which replaces a non-caller outright).
+ */
+export function callerSecretsFix(repo: Repo, plan: Plan): void {
+  for (const file of inheritingCallers(repo)) {
+    const text = plan.read(file);
+    if (text !== null) plan.write(file, mapCallerSecrets(text), 'map secrets explicitly instead of `secrets: inherit`');
+  }
 }

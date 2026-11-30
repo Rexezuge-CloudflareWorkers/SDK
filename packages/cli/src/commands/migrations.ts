@@ -35,7 +35,7 @@ export function migrationsCommand(args: readonly string[], io: Io): number {
   } else if (ok) {
     io.out(
       write
-        ? `wrote ${path.join(dir, LOCK_NAME)} (${report.files.length} migration(s) recorded)`
+        ? `wrote ${path.join(dir, LOCK_NAME)} (${report.files.length} migration(s) recorded)${written?.legacy === true ? '; upgraded the legacy map-format lock, every digest kept' : ''}`
         : `Migration validation passed (${report.files.length} files, lock in sync).`,
     );
   } else {

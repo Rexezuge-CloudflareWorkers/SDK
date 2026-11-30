@@ -5,13 +5,17 @@
 #   jobs:
 #     backup:
 #       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/backup-d1.yml@v1
-#       secrets: inherit
+#       secrets:
+#         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+#         CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+#         BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+#         # ...and each destination secret below that you use
 #
 # Export, then encrypt (compress, then AES-256-GCM; fail-closed without a key), then upload to every configured
 # destination. Nothing configured means every upload job skips and the repository stays green; a destination with
 # no encryption key fails the run rather than uploading plaintext. All the logic is `rexezuge backup d1 <step>`.
 #
-# Secrets (pass with `secrets: inherit`):
+# Secrets (declared `required: false`; map them by name, or `secrets: inherit` inside the SDK's organization or enterprise):
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID        required for the export.
 #   BACKUP_ENCRYPTION_KEY                              required once any destination is configured (base64, 32 bytes).
 #   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_BUCKET  S3 destination; S3_ENDPOINT and S3_REGION are optional.
@@ -21,6 +25,21 @@ name: Backup D1
 
 on:
   workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN: { required: false }
+      CLOUDFLARE_ACCOUNT_ID: { required: false }
+      BACKUP_ENCRYPTION_KEY: { required: false }
+      S3_ACCESS_KEY_ID: { required: false }
+      S3_SECRET_ACCESS_KEY: { required: false }
+      S3_BUCKET: { required: false }
+      S3_ENDPOINT: { required: false }
+      S3_REGION: { required: false }
+      WEBDAV_URL: { required: false }
+      WEBDAV_USER: { required: false }
+      WEBDAV_PASSWORD: { required: false }
+      WEBDAV_VENDOR: { required: false }
+      WEBDAV_BASE_PATH: { required: false }
+      BACKUP_RETENTION_DAYS: { required: false }
     inputs:
       node-version:
         description: Node.js version for every job.

@@ -7,6 +7,11 @@ on:
   # Reusable: a consumer's caller sets its own triggers. This file serves both roles, so it uses no composite
   # action (a relative `./` path resolves against the caller's repository when called from another repo).
   workflow_call:
+    secrets:
+      BACKUP_REPO_AZURE_DEVOPS_SSH_KEY: { required: false }
+      BACKUP_REPO_AZURE_DEVOPS_REPO_URL: { required: false }
+      BACKUP_REPO_GITLAB_SSH_KEY: { required: false }
+      BACKUP_REPO_GITLAB_REPO_URL: { required: false }
   push:
     branches:
       - main

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -81,6 +82,22 @@ describe('rexezuge command line', () => {
     expect((await invoke(['migrations', 'lock', '--cwd', root])).code).toBe(1);
     expect((await invoke(['migrations', 'bogus', '--cwd', root])).err).toContain('usage');
     expect((await invoke(['migrations', 'verify', '--dir', 'elsewhere', '--cwd', root])).code).toBe(1);
+  });
+
+  it('migrations lock upgrades a legacy map-format lock and verify points at lock', async () => {
+    const digest = createHash('sha256').update('CREATE TABLE t (id TEXT);\n', 'utf8').digest('hex');
+    const root = makeRepo({
+      ...withoutFiles(conformantFiles(), ['migrations/migrations.lock.json']),
+      'migrations/migrations.lock.json': JSON.stringify({ version: 1, migrations: { '0001_init.sql': `sha256:${digest}` } }),
+    });
+    const verified = await invoke(['migrations', 'verify', '--cwd', root]);
+    expect(verified.code).toBe(1);
+    expect(verified.err).toContain('rexezuge migrations lock');
+    expect(verified.err).not.toContain('is not a function');
+    const locked = await invoke(['migrations', 'lock', '--cwd', root]);
+    expect(locked.out).toContain('upgraded the legacy map-format lock');
+    const lock = JSON.parse(readFileSync(path.join(root, 'migrations/migrations.lock.json'), 'utf8')) as { migrations: unknown };
+    expect(Array.isArray(lock.migrations)).toBe(true);
   });
 
   it('migrations add-identity writes the next numbered identity migration', async () => {
@@ -187,7 +204,7 @@ describe('rexezuge command line', () => {
     const root = makeRepo({ 'package.json': '{}' });
     const cwd = process.cwd();
     const seen: string[] = [];
-    const prepare = vi.fn(() => seen.push(process.cwd()));
+    const prepare = vi.fn((_options?: { check?: boolean }) => seen.push(process.cwd()));
     const init = vi.fn(() => {
       seen.push(process.cwd());
       return Promise.resolve();
@@ -195,6 +212,10 @@ describe('rexezuge command line', () => {
     const loaders = { prepareWrangler: () => Promise.resolve(prepare), initSecrets: () => Promise.resolve(init) };
     try {
       expect((await invoke(['prepare-wrangler', '--cwd', root], { loaders })).code).toBe(0);
+      expect(prepare).toHaveBeenLastCalledWith({ check: false });
+      expect((await invoke(['prepare-wrangler', '--check', '--cwd', root], { loaders })).code).toBe(0);
+      expect(prepare).toHaveBeenLastCalledWith({ check: true });
+      seen.pop();
       expect((await invoke(['init-secrets', '--cwd', root], { loaders })).code).toBe(0);
       expect(seen.map((dir) => path.basename(dir))).toEqual([path.basename(root), path.basename(root)]);
       const failing = { ...loaders, initSecrets: () => Promise.resolve(() => Promise.reject(new Error('no wrangler.jsonc'))) };

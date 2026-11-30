@@ -316,6 +316,22 @@ function layouts(shape: LocaleShape): Array<'dir' | 'file' | 'module'> {
 }
 
 /**
+ * What a locale tag looks like (`en`, `pt-BR`, `zh-Hans-CN`): a 2-3 letter language, then subtags. Anything else in
+ * the locales directory (`index.ts`, `__snapshots__`, `helpers`) is not a bundle and is never parsed as one.
+ */
+const LOCALE_TAG = /^[A-Z]{2,3}(?:[-_][A-Z0-9]{2,8})*$/i;
+
+/**
+ * Test files that live beside the bundles (`locales.test.ts`, `en.spec.ts`) are never bundles, stated as its own
+ * rule rather than left to the tag pattern, so the intent survives a loosened pattern.
+ */
+const TEST_FILE = /\.(?:test|spec)\.[^.]+$/;
+
+function isBundleName(name: string): boolean {
+  return !TEST_FILE.test(name) && LOCALE_TAG.test(name.replace(/\.[^.]+$/, ''));
+}
+
+/**
 The tags on disk, in whichever layouts `shape` covers.
 */
 function tagsOnDisk(localesDir: string, shape: LocaleShape): string[] {
@@ -323,7 +339,7 @@ function tagsOnDisk(localesDir: string, shape: LocaleShape): string[] {
   if (layouts(shape).includes('dir')) {
     tags.push(
       ...readdirSync(localesDir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
+        .filter((entry) => entry.isDirectory() && LOCALE_TAG.test(entry.name))
         .map((entry) => entry.name),
     );
   }
@@ -332,7 +348,7 @@ function tagsOnDisk(localesDir: string, shape: LocaleShape): string[] {
     const extension = FLAT_EXTENSION[layout];
     tags.push(
       ...readdirSync(localesDir)
-        .filter((name) => name.endsWith(`.${extension}`))
+        .filter((name) => name.endsWith(`.${extension}`) && isBundleName(name))
         .map((name) => name.slice(0, -extension.length - 1)),
     );
   }

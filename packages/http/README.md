@@ -24,7 +24,7 @@ It has two entry points:
   `FamilyRoute`, `accessAuth` / `apiKeyAuth` and the hardening middleware.
   Everything that imports `hono` or `chanfana` lives here, and nowhere else.
 
-`hono` and `chanfana` are **optional peer dependencies**: not needed for the root
+`zod` (`^4.4.3`) is an optional peer too, so the app's single copy is the one `chanfana` and the contracts share (a second copy means duplicate module state: schemas from one fail `instanceof` checks in the other). `hono` and `chanfana` are **optional peer dependencies**: not needed for the root
 barrel, **required if you import `@rexezuge/http/hono`**. The app brings its own
 copy, and this package never pins or duplicates it. The only third-party runtime
 dependency is `jose` (Cloudflare Access JWT verification).
@@ -232,6 +232,32 @@ createApiApp<Env>({
   (`MaybePromise`), so a handler with nothing to await need not be `async`.
 - **Fail-closed auth:** an `access`/`apiKey` endpoint answers `401` when no auth
   middleware set `AuthenticatedUserId` on its path.
+- **OpenAPI `security`:** an `access`/`apiKey` endpoint's `auth` emits `security` and `createApiApp` registers the
+  matching `components.securitySchemes` (a `public` endpoint emits none). Defaults: `access` is `CloudflareAccess`, an
+  `apiKey` scheme in the `Cf-Access-Jwt-Assertion` header (what `accessAuth` reads); `apiKey` is `ApiKey`, an HTTP
+  bearer token. `docs.security` replaces a surface's schemes by name; they are alternatives, and an endpoint accepts
+  any one. This documents the call and drives Swagger UI's Authorize button; it never replaces the fail-closed `401`.
+  A hand-written route can reference the same names in its own `security`.
+
+  ```ts
+  createApiApp<Env>({
+    docs: {
+      info: { title: 'My API', version: '1' },
+      security: {
+        access: {
+          CloudflareAccess: { type: 'apiKey', in: 'header', name: 'Cf-Access-Jwt-Assertion' },
+          CloudflareAccessCookie: { type: 'apiKey', in: 'cookie', name: 'CF_Authorization' },
+        },
+        // OpenAPI cannot put an apiKey in a path segment: document the :api_key path parameter itself and say so.
+        apiKey: {
+          ApiKeyInPath: { type: 'apiKey', in: 'header', name: 'X-Api-Key', description: 'The key is the api_key path segment.' },
+        },
+      },
+    },
+    routes: (app) => registerContract(app, contract, handlers),
+  });
+  ```
+
 - `http` depends on `contracts` (framework-free, zod as types only). The adapter
   is in `/hono` because it needs chanfana, so the root barrel stays
   framework-free and the layer order stays `contracts` → `http` → `web`.
@@ -251,12 +277,21 @@ createApiApp<Env>({
 | Uploads                                    | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes` |
 | A bigger body on one path                  | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                    |
 | A non-JSON plane under a guarded prefix    | `hardening.contentType.exclude` / `hardening.origin.exclude` (logged at startup)                       |
+| A webhook handshake that is an empty POST  | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)         |
 | A path a rate-limit rule must not charge   | `rateLimits[].exclude`                                                                                 |
 | Your logger / redacting sink               | `logger: (env, requestId) => createLogger(…, sink)`                                                    |
 | A protocol dialect (Subsonic, WebDAV)      | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                |
 | More context variables                     | the `V` type parameter                                                                                 |
 | Which paths are `no-store`                 | `sensitivePaths: ['/generate-totp', '/user/', /^\/export\//, (path) => …]` (see below)                 |
 | Diagnose a 5xx in your own log sink        | `errors.reportUnhandled(error, { status, requestId, method, route })`                                  |
+
+### Empty-body handshakes (`allowEmptyBody`)
+
+Microsoft Graph validates a webhook with an empty `POST` declaring `Content-Type: text/plain`, sometimes without `Content-Length`. Rather than `exclude` the whole path from the content-type guard, list it in `hardening.contentType.allowEmptyBody` (same matchers as `exclude`): on those paths only, a request with **no body** passes whatever its type, and the guard stays on for everything else. Emptiness is read from the stream, never trusted from the header: `Content-Length: 0` or no `Content-Length` makes the guard read the first chunk, and a body that turns out to be non-empty is checked against `allowed` like any other (a `Content-Length: 0` claim is dropped, the stream replayed to the route intact). It is never on by default and the patterns are logged at startup.
+
+### Rejected requests release their body
+
+A guard rejection (403 origin, 415 content type, 413 body size, 405 method) cancels the request body it will not read, and the streaming size cap cancels the reader it stops at, instead of the stream being left dangling. Under `vitest-pool-workers` (workerd) an abandoned body stream surfaces its teardown as an unhandled rejection after the correct envelope was answered; a consumer's `onUnhandledError` filter for 4xx `ServiceError`s can be removed once on this version. The body-size stream cap is now the kit's own (it no longer wraps Hono's `bodyLimit`).
 
 ### Custom verbs, per-path limits and excludes (a WebDAV worker)
 

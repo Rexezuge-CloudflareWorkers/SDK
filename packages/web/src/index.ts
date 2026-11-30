@@ -146,6 +146,8 @@ export type { LanguageRuntime, LanguageStatus, LanguageTag, UseSpaLanguageOption
 export { useMutation, useResource } from './useResource.ts';
 export type { MutationState, MutationStatus, ResourceState, ResourceStatus, UseResourceOptions } from './useResource.ts';
 
+export { CurrentUserGate, isUnauthorizedError } from './CurrentUserGate.tsx';
+export type { CurrentUserGateLabels, CurrentUserGateProps, CurrentUserGateState } from './CurrentUserGate.tsx';
 export { CURRENT_USER_PATH, useCurrentUser } from './useCurrentUser.ts';
 export type { CurrentUser, UseCurrentUserOptions, UseCurrentUserResult } from './useCurrentUser.ts';
 

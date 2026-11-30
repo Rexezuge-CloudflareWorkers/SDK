@@ -35,25 +35,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { defineConfig, type Plugin, type ViteUserConfig } from 'vitest/config';
 import { asVitePlugins } from './plugin-option.ts';
 import type { PluginOption } from './plugin-option.ts';
-
-/**
- * One dev-server proxy entry, as Vite's `server.proxy` accepts it.
- */
-export interface ProxyEntry {
-  readonly target: string;
-  readonly changeOrigin?: boolean;
-  readonly bypass?: (request: { headers: Record<string, string | string[] | undefined> }) => string | undefined;
-  /**
-   * Proxy WebSocket upgrades on this path.
-   *
-   * Vite's `server.proxy` needs `ws: true` for an entry that carries a
-   * WebSocket, and the entry has no other way to say so: without it the
-   * handshake is proxied as an ordinary request and the socket never opens.
-   * A consumer with a live-update or realtime endpoint therefore could not
-   * express its dev proxy through this table at all.
-   */
-  readonly ws?: boolean;
-}
+import { toViteProxyEntry } from './vite-proxy.ts';
+import type { ProxyEntry } from './vite-proxy.ts';
 
 /**
  * Where the SPA's built `index.html` is copied to, and under what module name.
@@ -245,10 +228,16 @@ export function defineWebViteConfig(options: WebViteConfigOptions = {}): ViteUse
 
   return defineConfig({
     ...(plugins.length > 0 && { plugins: asVitePlugins(plugins) }),
-    ...(options.proxy !== undefined && { server: { proxy: { ...options.proxy } } }),
+    ...(options.proxy !== undefined && {
+      server: {
+        proxy: Object.fromEntries(Object.entries(options.proxy).map(([prefix, entry]) => [prefix, toViteProxyEntry(prefix, entry)])),
+      },
+    }),
     build: {
       outDir: options.outDir ?? 'dist',
       emptyOutDir: true,
     },
   });
 }
+
+export { type ProxyEntry } from './vite-proxy.ts';
