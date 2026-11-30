@@ -74,6 +74,12 @@ const CATALOG = {
     defaultMessage: 'The request payload format is not supported by this resource.',
     expose: true,
   },
+  UpgradeRequired: {
+    status: 426,
+    code: 'UPGRADE_REQUIRED',
+    defaultMessage: 'The client must switch to a different protocol or version to use this resource.',
+    expose: true,
+  },
   RateLimited: {
     status: 429,
     code: 'RATE_LIMITED',

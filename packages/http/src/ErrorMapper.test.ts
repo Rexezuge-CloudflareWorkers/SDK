@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DatabaseError, NotFoundError, RateLimitedError, ServiceError } from '@rexezuge/errors';
+import { DatabaseError, NotFoundError, RateLimitedError, ServiceError, UpgradeRequiredError } from '@rexezuge/errors';
 import { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, toServiceError, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
 import { errorResponses, exceptionResponse } from './openApiErrors.ts';
 
@@ -45,6 +45,12 @@ describe('toErrorResponse', () => {
   it('preserves a 429 rather than flattening it to 500', () => {
     // A client that is told "slow down" but reads a 500 retries immediately.
     expect(toErrorResponse(new RateLimitedError(), json).status).toBe(429);
+  });
+
+  it('maps an UpgradeRequiredError to a 426 with its message exposed', async () => {
+    const response = toErrorResponse(new UpgradeRequiredError('Use the new client.'), json);
+    expect(response.status).toBe(426);
+    expect(await response.json()).toEqual({ Exception: { Type: 'UpgradeRequired', Message: 'Use the new client.' } });
   });
 
   it('attaches headers the caller declared for the status', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DatabaseError, InternalServerError, NotFoundError, ServiceError, UnauthorizedError } from '@rexezuge/errors';
+import { DatabaseError, InternalServerError, NotFoundError, ServiceError, UnauthorizedError, UpgradeRequiredError } from '@rexezuge/errors';
 import { buildQuery, createApiClient, HttpStatusError, MAX_ERROR_MESSAGE_LENGTH, serviceErrorFromResponse } from './api.ts';
 import type { FetchFn } from './api.ts';
 
@@ -307,6 +307,14 @@ describe('serviceErrorFromResponse', () => {
     const proto = await serviceErrorFromResponse(jsonResponse({ Exception: { Type: 'constructor' } }, 418));
     expect(proto).toBeInstanceOf(HttpStatusError);
     expect(proto.type).toBe('constructor');
+  });
+
+  it('decodes a 426 by its Type and by its status to UpgradeRequiredError', async () => {
+    const byType = await serviceErrorFromResponse(jsonResponse({ Exception: { Type: 'UpgradeRequired', Message: 'm' } }, 426));
+    expect(byType).toBeInstanceOf(UpgradeRequiredError);
+    const byStatus = await serviceErrorFromResponse(textResponse('', 426));
+    expect(byStatus).toBeInstanceOf(UpgradeRequiredError);
+    expect(byStatus.status).toBe(426);
   });
 
   it('honours maxErrorMessageLength', async () => {

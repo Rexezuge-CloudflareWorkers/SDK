@@ -16,6 +16,7 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
   UnsupportedMediaTypeError,
+  UpgradeRequiredError,
 } from '@rexezuge/errors';
 import { D1_BOOKMARK_HEADER, resolveBookmarkStore } from './bookmarks.ts';
 import type { BookmarkStore } from './bookmarks.ts';
@@ -175,6 +176,7 @@ const HTTP_ERROR_CLASSES: Readonly<Record<number, ErrorClass>> = {
   412: PreconditionFailedError,
   413: PayloadTooLargeError,
   415: UnsupportedMediaTypeError,
+  426: UpgradeRequiredError,
   429: RateLimitedError,
   500: InternalServerError,
   501: NotImplementedError,
@@ -196,6 +198,7 @@ const TYPE_ERROR_CLASSES: Readonly<Record<string, ErrorClass>> = {
   PreconditionFailed: PreconditionFailedError,
   PayloadTooLarge: PayloadTooLargeError,
   UnsupportedMediaType: UnsupportedMediaTypeError,
+  UpgradeRequired: UpgradeRequiredError,
   RateLimited: RateLimitedError,
   InternalServerError,
   [INTERNAL_ERROR_TYPE]: InternalServerError,
