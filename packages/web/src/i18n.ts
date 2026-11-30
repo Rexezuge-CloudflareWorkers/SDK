@@ -45,7 +45,13 @@
  */
 import i18next from 'i18next';
 import type { i18n as I18nInstance, InitOptions, TFunction } from 'i18next';
-import { initReactI18next } from 'react-i18next';
+import { createElement } from 'react';
+import type { ReactElement } from 'react';
+import { initReactI18next, useTranslation } from 'react-i18next';
+import { CurrentUserGate } from './CurrentUserGate.tsx';
+import type { CurrentUserGateLabels, CurrentUserGateProps } from './CurrentUserGate.tsx';
+import { CURRENT_USER_GATE_STRINGS, currentUserGateLabels } from './currentUserGateStrings.ts';
+import type { GateLocale } from './currentUserGateStrings.ts';
 import type { LanguageTag } from '@rexezuge/shared';
 import { detectLanguage, resolveLanguageTag } from './language.ts';
 
@@ -262,5 +268,39 @@ function createSpaI18n<const T extends LanguageTag>(options: CreateSpaI18nOption
   };
 }
 
-export { bundlesByTag, createSpaI18n };
-export type { BundleLoader, CreateSpaI18nOptions, SpaI18n, TranslationBundle };
+/**
+ * The gate's kit-owned labels in the language i18next is currently using; re-renders on a language change. An app
+ * that already runs `createSpaI18n` adds no locale keys for the session gate.
+ */
+function useCurrentUserGateLabels(): Readonly<CurrentUserGateLabels> {
+  const { i18n } = useTranslation();
+  return currentUserGateLabels(i18n.resolvedLanguage ?? i18n.language);
+}
+
+/**
+ * `CurrentUserGate` with the kit's own localized labels:
+ *
+ * ```tsx
+ * const me = useCurrentUser<Me>(client);
+ * return <LocalizedCurrentUserGate state={me}>{(user) => <Shell user={user} />}</LocalizedCurrentUserGate>;
+ * ```
+ *
+ * `labels` may override any subset (an app that rewords the retry button); the rest stay the kit's.
+ */
+function LocalizedCurrentUserGate<TUser>({
+  labels,
+  ...props
+}: Omit<CurrentUserGateProps<TUser>, 'labels'> & { labels?: Partial<CurrentUserGateLabels> }): ReactElement {
+  const kit = useCurrentUserGateLabels();
+  return createElement(CurrentUserGate<TUser>, { ...props, labels: { ...kit, ...labels } });
+}
+
+export {
+  bundlesByTag,
+  createSpaI18n,
+  CURRENT_USER_GATE_STRINGS,
+  currentUserGateLabels,
+  LocalizedCurrentUserGate,
+  useCurrentUserGateLabels,
+};
+export type { BundleLoader, CreateSpaI18nOptions, GateLocale, SpaI18n, TranslationBundle };
