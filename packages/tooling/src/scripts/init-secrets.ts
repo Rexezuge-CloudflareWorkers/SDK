@@ -41,6 +41,13 @@
  * `scripts/prepare-wrangler-config.ts` first. Fails rather than skipping when the
  * config is missing, because a step reporting "Secret initialization complete"
  * having created nothing is worse than a named error.
+ *
+ * A config that declares **no** `secrets_store_secrets` entries is a different
+ * case: the repo simply has no Secrets Store bindings, which is normal — a fresh
+ * `create-worker` scaffold is one. CD runs this step unconditionally, so treating
+ * "none declared" as a failure would make every such repo undeployable. It is a
+ * named no-op instead; a missing or malformed config, a binding without a store or
+ * secret name, and an unknown generator still fail.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -238,7 +245,11 @@ export async function main(): Promise<void> {
   let planned = 0;
   for (const worker of workers) planned += await withWranglerPaths(worker, initializeOne);
   if (planned === 0) {
-    throw new Error('wrangler.jsonc declares no secrets_store_secrets entries, so there is nothing to initialize.');
+    // A repo without Secrets Store bindings is normal, not broken. Say what happened
+    // rather than claiming "complete": the notice names the reason, and CD still
+    // runs the step unconditionally.
+    console.log('No secrets_store_secrets entries declared; nothing to initialize.');
+    return;
   }
   console.log('Secret initialization complete');
 }

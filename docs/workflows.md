@@ -89,7 +89,7 @@ A job that needs a service container or secrets does not fit here: keep it as a 
 
 Triggered by the caller's `workflow_run` (the CI workflow, named exactly `Continuous Integration`), `workflow_dispatch`, or the deploy stage of an upstream sync. It deploys the **SHA CI approved**, not the tip of main. Jobs: `plan`, `deploy-worker`, `deploy-pages` (after the worker, only for `features.web.pages`).
 
-`deploy-worker` runs `rexezuge prepare-wrangler`, `rexezuge init-secrets`, `wrangler d1 migrations apply <binding> --remote` (when d1), the SPA build (when web), `pre-deploy`, a dry run per config as an unretried gate, then the deploys.
+`deploy-worker` runs `rexezuge prepare-wrangler`, `rexezuge init-secrets`, `wrangler d1 migrations apply <binding> --remote` (when d1), the SPA build (when web), `pre-deploy`, a dry run per config as an unretried gate, then the deploys. `init-secrets` is a no-op when the materialized config declares no `secrets_store_secrets` bindings, so a repo without Secrets Store entries still deploys.
 
 | Input                     | Default                            | Meaning                                                                                                                             |
 | ------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

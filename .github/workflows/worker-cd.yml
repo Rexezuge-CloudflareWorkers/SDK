@@ -158,7 +158,7 @@ jobs:
 
       # A `secrets_store_secrets` binding fails the deploy unless the named secret already exists, and Cloudflare
       # will not generate a value. Create-if-absent: an existing value still seals every stored credential and is
-      # never replaced by a redeploy.
+      # never replaced by a redeploy. A config that declares no such bindings is a no-op, not a failure.
       - name: Initialize Cloudflare Secrets
         uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
         with:
