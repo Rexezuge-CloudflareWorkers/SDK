@@ -1,6 +1,6 @@
 # Reusable Workflows
 
-A family repo carries no pipeline of its own. Its `.github/workflows/*.yml` are **callers**: about a dozen lines each (triggers, permissions, one `uses:` and `secrets: inherit`) that run a reusable workflow from this repository, pinned to the moving major tag:
+A family repo carries no pipeline of its own. Its `.github/workflows/*.yml` are **callers**: about a dozen lines each (triggers, permissions, one `uses:` and the secrets it needs, mapped by name) that run a reusable workflow from this repository, pinned to the moving major tag:
 
 ```yaml
 name: Continuous Integration
@@ -19,8 +19,9 @@ jobs:
       contents: write
       pull-requests: write
     uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-ci.yml@v1
-    secrets: inherit
 ```
+
+`worker-ci.yml` reads no secret beyond the automatic `GITHUB_TOKEN`, so its caller has no `secrets:` block. The CD caller maps `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; see [Secrets](#secrets-and-cross-organization-callers).
 
 `rexezuge sync --write` writes the callers (replacing a full copy of the same pipeline), `rexezuge doctor` fails a repo whose workflows are not callers (`workflows.callers`), and `create-worker` scaffolds them. The templates live in `packages/tooling/src/github/workflows/`; a test keeps them identical to what `sync` writes.
 
@@ -50,7 +51,7 @@ Run `pnpm exec rexezuge manifest` locally to see exactly what a push would run.
 
 ## The workflows
 
-All take `node-version` (default `'24'`). Secrets come from the caller (`secrets: inherit`); repository variables (`vars.*`) are the caller repository's.
+All take `node-version` (default `'24'`). Secrets come from the caller, which maps each one the workflow declares by name (see [Secrets](#secrets-and-cross-organization-callers)); repository variables (`vars.*`) are the caller repository's.
 
 ### `worker-ci.yml`
 
@@ -69,7 +70,6 @@ Jobs: `plan`, `format`, `lint`, `typecheck`, `test`, `integration`, `web-tests`,
 jobs:
   worker-ci:
     uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-ci.yml@v1
-    secrets: inherit
     with:
       extra-gates: |
         pnpm run check:dead-code
@@ -101,7 +101,7 @@ Triggered by the caller's `workflow_run` (the CI workflow, named exactly `Contin
 
 **The wrangler template** is the manifest's `features.workers[].template` (default `apps/api/wrangler.template.jsonc`, written to `wrangler.jsonc`); there is no workflow input for it.
 
-**Required secrets:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. **Variables (optional):** `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON` (wrangler config sources; see tooling's `prepare-wrangler`) and `CLOUDFLARE_PAGES_PROJECT_NAME`.
+**Secrets (declared, `required: false`):** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; both are needed to deploy, and the first step of `plan` (`Verify Cloudflare Credentials`) fails the run, before checkout, naming the one that is empty. **Variables (optional):** `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON` (wrangler config sources; see tooling's `prepare-wrangler`) and `CLOUDFLARE_PAGES_PROJECT_NAME`.
 
 **The Pages project** is, in order: the manifest's `features.web.pagesProject`, the `CLOUDFLARE_PAGES_PROJECT_NAME` variable, then `<manifest name>-web`. **KV:** `prepare-wrangler` adds and provisions only the bindings in the manifest's `features.kv.bindings`; a repo that declares none gets no KV binding or namespace.
 
@@ -132,6 +132,35 @@ Stamps `.github/.version` and pushes `CHORE: Version Update`; skipped on forks. 
 ### `upstream-sync.yml`
 
 A fork pulls its upstream and, when there are new commits, sends the dispatch below. Skipped on a repo that is not a fork. The upstream is the fork's parent; inputs `branch` (default `main`) and `upstream` (`owner/repo`, override) exist. The caller needs `contents: write`.
+
+## Secrets and cross-organization callers
+
+`worker-cd.yml`, `backup-d1.yml` and `backup-main.yml` declare every secret they read under `on.workflow_call.secrets`, each `required: false`. Declaring them is what makes `secrets: NAME: ${{ secrets.NAME }}` legal in a caller (GitHub rejects a secret the called workflow does not declare); `required: false` keeps `secrets: inherit` valid and leaves the empty-value check to the preflight, because `required` only checks that the caller passes the name, not that it has a value. `worker-ci.yml`, `version-update.yml` and `upstream-sync.yml` need none.
+
+The caller template maps them explicitly, per workflow:
+
+```yaml
+jobs:
+  worker-cd:
+    permissions:
+      contents: read
+    uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-cd.yml@v1
+    with:
+      pre-deploy: pnpm run seed
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+```
+
+**Least privilege.** Explicit mapping is the recommended form everywhere, including inside the organization. `secrets: inherit` hands the called workflow every organization, repository and environment secret the caller has; naming them gives it exactly the ones it declares, and a reader of the caller sees what leaves the repository.
+
+### Cross-organization callers
+
+GitHub's rule for [`jobs.<job_id>.secrets.inherit`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsecretsinherit): "The `inherit` keyword can be used to pass secrets across repositories within the same organization, or across organizations within the same enterprise." A repository outside the SDK's organization (and enterprise) that calls these workflows with `secrets: inherit` gets an **empty `secrets` context, with no error**: the run starts and a step such as `wrangler` fails later with a generic message. The repository's own secrets are correct; the values never cross the boundary.
+
+The fix is the explicit mapping above. The `Verify Cloudflare Credentials` step in `worker-cd.yml`'s `plan` job turns the symptom into an immediate failure that names the empty secret, and notes that an environment secret does not reach a reusable workflow through `inherit` either.
+
+`rexezuge doctor` flags a caller that still passes `secrets: inherit`: an ERROR (`workflows.caller-secrets-cross-org`) when `GITHUB_REPOSITORY` names an owner other than the SDK's, and a WARN (`workflows.caller-secrets-explicit`, least privilege) otherwise. Run locally, with `GITHUB_REPOSITORY` unset, only the WARN applies. Because `worker-ci.yml` runs `doctor --strict`, that WARN fails CI until the caller is converted. `rexezuge sync --write` converts it: it rewrites only the `secrets: inherit` line (so `with:` stays) and inserts a `secrets:` block when a caller that needs one has none.
 
 ## One dispatch event: `upstream-sync`
 
