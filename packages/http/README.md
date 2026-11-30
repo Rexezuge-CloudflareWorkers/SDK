@@ -420,6 +420,22 @@ createApiApp<Env>({
 });
 ```
 
+### Gzip request bodies: `readRequestBody` / `requestBodyStream`
+
+Neither the platform nor the kit inflates a request body (`git` gzips a fetch request over 1 KiB). Framework-free, from the root barrel:
+
+```ts
+import { readRequestBody, requestBodyStream } from '@rexezuge/http';
+
+const bytes = await readRequestBody(request, { maxBytes: 50 * 1024 * 1024 }); // Uint8Array, inflated
+const stream = await requestBodyStream(request, { maxBytes: 50 * 1024 * 1024 }); // ReadableStream<Uint8Array>
+```
+
+- `Content-Encoding` is `identity` (or absent), `gzip` or `x-gzip`; anything else, or a stacked list, is `UnsupportedMediaTypeError` (415). `encodings` (default `['gzip']`) can only narrow that; `[]` accepts identity only.
+- The gzip magic (`1f 8b`) is checked on the first bytes before an inflater starts: a body that is not gzip, or a truncated or corrupt stream, is `BadRequestError` (400), with nothing reported as an unhandled rejection.
+- `maxBytes` caps the **inflated** size (and an identity body). Past it the stream errors with `PayloadTooLargeError` (413) before that chunk is handed over, so a gzip bomb never holds more than `maxBytes` plus one chunk. The compressed bytes stay bounded by `hardening.maxBodyBytes`, which still runs first.
+- The stream form pulls on demand (backpressure intact); `readRequestBody` is it collected into one `Uint8Array`.
+
 ### Per-path security header narrowing (`securityHeaders.paths`)
 
 A page that needs a stricter policy than the app default (a public share page that loads nothing and may not be framed) says so per path. The rules are **narrow-only** and applied after the defaults:

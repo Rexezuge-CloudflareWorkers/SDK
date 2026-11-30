@@ -24,7 +24,7 @@ import {
 } from '../requestGuards.ts';
 import { sensitivePathMatcher } from '../securityHeaders.ts';
 import type { PathMatcher } from '../securityHeaders.ts';
-import { capBody, discardBody, releaseReader } from './bodyStreams.ts';
+import { capBody, discardBody, releaseReader } from '../bodyStreams.ts';
 import { answerRejection } from './errorHandler.ts';
 import type { ContentTypePathRule } from './contentTypePaths.ts';
 import type { MultipartRegistry } from './multipart.ts';

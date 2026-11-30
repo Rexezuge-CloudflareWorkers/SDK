@@ -51,6 +51,9 @@ import {
 export { clientIp, MAX_BUCKETS, rateLimit } from './rateLimit.ts';
 export type { RateLimitContext, RateLimitHandler, RateLimitOptions } from './rateLimit.ts';
 
+export { readRequestBody, requestBodyStream } from './requestBody.ts';
+export type { ReadRequestBodyOptions, RequestBodyEncoding } from './requestBody.ts';
+
 export { assertCorpPathsAreNotSensitive } from './corp.ts';
 export { assertNarrowContentSecurityPolicy, assertPathRulesAreNotSensitive, assertSecurityHeaderPathRules } from './pathHeaders.ts';
 export type { NarrowReferrerPolicy, SecurityHeaderPathRule } from './pathHeaders.ts';
