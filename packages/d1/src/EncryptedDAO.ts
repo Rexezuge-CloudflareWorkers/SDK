@@ -37,7 +37,7 @@ function normalizeKeys(keys: unknown): readonly string[] {
   if (list === null || list.length === 0) {
     throw new AesGcmKeyError('No encryption key is configured for this DAO');
   }
-  if (!list.every((key) => typeof key === 'string' && key !== '')) {
+  if (list.some((key) => typeof key !== 'string' || key === '')) {
     throw new AesGcmKeyError('An encryption key is not a non-empty string');
   }
   return list as string[];
@@ -112,7 +112,7 @@ abstract class EncryptedDAO extends BaseDAO {
   The key new ciphertext is written under (`keys[0]`). Same availability as {@link encryptionKeys}.
   */
   protected get masterKey(): string {
-    return this.encryptionKeys[0] as string;
+    return this.encryptionKeys[0];
   }
 
   /**
@@ -143,7 +143,7 @@ abstract class EncryptedDAO extends BaseDAO {
   */
   protected async seal(plaintext: string): Promise<EncryptedEnvelope> {
     const [key] = await this.resolveKeys();
-    return encryptSecret(plaintext, key as string);
+    return encryptSecret(plaintext, key);
   }
 
   /**

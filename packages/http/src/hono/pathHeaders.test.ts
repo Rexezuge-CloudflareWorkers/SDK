@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createApiApp } from './hono/createApiApp.ts';
-import type { ApiAppOptions } from './hono/createApiApp.ts';
-import { assertNarrowContentSecurityPolicy } from './pathHeaders.ts';
-import type { SecurityHeaderPathRule } from './pathHeaders.ts';
+import { createApiApp } from './createApiApp.ts';
+import type { ApiAppOptions } from './createApiApp.ts';
+import { assertNarrowContentSecurityPolicy } from '../pathHeaders.ts';
+import type { SecurityHeaderPathRule } from '../pathHeaders.ts';
 
 const silent = { debug: (): void => {}, info: (): void => {}, warn: (): void => {}, error: (): void => {} };
 const SHARE_CSP = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -63,9 +63,12 @@ describe('securityHeaders.paths', () => {
     expect(res.headers.get('referrer-policy')).toBe('strict-origin');
   });
 
-  it.each(['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin'] as const)('accepts referrer %s', (referrerPolicy) => {
-    expect(() => app([{ match: '/share/*', referrerPolicy }])).not.toThrow();
-  });
+  it.each(['no-referrer', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin'] as const)(
+    'accepts referrer %s',
+    (referrerPolicy) => {
+      expect(() => app([{ match: '/share/*', referrerPolicy }])).not.toThrow();
+    },
+  );
 
   it.each([
     ['unsafe-url', { referrerPolicy: 'unsafe-url' }],
@@ -101,7 +104,9 @@ describe('securityHeaders.paths', () => {
 
   it('accepts data: images and inline styles, which are not script sources', () => {
     expect(() =>
-      assertNarrowContentSecurityPolicy("default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'"),
+      assertNarrowContentSecurityPolicy(
+        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'",
+      ),
     ).not.toThrow();
   });
 });

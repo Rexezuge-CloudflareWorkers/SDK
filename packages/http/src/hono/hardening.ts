@@ -185,11 +185,10 @@ function capGuard(maxBytes: number): MiddlewareHandler {
     await next();
     // The handler outlived a mid-stream overflow (it swallowed the stream error, or answered 500 for a failed
     // downstream fetch): the truth is 413, unless it already said so.
-    if (capped.tripped() && c.res.status !== 413) {
-      // Drop the handler's response first: Hono would otherwise copy its headers (a stale Content-Length) onto the 413.
-      c.res = undefined;
-      answerRejection(c, new PayloadTooLargeError());
-    }
+    if (!capped.tripped() || c.res.status === 413) return;
+    // Drop the handler's response first: Hono would otherwise copy its headers (a stale Content-Length) onto the 413.
+    c.res = undefined;
+    answerRejection(c, new PayloadTooLargeError());
   };
 }
 

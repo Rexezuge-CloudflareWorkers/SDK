@@ -354,7 +354,9 @@ export function checkGodFilesCli(argv: readonly string[] = process.argv.slice(2)
     console.log(`ALLOWLISTED ${finding.lines} ${finding.file}`);
   }
   // After a write the lowering notes are resolved; only a grown file (which a write never raises) is still news.
-  for (const line of ratchetLines(ratcheting ? { ...report.ratchet, shrunk: [], removable: [], stale: [], unratcheted: [] } : report.ratchet)) {
+  for (const line of ratchetLines(
+    ratcheting ? { ...report.ratchet, shrunk: [], removable: [], stale: [], unratcheted: [] } : report.ratchet,
+  )) {
     console.log(line);
   }
   if (!report.passed) {

@@ -64,8 +64,13 @@ const DAILY_LIMIT_MESSAGE_MAX = 200;
  */
 function dailyLimitMessage(message: unknown): string | null {
   if (typeof message !== 'string') return null;
-  // eslint-disable-next-line no-control-regex -- the point is to drop control characters
-  const clean = message.replaceAll(/[\u0000-\u001f\u007f]+/g, ' ').replaceAll(/\s+/g, ' ').trim().slice(0, DAILY_LIMIT_MESSAGE_MAX).trim();
+  const clean = [...message]
+    .map((char) => ((char.codePointAt(0) as number) < 32 || char === '\u007F' ? ' ' : char))
+    .join('')
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .slice(0, DAILY_LIMIT_MESSAGE_MAX)
+    .trim();
   return clean === '' ? null : clean;
 }
 
@@ -141,10 +146,15 @@ function refine(
   const limit = options.dailyLimit?.(error) ?? null;
   if (limit !== null) {
     const now = (options.clock ?? SYSTEM_CLOCK).now();
-    const unavailable = new MappedServiceError(503, 'ServiceUnavailable', dailyLimitMessage(limit.message) ?? catalogMessageFor('ServiceUnavailable'), {
-      cause: error,
-      expose: true,
-    });
+    const unavailable = new MappedServiceError(
+      503,
+      'ServiceUnavailable',
+      dailyLimitMessage(limit.message) ?? catalogMessageFor('ServiceUnavailable'),
+      {
+        cause: error,
+        expose: true,
+      },
+    );
     return { error: unavailable, retryAfter: Math.max(1, Math.ceil((limit.resetsAt - now) / 1000)) };
   }
   if (serviceError instanceof DatabaseError && serviceError.retryable) {

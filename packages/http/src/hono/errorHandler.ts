@@ -89,7 +89,7 @@ interface ErrorBoundaryOptions extends ErrorMapperOptions {
    * resolver when the locale lives elsewhere (a cookie, a user setting). It receives the same read-only context; an
    * answer that is not a well-formed BCP 47 tag, or a throw, leaves `locale` absent.
    */
-  locale?(request: ErrorRequestContext): string | undefined;
+  locale?: (request: ErrorRequestContext) => string | undefined;
   reportUnhandled?(error: unknown, context: UnhandledContext): void;
 }
 

@@ -30,9 +30,15 @@ interface ErrorRequestContext {
 /**
 Headers a shape never sees.
 */
-const HIDDEN_HEADERS: ReadonlySet<string> = new Set(['authorization', 'proxy-authorization', 'cookie', 'cf-access-jwt-assertion', 'x-api-key']);
+const HIDDEN_HEADERS: ReadonlySet<string> = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'cf-access-jwt-assertion',
+  'x-api-key',
+]);
 
-const LOCALE_TAG = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
+const LOCALE_TAG = /^[A-Z]{2,3}(?:-[A-Z0-9]{2,8}){0,3}$/i;
 
 /**
 A `Headers` whose mutators throw, over a copy without the credential headers.

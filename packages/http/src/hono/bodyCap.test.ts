@@ -47,7 +47,11 @@ function post(path: string, body: ReadableStream<Uint8Array>): Request {
   } as RequestInit);
 }
 
-function build(maxBytes: number, routes: ApiAppOptions<object>['routes'], extra: ApiAppOptions<object> = {}): ReturnType<typeof createApiApp<object>> {
+function build(
+  maxBytes: number,
+  routes: ApiAppOptions<object>['routes'],
+  extra: ApiAppOptions<object> = {},
+): ReturnType<typeof createApiApp<object>> {
   return createApiApp<object>({
     logger: () => silent,
     docs: false,
@@ -160,7 +164,11 @@ describe('the body cap streams', () => {
     const app = build(512 * 1024, (a) =>
       a.post('/up/file', async (c) => {
         try {
-          const forwarded = new Request('http://origin.internal/store', { method: 'POST', body: c.req.raw.body, duplex: 'half' } as RequestInit);
+          const forwarded = new Request('http://origin.internal/store', {
+            method: 'POST',
+            body: c.req.raw.body,
+            duplex: 'half',
+          } as RequestInit);
           return new Response(await (await upstream(forwarded)).text());
         } catch (error) {
           return c.json({ upstream: error instanceof Error ? error.name : 'unknown' }, 502);

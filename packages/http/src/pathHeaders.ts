@@ -40,7 +40,7 @@ const REFERRER_POLICIES: readonly string[] = ['no-referrer', 'same-origin', 'str
 /**
 The referrer values no weaker than the default `same-origin`: the only ones a sensitive path may take.
 */
-const STRICT_REFERRER_POLICIES: readonly string[] = ['no-referrer', 'same-origin'];
+const STRICT_REFERRER_POLICIES: ReadonlySet<string> = new Set(['no-referrer', 'same-origin']);
 const SCRIPT_DIRECTIVES = ['script-src', 'script-src-elem', 'script-src-attr'];
 
 function fail(message: string): never {
@@ -53,14 +53,18 @@ function fail(message: string): never {
 function assertNarrowContentSecurityPolicy(policy: unknown): asserts policy is string {
   if (typeof policy !== 'string' || policy.trim() === '') fail('`contentSecurityPolicy` must be a non-empty string.');
   // eslint-disable-next-line no-control-regex -- header injection: no CR, LF or other control characters
-  if (policy.includes(',') || /[\u0000-\u001f\u007f]/.test(policy)) fail('`contentSecurityPolicy` must be one policy with no control characters.');
+  if (policy.includes(',') || /[\u0000-\u001F\u007F]/.test(policy))
+    fail('`contentSecurityPolicy` must be one policy with no control characters.');
   const directives = new Map<string, string[]>();
   for (const part of policy.split(';')) {
     const tokens = part.trim().split(/\s+/).filter(Boolean);
     const name = tokens.shift()?.toLowerCase();
     if (name === undefined) continue;
     if (directives.has(name)) fail(`\`contentSecurityPolicy\` repeats the '${name}' directive.`);
-    directives.set(name, tokens.map((token) => token.toLowerCase()));
+    directives.set(
+      name,
+      tokens.map((token) => token.toLowerCase()),
+    );
   }
   if (!directives.has('default-src')) fail("`contentSecurityPolicy` must contain 'default-src'.");
   if (!directives.has('frame-ancestors')) fail("`contentSecurityPolicy` must contain 'frame-ancestors'.");
@@ -99,7 +103,7 @@ function assertSecurityHeaderPathRules(rules: readonly SecurityHeaderPathRule[])
       fail('every rule needs a `contentSecurityPolicy` or a `referrerPolicy`.');
     }
     if (rule.contentSecurityPolicy !== undefined) assertNarrowContentSecurityPolicy(rule.contentSecurityPolicy);
-    if (rule.referrerPolicy !== undefined && !REFERRER_POLICIES.includes(rule.referrerPolicy as string)) {
+    if (rule.referrerPolicy !== undefined && !REFERRER_POLICIES.includes(rule.referrerPolicy)) {
       fail(`\`referrerPolicy\` must be one of ${REFERRER_POLICIES.join(', ')}.`);
     }
   }
@@ -113,8 +117,7 @@ function assertSecurityHeaderPathRules(rules: readonly SecurityHeaderPathRule[])
 function assertPathRulesAreNotSensitive(rules: readonly SecurityHeaderPathRule[] | undefined, sensitive: readonly PathMatcher[]): void {
   for (const rule of rules ?? []) {
     const weakens =
-      rule.contentSecurityPolicy !== undefined ||
-      (rule.referrerPolicy !== undefined && !STRICT_REFERRER_POLICIES.includes(rule.referrerPolicy));
+      rule.contentSecurityPolicy !== undefined || (rule.referrerPolicy !== undefined && !STRICT_REFERRER_POLICIES.has(rule.referrerPolicy));
     if (!weakens || typeof rule.match !== 'string') continue;
     for (const entry of sensitive) {
       if (typeof entry === 'string' && stringMatchersOverlap(rule.match, entry)) {
@@ -151,7 +154,7 @@ function applyPathRules(
   const rule = rules.find((entry) => matcherFor(entry.match)(pathname));
   if (rule === undefined) return;
   const sensitive = isSensitive(pathname);
-  if (rule.referrerPolicy !== undefined && (!sensitive || STRICT_REFERRER_POLICIES.includes(rule.referrerPolicy))) {
+  if (rule.referrerPolicy !== undefined && (!sensitive || STRICT_REFERRER_POLICIES.has(rule.referrerPolicy))) {
     c.header('Referrer-Policy', rule.referrerPolicy);
   }
   const html = (c.res.headers.get('content-type') ?? '').includes('text/html');

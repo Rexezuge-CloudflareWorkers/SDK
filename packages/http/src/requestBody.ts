@@ -110,7 +110,7 @@ async function checkedGzipSource(body: ReadableStream<Uint8Array>): Promise<Read
     size += value.byteLength;
   }
   if (size === 0) return null;
-  const first = head[0] as Uint8Array;
+  const first = head[0];
   const bytes = size >= 2 ? [first[0], first[1] ?? head[1]?.[0]] : [];
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
     await releaseReader(reader);
@@ -139,13 +139,14 @@ async function requestBodyStream(request: Request, options: ReadRequestBodyOptio
   const coding = codingOf(request, options.encodings ?? ['gzip']);
   const body = request.body;
   if (body === null) return emptyStream();
-  if (coding === 'identity') return limited(body, options.maxBytes, (error) => (error instanceof Error ? error : new Error('Body read failed.')));
+  if (coding === 'identity')
+    return limited(body, options.maxBytes, (error) => (error instanceof Error ? error : new Error('Body read failed.')));
   const checked = await checkedGzipSource(body);
   if (checked === null) return emptyStream();
   const inflater = new DecompressionStream('gzip');
   // Settled here so a corrupt or cancelled pipe is never an unhandled rejection; the reader side reports the failure.
   checked.pipeTo(inflater.writable as WritableStream<Uint8Array>).catch(() => {});
-  return limited(inflater.readable as ReadableStream<Uint8Array>, options.maxBytes, () => new BadRequestError(NOT_GZIP));
+  return limited(inflater.readable, options.maxBytes, () => new BadRequestError(NOT_GZIP));
 }
 
 /**

@@ -86,10 +86,12 @@ export function entryLines(entry: AllowlistEntry): number | null {
  */
 export function parseAllowlistEntries(parsed: unknown, file: string): AllowlistEntry[] {
   if (!Array.isArray(parsed)) throw new Error(`${file} must be a JSON array of repo-relative path strings or { file, lines } objects.`);
-  return parsed.map((entry: unknown): AllowlistEntry => {
-    if (typeof entry === 'string') return entry;
+  const out: AllowlistEntry[] = [];
+  for (const entry of parsed as unknown[]) {
     const counted = entry as Partial<CountedAllowlistEntry> | null;
-    if (
+    if (typeof entry === 'string') {
+      out.push(entry);
+    } else if (
       typeof counted === 'object' &&
       counted !== null &&
       typeof counted.file === 'string' &&
@@ -97,10 +99,12 @@ export function parseAllowlistEntries(parsed: unknown, file: string): AllowlistE
       Number.isSafeInteger(counted.lines) &&
       counted.lines > 0
     ) {
-      return { file: counted.file, lines: counted.lines };
+      out.push({ file: counted.file, lines: counted.lines });
+    } else {
+      throw new Error(`${file} must be a JSON array of repo-relative path strings or { file, lines } objects.`);
     }
-    throw new Error(`${file} must be a JSON array of repo-relative path strings or { file, lines } objects.`);
-  });
+  }
+  return out;
 }
 
 /**
@@ -114,11 +118,11 @@ export function evaluateRatchet(entries: readonly AllowlistEntry[], measured: Re
   const stale: string[] = [];
   for (const entry of entries) {
     const file = entryPath(entry);
-    const recorded = entryLines(entry);
     if (file.endsWith('/')) {
       unratcheted.push(file);
       continue;
     }
+    const recorded = entryLines(entry);
     const lines = measured.get(file);
     if (lines === undefined) stale.push(file);
     else if (lines <= soft) removable.push(file);

@@ -61,7 +61,7 @@ function assertContentTypePathRules(rules: readonly ContentTypePathRule[]): void
     const allow: unknown = rule.allow;
     if (allow === ANY_CONTENT_TYPE) continue;
     if (!Array.isArray(allow) || allow.length === 0) {
-      throw new TypeError('hardening.contentType.allowByPath: every rule needs a non-empty `allow` list or \'any\'.');
+      throw new TypeError("hardening.contentType.allowByPath: every rule needs a non-empty `allow` list or 'any'.");
     }
     for (const type of allow as unknown[]) {
       if (typeof type !== 'string' || !CONCRETE_MEDIA_TYPE.test(type)) {

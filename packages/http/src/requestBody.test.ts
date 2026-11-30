@@ -174,7 +174,7 @@ describe('readRequestBody', () => {
     expect(cancelled).toBe(true);
   });
 
-  it.each([0, -1, 1.5, Number.NaN, '5'])('refuses maxBytes %s', async (maxBytes) => {
+  it.each([0, -1, 1.5, NaN, '5'])('refuses maxBytes %s', async (maxBytes) => {
     expect(await rejection(readRequestBody(request('x'), { maxBytes: maxBytes as number }))).toBeInstanceOf(TypeError);
   });
 

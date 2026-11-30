@@ -14,7 +14,7 @@ function build(
   return createApiApp({
     logger: () => silent,
     docs: false,
-    errors: { shapes: [{ match: '/rest/*', toBody }], ...(locale === undefined ? {} : { locale }) },
+    errors: { shapes: [{ match: '/rest/*', toBody }], ...(locale !== undefined && { locale }) },
     hardening: { maxBodyBytes: 4 },
     routes: (app) => {
       app.get('/rest/ping', () => {
@@ -38,7 +38,11 @@ describe('errors.shapes request context', () => {
     const xml = await app.request('/rest/ping');
     expect(xml.headers.get('content-type')).toContain('application/xml');
     // A guard rejection is shaped with the context too.
-    const tooBig = await app.request('/rest/up?f=json', { method: 'POST', body: 'xxxxxxxx', headers: { 'content-type': 'application/json' } });
+    const tooBig = await app.request('/rest/up?f=json', {
+      method: 'POST',
+      body: 'xxxxxxxx',
+      headers: { 'content-type': 'application/json' },
+    });
     expect(tooBig.status).toBe(413);
     expect(await tooBig.json()).toHaveProperty('subsonic-response');
   });

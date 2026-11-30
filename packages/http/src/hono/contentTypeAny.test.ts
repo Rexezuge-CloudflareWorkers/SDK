@@ -6,7 +6,10 @@ import type { ApiAppOptions } from './createApiApp.ts';
 
 const silent = { debug: (): void => {}, info: (): void => {}, warn: (): void => {}, error: (): void => {} };
 
-function app(contentType: NonNullable<ApiAppOptions<object>['hardening']>['contentType'], maxBodyBytes = 64): ReturnType<typeof createApiApp<object>> {
+function app(
+  contentType: NonNullable<ApiAppOptions<object>['hardening']>['contentType'],
+  maxBodyBytes = 64,
+): ReturnType<typeof createApiApp<object>> {
   return createApiApp<object>({
     logger: () => silent,
     docs: false,

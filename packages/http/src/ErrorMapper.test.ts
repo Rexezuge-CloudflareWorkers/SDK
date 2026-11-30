@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { DatabaseError, NotFoundError, RateLimitedError, ServiceError, UpgradeRequiredError } from '@rexezuge/errors';
-import { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, toServiceError, DAILY_LIMIT_MESSAGE_MAX, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
+import {
+  errorBody,
+  errorResponseFromUnknown,
+  mapError,
+  toErrorResponse,
+  toServiceError,
+  DAILY_LIMIT_MESSAGE_MAX,
+  INTERNAL_SERVER_MESSAGE,
+} from './ErrorMapper.ts';
 import { errorResponses, exceptionResponse } from './openApiErrors.ts';
 
 const json = (body: unknown, status: number, headers?: Record<string, string>): Response => Response.json(body, { status, headers });

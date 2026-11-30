@@ -68,7 +68,11 @@ describe('the allowlist ratchet', () => {
       ['c.ts', 250],
       ['d.ts', 520],
     ]);
-    const next = ratchetEntries(['a.ts', { file: 'b.ts', lines: 400 }, { file: 'c.ts', lines: 600 }, { file: 'd.ts', lines: 500 }, 'gone.ts', 'dir/'], measured, 300);
+    const next = ratchetEntries(
+      ['a.ts', { file: 'b.ts', lines: 400 }, { file: 'c.ts', lines: 600 }, { file: 'd.ts', lines: 500 }, 'gone.ts', 'dir/'],
+      measured,
+      300,
+    );
     expect(next).toStrictEqual([
       { file: 'a.ts', lines: 450 }, // first run: current size
       { file: 'b.ts', lines: 380 }, // lowered
