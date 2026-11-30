@@ -15,8 +15,18 @@ export { executableStatements, isExecutable, splitSql } from './splitSql.ts';
 export { backoffMs, D1_RETRY_DEFAULTS, executeWithRetry, sleep } from './D1Retry.ts';
 export type { D1RetryOptions } from './D1Retry.ts';
 export type { D1PreparedStatement, D1Queryable, D1Result } from './D1Types.ts';
-export { AesGcmKeyError, decryptSecret, encryptSecret, roundTripSecret, IV_BYTES, KEY_BYTES } from './aes-gcm.ts';
-export type { EncryptedEnvelope } from './aes-gcm.ts';
+export {
+  AesGcmKeyError,
+  decryptSecret,
+  decryptSecretSalted,
+  encryptSecret,
+  encryptSecretSalted,
+  roundTripSecret,
+  IV_BYTES,
+  KEY_BYTES,
+  SALT_BYTES,
+} from './aes-gcm.ts';
+export type { EncryptedEnvelope, SaltedEncryptedEnvelope, SaltedOptions } from './aes-gcm.ts';
 export { EncryptedDAO } from './EncryptedDAO.ts';
 export type { EncryptionKeys } from './EncryptedDAO.ts';
 export { BackgroundTaskRunDAO } from './BackgroundTaskRunDAO.ts';

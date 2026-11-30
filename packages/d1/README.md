@@ -67,6 +67,18 @@ const cleartext = await decryptSecret({ ciphertext, iv }, env.BACKUP_ENCRYPTION_
 
 Key material is base64 of exactly 32 bytes; a missing or wrong-sized key throws `AesGcmKeyError` rather than storing the secret in the clear. The IV is random per call — reusing one under a key destroys GCM's guarantees, which is why it is returned alongside the ciphertext instead of being internal.
 
+### Salted HKDF variant
+
+```ts
+import { decryptSecretSalted, encryptSecretSalted } from '@rexezuge/d1';
+
+const INFO = 'mail-otter-email-action-v1'; // part of the stored format; name the purpose
+const { ciphertext, iv, salt } = await encryptSecretSalted(payload, env.AES_ENCRYPTION_KEY_SECRET, { info: INFO }); // store the triple
+const cleartext = await decryptSecretSalted({ ciphertext, iv, salt }, env.AES_ENCRYPTION_KEY_SECRET, { info: INFO });
+```
+
+For columns that keep a per-row salt (`payload_salt`): the key is HKDF-SHA-256 over the 32-byte master key, the row's random 16-byte salt and your `info` string, then AES-256-GCM with a random 12-byte IV. It is byte-compatible with Mail-Bee's and Mail-Otter's `EmailActionDAO` envelope (`mail-otter-email-action-v1`), pinned by a fixture those repos' code produced, so their stored rows open unchanged and their local `aes-gcm.ts` can be deleted. `info` is required and non-empty (domain separation between columns under one master key); the salt and IV cannot be supplied. It fails closed with `AesGcmKeyError` on a missing, non-base64 or non-32-byte key, a wrong key or `info`, tampered ciphertext, or a malformed salt/IV; the messages are fixed strings and never echo key, salt, IV, `info` or ciphertext.
+
 ## 5. `EncryptedDAO`
 
 A DAO whose rows hold AES-GCM envelopes. The key is a constructor **port** — one base64 key, or keys in preference order for rotation — resolved by the composition root, never read from `env` inside the DAO:
