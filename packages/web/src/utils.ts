@@ -26,13 +26,19 @@
  * The merged families are the ones whose value is a length or a count —
  * spacing, sizing, border width, radius, transitions — plus the single-word
  * utilities (position, display, flex direction, justification, alignment, text
- * alignment, font weight). Families whose suffix is *not* a value
+ * alignment, font weight). An arbitrary value counts as a length only when it
+ * unambiguously is one (`[3px]`, `[length:var(--x)]`, `[calc(...)]`); `var(...)`,
+ * `#hex`, `rgb(...)` and anything unknown are colours as far as the kit can tell,
+ * and are never merged. Families whose suffix is *not* a value
  * (`text-red-500`, `bg-[var(--color-accent)]`, `border-white`) are left in
  * source order on purpose: telling `text-sm` from `text-red-500` takes
  * tailwind-merge's full class table, and guessing wrong would silently drop a
  * colour. A consumer that needs the complete table registers it once with
- * `configureClassMerge(twMerge)`, and every kit component then uses it.
+ * `configureClassMerge(twMerge)`, and every kit component then uses it. Once registered, the merger replaces the
+ * kit's subset entirely (flatten, dedupe, then `twMerge`).
  */
+
+import { SINGLETON_UTILITIES, VALUE_UTILITY_PREFIXES } from './classTables.ts';
 
 /**
 Everything `cn` accepts, mirroring clsx's `ClassValue`.
@@ -47,190 +53,34 @@ interface ClassDictionary {
 }
 
 /**
- * Utility prefixes whose remainder is a length/count, merged longest-first so
- * `px-` is matched before `p-`.
- */
-const VALUE_UTILITY_PREFIXES: readonly string[] = [
-  // Inset / spacing
-  'inset-x',
-  'inset-y',
-  'inset',
-  'scroll-mx',
-  'scroll-my',
-  'scroll-m',
-  'scroll-px',
-  'scroll-py',
-  'scroll-p',
-  'start',
-  'end',
-  'top',
-  'right',
-  'bottom',
-  'left',
-  'space-x',
-  'space-y',
-  'gap-x',
-  'gap-y',
-  'gap',
-  'px',
-  'py',
-  'pt',
-  'pr',
-  'pb',
-  'pl',
-  'ps',
-  'pe',
-  'p',
-  'mx',
-  'my',
-  'mt',
-  'mr',
-  'mb',
-  'ml',
-  'ms',
-  'me',
-  'm',
-  // Sizing
-  'min-w',
-  'min-h',
-  'max-w',
-  'max-h',
-  'size',
-  'w',
-  'h',
-  // Radius
-  'rounded-ss',
-  'rounded-se',
-  'rounded-ee',
-  'rounded-es',
-  'rounded-tl',
-  'rounded-tr',
-  'rounded-br',
-  'rounded-bl',
-  'rounded-s',
-  'rounded-e',
-  'rounded-t',
-  'rounded-r',
-  'rounded-b',
-  'rounded-l',
-  'rounded',
-  // Border width (a border *colour* never has a numeric suffix)
-  'border-x',
-  'border-y',
-  'border-t',
-  'border-r',
-  'border-b',
-  'border-l',
-  'border-s',
-  'border-e',
-  'border',
-  // Ring / outline width, divide, translate/scale/rotate
-  'ring-offset',
-  'ring',
-  'divide-x',
-  'divide-y',
-  'outline-offset',
-  'translate-x',
-  'translate-y',
-  'scale',
-  'rotate',
-  // Grid
-  'col-span',
-  'row-span',
-  'grid-cols',
-  'grid-rows',
-  // Flex box
-  'basis',
-  'grow',
-  'shrink',
-  'order',
-  'z',
-  'opacity',
-  'leading',
-  'tracking',
-  'duration',
-  'delay',
-];
-
-/**
- * Single-word utilities that have no value, grouped by the property they set.
- * Only words that are unambiguously that property are listed — `font-medium`
- * (weight) is here, `font-mono` (family) is not.
- */
-const SINGLETON_UTILITIES: Record<string, string> = {
-  // Position
-  static: 'position',
-  fixed: 'position',
-  absolute: 'position',
-  relative: 'position',
-  sticky: 'position',
-  // Display
-  block: 'display',
-  inline: 'display',
-  'inline-block': 'display',
-  flex: 'display',
-  'inline-flex': 'display',
-  grid: 'display',
-  'inline-grid': 'display',
-  table: 'display',
-  hidden: 'display',
-  contents: 'display',
-  'flow-root': 'display',
-  'list-item': 'display',
-  // Flex direction / wrapping
-  'flex-row': 'flex-direction',
-  'flex-col': 'flex-direction',
-  'flex-row-reverse': 'flex-direction',
-  'flex-col-reverse': 'flex-direction',
-  'flex-wrap': 'flex-wrap',
-  'flex-wrap-reverse': 'flex-wrap',
-  'flex-nowrap': 'flex-wrap',
-  // Justification / alignment
-  'justify-normal': 'justify-content',
-  'justify-start': 'justify-content',
-  'justify-end': 'justify-content',
-  'justify-center': 'justify-content',
-  'justify-between': 'justify-content',
-  'justify-around': 'justify-content',
-  'justify-evenly': 'justify-content',
-  'justify-stretch': 'justify-content',
-  'items-start': 'align-items',
-  'items-end': 'align-items',
-  'items-center': 'align-items',
-  'items-baseline': 'align-items',
-  'items-stretch': 'align-items',
-  'self-auto': 'align-self',
-  'self-start': 'align-self',
-  'self-end': 'align-self',
-  'self-center': 'align-self',
-  'self-stretch': 'align-self',
-  // Text alignment
-  'text-left': 'text-align',
-  'text-center': 'text-align',
-  'text-right': 'text-align',
-  'text-justify': 'text-align',
-  'text-start': 'text-align',
-  'text-end': 'text-align',
-  // Font weight (families are deliberately absent — see the comment above)
-  'font-thin': 'font-weight',
-  'font-extralight': 'font-weight',
-  'font-light': 'font-weight',
-  'font-normal': 'font-weight',
-  'font-medium': 'font-weight',
-  'font-semibold': 'font-weight',
-  'font-bold': 'font-weight',
-  'font-extrabold': 'font-weight',
-  'font-black': 'font-weight',
-  // Visibility
-  visible: 'visibility',
-  invisible: 'visibility',
-  collapse: 'visibility',
-};
-
-/**
-A length/count-like remainder: `-2`, `1.5`, `[3px]`, `px`, `full`, `none`.
+A length/count-like remainder: `-2`, `1.5`, `px`, `full`, `none`. An arbitrary
+value `[...]` counts only when `isArbitraryLength` says it unambiguously is one.
 */
-const VALUE_SUFFIX = /^-?(?:\d+(?:\.\d*)?|\[[^\]]*\]|px|full|none|auto|screen|min|max|fit)$/;
+const VALUE_SUFFIX = /^-?(?:\d+(?:\.\d*)?|px|full|none|auto|screen|min|max|fit)$/;
+
+/*
+ * A number with an optional CSS unit: `3px`, `-1.5rem`, `.5`, `50%`.
+ */
+const NUMERIC_LENGTH = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:%|[a-z]+)?$/i;
+
+/**
+ * Whether the inside of an arbitrary value `[...]` unambiguously is a length or a
+ * number. Anything else (`var(--c)`, `#fff`, `rgb(...)`, `color:...`, an unknown
+ * word) is NOT one, so `border-[var(--c)]` (a colour) never evicts `border`.
+ */
+function isArbitraryLength(inner: string): boolean {
+  if (inner.startsWith('length:') || inner.startsWith('number:') || NUMERIC_LENGTH.test(inner)) {
+    return true;
+  }
+  return /^(?:calc|min|max|clamp)\(.*\)$/s.test(inner);
+}
+
+function isValueSuffix(suffix: string): boolean {
+  if (suffix.startsWith('[') && suffix.endsWith(']')) {
+    return isArbitraryLength(suffix.slice(1, -1));
+  }
+  return VALUE_SUFFIX.test(suffix);
+}
 
 function isClassList(value: ClassValue): value is readonly ClassValue[] {
   return Array.isArray(value);
@@ -322,7 +172,7 @@ function groupKeyFor(className: string): string | null {
     // `important` and a trailing `!` are not values; neither is an unknown word,
     // which is how `text-sm`/`border-white` escape the numeric families.
     const suffix = base.slice(prefix.length + 1);
-    if (!VALUE_SUFFIX.test(suffix)) {
+    if (!isValueSuffix(suffix)) {
       return null;
     }
     return `${variants}|${prefix}`;
@@ -402,8 +252,13 @@ function configureClassMerge(merge: ((className: string) => string) | null): voi
 function cn(...inputs: ClassValue[]): string {
   const flattened: string[] = [];
   flattenClasses(inputs, flattened);
-  const joined = mergeGroups(dedupeClasses(flattened)).join(' ');
-  return classMerger === null ? joined : classMerger(joined);
+  const deduped = dedupeClasses(flattened);
+  // A registered merger owns the whole merge: twMerge has the complete table, and
+  // running the kit's subset first could only ever drop a class it should keep.
+  if (classMerger !== null) {
+    return classMerger(deduped.join(' '));
+  }
+  return mergeGroups(deduped).join(' ');
 }
 
 export { cn, configureClassMerge };
