@@ -99,5 +99,22 @@ function createNotFoundHandler(): NotFoundHandler {
     respondWithError(c, new NotFoundError(`No route matches ${c.req.method} ${new URL(c.req.url).pathname}.`));
 }
 
-export { createErrorHandler, createNotFoundHandler, respondWithError };
+/**
+The context key `FamilyRoute` and the guards read the app's mapper options from.
+*/
+const ERROR_OPTIONS_KEY = 'errorMapperOptions';
+
+/**
+ * Answer an expected rejection from inside a middleware, through the same boundary `onError` uses, instead of
+ * throwing it. The envelope, headers and log line are those `onError` would have produced; the difference is
+ * that no promise is rejected, so a runtime that reports a rejection eagerly (workerd) has nothing to report.
+ * The outer middleware (security headers, request id) still decorates the response once `next()` returns.
+ */
+function answerRejection(c: Context, error: unknown): Response {
+  const options = c.get(ERROR_OPTIONS_KEY as never) as ErrorBoundaryOptions | undefined;
+  c.res = respondWithError(c, error, options);
+  return c.res;
+}
+
+export { answerRejection, createErrorHandler, createNotFoundHandler, ERROR_OPTIONS_KEY, respondWithError };
 export type { ErrorBoundaryOptions, UnhandledContext };

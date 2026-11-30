@@ -4,11 +4,14 @@
  * Converged from `apps/api/src/middleware/HttpHardening.ts` (Mail-Bee, Mail-Meow,
  * Mail-Otter, Pigeongram), AWS-AccessBridge's `RequestGuards.ts`, Image-Host's
  * `csrfProtectionHandler` and Pigeongram's `session/origin.ts`. Each guard
- * **throws** its `ServiceError` rather than answering, so the rejection reaches
- * `app.onError` and leaves in the same envelope (and with the same security
- * headers and request id) as every other failure.
+ * **answers** its `ServiceError` through the error boundary (`respondWithError`,
+ * with the app's mapper options) instead of throwing it, so the rejection leaves in
+ * the same envelope as every other failure, and the outer middleware (security headers,
+ * request id) still decorates it once `next()` returns. Throwing would be equivalent
+ * to Hono, but it hands the runtime a rejected promise, and workerd reports one
+ * eagerly as an unhandled rejection even though `app.onError` answers it a tick later.
  */
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { PayloadTooLargeError } from '@rexezuge/errors';
 import {
   isMutatingMethod,
@@ -21,6 +24,7 @@ import {
 } from '../requestGuards.ts';
 import { sensitivePathMatcher } from '../securityHeaders.ts';
 import type { PathMatcher } from '../securityHeaders.ts';
+import { answerRejection } from './errorHandler.ts';
 import { resolveFromEnv } from './types.ts';
 import type { FromEnv } from './types.ts';
 
@@ -107,15 +111,19 @@ function discardBody(request: Request): void {
   body.cancel().catch(() => {});
 }
 
-function reject(request: Request, error: Error): never {
+/**
+ * Answer a rejection: release the body, then respond through the error boundary. Never throws, so no guard path
+ * produces a rejected promise.
+ */
+function reject(c: Context, request: Request, error: Error): Response {
   discardBody(request);
-  throw error;
+  return answerRejection(c, error);
 }
 
 function methodGuard(methods: readonly string[] = DEFAULT_ALLOWED_METHODS): MiddlewareHandler {
-  return async (c, next): Promise<void> => {
+  return async (c, next): Promise<Response | void> => {
     const rejection = checkMethod(c.req.method, methods);
-    if (rejection) reject(c.req.raw, rejection);
+    if (rejection) return reject(c, c.req.raw, rejection);
     await next();
   };
 }
@@ -131,10 +139,13 @@ function capGuard(maxBytes: number): MiddlewareHandler {
   return async (c, next): Promise<Response | void> => {
     const request = c.req.raw;
     const rejection = checkContentLength(request, maxBytes);
-    if (rejection) reject(request, rejection);
+    if (rejection) return reject(c, request, rejection);
     // A declared length within the ceiling is trusted only without `Transfer-Encoding`; otherwise the stream is
     // counted. The body is buffered and replaced, so a body parsed later is capped too.
-    if (request.body === null || (request.headers.has('content-length') && !request.headers.has('transfer-encoding'))) return next();
+    if (request.body === null || (request.headers.has('content-length') && !request.headers.has('transfer-encoding'))) {
+      await next();
+      return;
+    }
     const reader = request.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -144,7 +155,7 @@ function capGuard(maxBytes: number): MiddlewareHandler {
       size += value.byteLength;
       if (size > maxBytes) {
         await reader.cancel().catch(() => {});
-        throw new PayloadTooLargeError();
+        return answerRejection(c, new PayloadTooLargeError());
       }
       chunks.push(value);
     }
@@ -157,7 +168,7 @@ function capGuard(maxBytes: number): MiddlewareHandler {
       }),
       duplex: 'half',
     } as RequestInit);
-    return next();
+    await next();
   };
 }
 
@@ -174,7 +185,7 @@ function bodyLimitGuard(limit: number | BodyLimitPolicy = DEFAULT_MAX_BODY_BYTES
   const rules = limit.paths.map((rule) => ({ matches: sensitivePathMatcher(rule.match), guard: capGuard(rule.maxBytes) }));
   return async (c, next): Promise<Response | void> => {
     const rule = rules.find((entry) => entry.matches(c.req.path));
-    return (rule?.guard ?? fallback)(c, next);
+    return await (rule?.guard ?? fallback)(c, next);
   };
 }
 
@@ -185,7 +196,10 @@ function bodyLimitGuard(limit: number | BodyLimitPolicy = DEFAULT_MAX_BODY_BYTES
 function unlessExcluded(guard: MiddlewareHandler, exclude: readonly PathMatcher[] | undefined): MiddlewareHandler {
   if (exclude === undefined || exclude.length === 0) return guard;
   const excluded = sensitivePathMatcher(...exclude);
-  return async (c, next): Promise<Response | void> => (excluded(c.req.path) ? next() : guard(c, next));
+  return async (c, next): Promise<Response | void> => {
+    if (excluded(c.req.path)) return await next();
+    return await guard(c, next);
+  };
 }
 
 /**
@@ -224,7 +238,7 @@ async function peekBody(request: Request): Promise<{ empty: boolean; request: Re
 
 function contentTypeGuard(allowed?: readonly string[], allowEmptyBody?: readonly PathMatcher[]): MiddlewareHandler {
   const emptyOk = allowEmptyBody === undefined || allowEmptyBody.length === 0 ? null : sensitivePathMatcher(...allowEmptyBody);
-  return async (c, next): Promise<void> => {
+  return async (c, next): Promise<Response | void> => {
     let request = c.req.raw;
     let release: (() => void) | null = null;
     if (emptyOk?.(c.req.path) === true && isMutatingMethod(request.method)) {
@@ -248,17 +262,17 @@ function contentTypeGuard(allowed?: readonly string[], allowEmptyBody?: readonly
     const rejection = checkContentType(request, allowed);
     if (rejection) {
       release?.();
-      reject(request, rejection);
+      return reject(c, request, rejection);
     }
     await next();
   };
 }
 
 function originGuard<E extends object>(policy: OriginPolicy<E> = {}): MiddlewareHandler<{ Bindings: E }> {
-  return async (c, next): Promise<void> => {
+  return async (c, next): Promise<Response | void> => {
     const allowedOrigins = policy.allowedOrigins === undefined ? [] : resolveFromEnv(policy.allowedOrigins, c.env);
     const rejection = checkOrigin(c.req.raw, { allowedOrigins, allowMissingOrigin: policy.allowMissingOrigin });
-    if (rejection) reject(c.req.raw, rejection);
+    if (rejection) return reject(c, c.req.raw, rejection);
     await next();
   };
 }

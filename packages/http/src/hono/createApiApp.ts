@@ -35,7 +35,7 @@ import type { SensitivePath } from '../securityHeaders.ts';
 import { d1Bookmarks } from './bookmarks.ts';
 import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath } from './docs.ts';
 import type { D1BookmarkOptions } from './bookmarks.ts';
-import { createErrorHandler, createNotFoundHandler } from './errorHandler.ts';
+import { createErrorHandler, createNotFoundHandler, ERROR_OPTIONS_KEY } from './errorHandler.ts';
 import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import { bodyLimitGuard, contentTypeGuard, describeMatchers, methodGuard, originGuard, unlessExcluded } from './hardening.ts';
 import type { HardeningOptions } from './hardening.ts';
@@ -138,11 +138,6 @@ interface RawRoutes<E extends object, V extends object = object> {
 
 type AppHook<E extends object, V extends object> =
   MiddlewareHandler<FamilyEnv<E, V>> | { path: string; handler: MiddlewareHandler<FamilyEnv<E, V>> };
-
-/**
-The context key `FamilyRoute` reads the app's mapper options from.
-*/
-const ERROR_OPTIONS_KEY = 'errorMapperOptions';
 
 const DEFAULT_ORIGIN_PATHS: readonly string[] = ['/user/*'];
 const DEFAULT_CONTENT_TYPE_PATHS: readonly string[] = ['/user/*', '/api/*'];
@@ -254,5 +249,6 @@ function createApiApp<E extends object, V extends object = object>(options: ApiA
   return app;
 }
 
-export { createApiApp, ERROR_OPTIONS_KEY };
+export { ERROR_OPTIONS_KEY } from './errorHandler.ts';
+export { createApiApp };
 export type { ApiApp, ApiAppOptions, AppHook, RawRoutes, CorsOptions, DocsOptions };
