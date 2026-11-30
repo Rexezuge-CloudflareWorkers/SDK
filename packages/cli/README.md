@@ -30,6 +30,10 @@ Every command takes `--cwd <dir>` (the repo; default `.`) and `--help`, exits **
 
 `--dir` defaults to the manifest's `features.d1.migrationsDir` (then `migrations`) for `migrations`, and to `apps/web/src/locales` for `locales`.
 
+### Legacy lock format
+
+Pre-kit repos wrote `migrations.lock.json` as a map (`{ "<file>": "sha256:<digest>" }`). `migrations verify` reports it as a failure that names the fix (`run rexezuge migrations lock`) rather than crashing; `migrations lock` upgrades it to the kit format (`migrations: [{ name, sha256 }]`) and keeps every digest verbatim, so a file edited after it was locked is still reported as changed. A lock of any other shape is refused, never guessed at.
+
 ### `migrations add-identity`
 
 The family's hand-written `NNNN_user_identity.sql` files all do what the kit's upgrade migration does for a `users` table that predates the identity columns.

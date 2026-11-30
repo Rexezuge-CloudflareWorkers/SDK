@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -81,6 +82,22 @@ describe('rexezuge command line', () => {
     expect((await invoke(['migrations', 'lock', '--cwd', root])).code).toBe(1);
     expect((await invoke(['migrations', 'bogus', '--cwd', root])).err).toContain('usage');
     expect((await invoke(['migrations', 'verify', '--dir', 'elsewhere', '--cwd', root])).code).toBe(1);
+  });
+
+  it('migrations lock upgrades a legacy map-format lock and verify points at lock', async () => {
+    const digest = createHash('sha256').update('CREATE TABLE t (id TEXT);\n', 'utf8').digest('hex');
+    const root = makeRepo({
+      ...withoutFiles(conformantFiles(), ['migrations/migrations.lock.json']),
+      'migrations/migrations.lock.json': JSON.stringify({ version: 1, migrations: { '0001_init.sql': `sha256:${digest}` } }),
+    });
+    const verified = await invoke(['migrations', 'verify', '--cwd', root]);
+    expect(verified.code).toBe(1);
+    expect(verified.err).toContain('rexezuge migrations lock');
+    expect(verified.err).not.toContain('is not a function');
+    const locked = await invoke(['migrations', 'lock', '--cwd', root]);
+    expect(locked.out).toContain('upgraded the legacy map-format lock');
+    const lock = JSON.parse(readFileSync(path.join(root, 'migrations/migrations.lock.json'), 'utf8')) as { migrations: unknown };
+    expect(Array.isArray(lock.migrations)).toBe(true);
   });
 
   it('migrations add-identity writes the next numbered identity migration', async () => {

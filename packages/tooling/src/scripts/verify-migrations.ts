@@ -106,6 +106,11 @@ interface MigrationReport {
   The lock as it reads after the run.
   */
   lock: MigrationLockFile | null;
+  /**
+  True when the lock on disk is the legacy map format (`{ "<file>": "<digest>" }`). `verify` reports it as a
+  problem; a write upgrades it to the kit format and keeps every digest.
+  */
+  legacy?: boolean;
 }
 
 /**
@@ -217,15 +222,62 @@ function inspectMigrations(migrationsDir: string): MigrationReport {
 
   const lockPath = path.join(migrationsDir, LOCK_NAME);
   let lock: MigrationLockFile | null = null;
+  let legacy = false;
   if (existsSync(lockPath)) {
+    let parsed: unknown = null;
     try {
-      lock = JSON.parse(readFileSync(lockPath, 'utf8')) as MigrationLockFile;
+      parsed = JSON.parse(readFileSync(lockPath, 'utf8'));
     } catch {
       problems.push({ problem: `${LOCK_NAME} is not valid JSON` });
     }
+    if (parsed !== null) {
+      const read = readLock(parsed);
+      if (read === null) {
+        problems.push({ problem: `${LOCK_NAME} has an unrecognised shape (expected { version, migrations: [{ name, sha256 }] })` });
+      } else {
+        lock = read.lock;
+        legacy = read.legacy;
+      }
+    }
   }
 
-  return { files, problems, lock };
+  return { files, problems, lock, ...(legacy && { legacy }) };
+}
+
+const DIGEST_PATTERN = /^(?:sha256:)?([a-f0-9]{64})$/;
+
+/**
+ * Parse a lock's JSON into the kit shape. Accepts the kit format (`migrations: [{ name, sha256 }]`) and the
+ * legacy map format (`migrations: { "<file>": "<digest>" }`, the digest optionally `sha256:`-prefixed) that
+ * pre-kit repos wrote. A legacy lock is normalised in memory and flagged; its digests are carried over verbatim
+ * (prefix stripped), so an upgrade never re-blesses a drifted file. Anything else, including a malformed digest,
+ * is `null` (never guessed at).
+ */
+function readLock(parsed: unknown): { lock: MigrationLockFile; legacy: boolean } | null {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const { migrations, baseline } = parsed as { migrations?: unknown; baseline?: unknown };
+  if (baseline !== undefined && typeof baseline !== 'string') return null;
+  const base = typeof baseline === 'string' ? { baseline } : {};
+  if (Array.isArray(migrations)) {
+    const entries: MigrationEntry[] = [];
+    for (const item of migrations as unknown[]) {
+      const entry = item as { name?: unknown; sha256?: unknown } | null;
+      if (typeof entry?.name !== 'string' || typeof entry.sha256 !== 'string') return null;
+      entries.push({ name: entry.name, sha256: entry.sha256 });
+    }
+    return { lock: { version: LOCK_VERSION, ...base, migrations: entries }, legacy: false };
+  }
+  if (typeof migrations === 'object' && migrations !== null) {
+    const entries: MigrationEntry[] = [];
+    for (const [name, digest] of Object.entries(migrations)) {
+      const match = typeof digest === 'string' ? DIGEST_PATTERN.exec(digest) : null;
+      if (match?.[1] === undefined) return null;
+      entries.push({ name, sha256: match[1] });
+    }
+    entries.sort((left, right) => left.name.localeCompare(right.name));
+    return { lock: { version: LOCK_VERSION, ...base, migrations: entries }, legacy: true };
+  }
+  return null;
 }
 
 /**
@@ -293,6 +345,13 @@ function verifyMigrations(migrationsDir: string, options: { write?: boolean } = 
   // A malformed lock is a finding in its own right, and a `--write` must not
   // overwrite contents it failed to understand.
   if (report.problems.length > 0) {
+    return report;
+  }
+
+  if (options.write !== true && report.legacy === true) {
+    report.problems.push({
+      problem: `${LOCK_NAME} is in the legacy map format — run \`rexezuge migrations lock\` to upgrade it to the kit format (every digest is kept)`,
+    });
     return report;
   }
 
