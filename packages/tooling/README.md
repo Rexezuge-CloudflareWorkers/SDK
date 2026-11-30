@@ -415,17 +415,17 @@ Every entrypoint also exports its work as a function, so the CLI (and your own t
 `ensure-spa-shell-stub`, `verify-spa-shell`, `migrations-lock`, `prepare-wrangler-config` (reads `process.env` and `process.cwd()` when first imported) and `init-secrets` (async),
 plus the pure rule functions (`checkGodFiles`, `verifyMigrations`, `verifySpaShell`, `collectLocaleProblems`). Each module runs its CLI only when it is the entrypoint.
 
-| Script                       | What it does                                                                     | Usage                                                                          |
-| ---------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `check-god-files.ts`         | 300-line warn / 400-line critical guard, warn-only by default, with an allowlist | `--root <dir>` `--allowlist <file>` `--soft 300` `--hard 400` `--fail-on-hard` |
-| `ensure-spa-shell-stub.ts`   | writes the empty `spa-shell.ts` stub when absent; never overwrites               | `[repo-root]`                                                                  |
-| `verify-spa-shell.ts`        | rejects a missing, stubbed, or half-refreshed SPA shell                          | `[repo-root]`                                                                  |
-| `validate-locales.ts`        | two-way key parity, empty values, `{{placeholder}}` parity, base-locale bundle   | `[locales-dir]`                                                                |
-| `verify-migrations.ts`       | migration names, numbering, digests against the lock; read-only                  | `[migrations-dir]`                                                             |
-| `migrations-lock.ts`         | `--write` for the above: add-only lock update                                    | `[migrations-dir]`                                                             |
-| `prepare-wrangler-config.ts` | materializes `wrangler.jsonc` and provisions the resources it names              | env-driven                                                                     |
-| `init-secrets.ts`            | creates the declared Secrets Store entries, generate-if-absent                   | env-driven                                                                     |
-| `backup/encrypt-backup.ts`   | compresses and AES-GCM-encrypts an exported dump                                 | `BACKUP_ENCRYPTION_KEY`                                                        |
+| Script                       | What it does                                                                                   | Usage                                                                          |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `check-god-files.ts`         | 300-line warn / 400-line critical guard, warn-only by default, with an allowlist               | `--root <dir>` `--allowlist <file>` `--soft 300` `--hard 400` `--fail-on-hard` |
+| `ensure-spa-shell-stub.ts`   | writes the empty `spa-shell.ts` stub when absent; never overwrites                             | `[repo-root]`                                                                  |
+| `verify-spa-shell.ts`        | rejects a missing, stubbed, or half-refreshed SPA shell                                        | `[repo-root]`                                                                  |
+| `validate-locales.ts`        | two-way key parity, empty values, `{{placeholder}}` parity, base-locale bundle                 | `[locales-dir]`                                                                |
+| `verify-migrations.ts`       | migration names, numbering, digests against the lock; read-only                                | `[migrations-dir]`                                                             |
+| `migrations-lock.ts`         | `--write` for the above: add-only lock update                                                  | `[migrations-dir]`                                                             |
+| `prepare-wrangler-config.ts` | materializes `wrangler.jsonc` and provisions the resources it names                            | env-driven                                                                     |
+| `init-secrets.ts`            | creates the declared Secrets Store entries, generate-if-absent; a no-op when none are declared | env-driven                                                                     |
+| `backup/encrypt-backup.ts`   | compresses and AES-GCM-encrypts an exported dump                                               | `BACKUP_ENCRYPTION_KEY`                                                        |
 
 The rules each script enforces live in a module beside it, so the gates are unit
 tested here: `god-files` rules in `check-god-files.ts`, `spa-shell` rules in
