@@ -332,7 +332,7 @@ createApiApp<Env>({
 | Uploads                                              | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes`                                                    |
 | A bigger body on one path                            | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                                                                       |
 | A body ceiling from a binding                        | `hardening.maxBodyBytes: (env) => Number(env.MAX_BODY_BYTES)` (or `(env) => ({ default, paths })`), resolved per request; invalid fails closed with a 500 |
-| A non-JSON plane under a guarded prefix              | `hardening.contentType.exclude` / `hardening.origin.exclude` (logged at startup)                                                                          |
+| A non-JSON endpoint (git smart-HTTP, XML)            | `hardening.contentType.allowByPath` (guarded, preferred); `hardening.origin.exclude` (logged at startup)                                                  |
 | A webhook handshake that is an empty POST            | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)                                                            |
 | A path a rate-limit rule must not charge             | `rateLimits[].exclude`                                                                                                                                    |
 | Your logger / redacting sink                         | `logger: (env, requestId) => createLogger(…, sink)`                                                                                                       |
@@ -422,6 +422,24 @@ Microsoft Graph validates a webhook with an empty `POST` declaring `Content-Type
 ### Rejected requests release their body
 
 A guard rejection (403 origin, 415 content type, 413 body size, 405 method) cancels the request body it will not read, and the streaming size cap cancels the reader it stops at, instead of the stream being left dangling. Under `vitest-pool-workers` (workerd) an abandoned body stream surfaces its teardown as an unhandled rejection after the correct envelope was answered; a consumer's `onUnhandledError` filter for 4xx `ServiceError`s can be removed once on this version. The body-size stream cap is now the kit's own (it no longer wraps Hono's `bodyLimit`).
+
+### Per-path content types: `allowByPath` (prefer it over `exclude`)
+
+A non-JSON endpoint under a guarded prefix used to be carved out with `contentType.exclude`, which leaves it with **no** content-type guard. Declare what it takes instead:
+
+```ts
+createApiApp({
+  hardening: {
+    contentType: {
+      allowByPath: [{ match: '/git/*', allow: ['application/x-git-upload-pack-request', 'application/x-git-receive-pack-request'] }],
+    },
+  },
+});
+```
+
+On a matching path **exactly** those types are accepted and the global `allowed` list is not (a JSON body on `/git/*` is a `415`); everywhere else nothing changes. `match` is the usual matcher (`string`, `RegExp`, predicate), a rule applies wherever it matches (inside `paths` or not), and the first matching rule wins. Wildcards (`application/*`, `*/*`), parameters and an empty list throw at construction, so a rule can narrow a path but never open it to anything. Rules are logged once at startup. It is named `allowByPath` because `contentType.paths` already says where the JSON guard runs.
+
+Precedence: a registered multipart contract route wins over a rule (on that method and path the guard takes the types the contract declared and ignores `allow`), and a path that is in both a rule and `exclude` is still guarded by the rule. `exclude` keeps working unchanged for what it always did, but reach for `allowByPath` first.
 
 ### Custom verbs, per-path limits and excludes (a WebDAV worker)
 

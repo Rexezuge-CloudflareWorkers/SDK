@@ -34,6 +34,7 @@ export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiKeyPrincipal, A
 
 export { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
 export type { BodyLimitPolicy, ContentTypePolicy, HardeningOptions, OriginPolicy } from './hardening.ts';
+export type { ContentTypePathRule } from './contentTypePaths.ts';
 
 export { d1Bookmarks } from './bookmarks.ts';
 export type { BookmarkPort, BookmarkSession, BookmarkSource, D1BookmarkOptions } from './bookmarks.ts';

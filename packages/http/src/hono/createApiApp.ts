@@ -41,6 +41,7 @@ import { createErrorHandler, createNotFoundHandler, ERROR_OPTIONS_KEY } from './
 import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import { bodyLimitGuard, contentTypeGuard, describeMatchers, methodGuard, originGuard, unlessExcluded } from './hardening.ts';
 import type { HardeningOptions } from './hardening.ts';
+import { perPathContentTypeGuard } from './contentTypePaths.ts';
 import { MultipartRegistry, REGISTRIES } from './multipart.ts';
 import { registerContract } from './contracts.ts';
 import type { ContractHandlers } from './contracts.ts';
@@ -192,6 +193,12 @@ function logExcludedGuardPaths(hardening: HardeningOptions<never>): void {
   if (emptyBody.length > 0) {
     logger.warn(`hardening.contentType.allowEmptyBody: the content-type guard admits an empty body on ${describeMatchers(emptyBody)}`);
   }
+  const byPath = hardening.contentType?.allowByPath ?? [];
+  if (byPath.length > 0) {
+    logger.warn(
+      `hardening.contentType.allowByPath: the content-type guard takes a per-path list on ${describeMatchers(byPath.map((rule) => rule.match))}`,
+    );
+  }
   if (origin.length > 0) logger.warn(`hardening.origin.exclude: the origin guard skips ${describeMatchers(origin)}`);
 }
 
@@ -229,13 +236,17 @@ function mountPlatform<E extends object, V extends object>(
   const hardening = options.hardening ?? {};
   hono.use('*', methodGuard(hardening.methods));
   hono.use('*', bodyLimitGuard<E>(hardening.maxBodyBytes));
+  const byPath = hardening.contentType?.allowByPath ?? [];
+  // A path a rule covers is guarded by the rule alone: the global guard steps aside so the two lists never both apply.
+  const covered = byPath.map((rule) => rule.match);
+  if (byPath.length > 0) hono.use('*', perPathContentTypeGuard(byPath, hardening.contentType?.allowEmptyBody, multipart));
   for (const path of hardening.contentType?.paths ?? DEFAULT_CONTENT_TYPE_PATHS) {
     hono.use(
       path,
-      unlessExcluded(
-        contentTypeGuard(hardening.contentType?.allowed, hardening.contentType?.allowEmptyBody, multipart),
-        hardening.contentType?.exclude,
-      ),
+      unlessExcluded(contentTypeGuard(hardening.contentType?.allowed, hardening.contentType?.allowEmptyBody, multipart), [
+        ...(hardening.contentType?.exclude ?? []),
+        ...covered,
+      ]),
     );
   }
   for (const path of hardening.origin?.paths ?? DEFAULT_ORIGIN_PATHS) {

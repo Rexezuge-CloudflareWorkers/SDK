@@ -25,6 +25,7 @@ import {
 import { sensitivePathMatcher } from '../securityHeaders.ts';
 import type { PathMatcher } from '../securityHeaders.ts';
 import { answerRejection } from './errorHandler.ts';
+import type { ContentTypePathRule } from './contentTypePaths.ts';
 import type { MultipartRegistry } from './multipart.ts';
 import { resolveFromEnv } from './types.ts';
 import type { FromEnv } from './types.ts';
@@ -65,6 +66,15 @@ interface ContentTypePolicy {
    * visible. There is deliberately no way to switch the guard off.
    */
   exclude?: readonly PathMatcher[];
+  /**
+   * Per-path allow-lists: `[{ match, allow: ['application/x-git-upload-pack-request'] }]`. On a matching path
+   * **exactly** those types are accepted, and not `allowed`, so a non-JSON endpoint (git smart-HTTP) is guarded
+   * rather than excluded; **prefer this over `exclude`**. Applies wherever `match` matches, inside `paths` or not.
+   * No wildcards, no empty list (both throw at construction); the first matching rule wins, a path in both a rule and
+   * `exclude` is still guarded by the rule, and a registered multipart contract route wins over a rule. Named
+   * `allowByPath` because `paths` already says where the guard runs.
+   */
+  allowByPath?: readonly ContentTypePathRule[];
   /**
    * Paths **inside** `paths` where a request with **no body** passes whatever its `Content-Type` (Microsoft Graph's
    * subscription handshake is an empty `POST` declaring `text/plain`). Narrower than `exclude`: the guard still
