@@ -212,7 +212,7 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
 
   const hardening = options.hardening ?? {};
   hono.use('*', methodGuard(hardening.methods));
-  hono.use('*', bodyLimitGuard(hardening.maxBodyBytes));
+  hono.use('*', bodyLimitGuard<E>(hardening.maxBodyBytes));
   for (const path of hardening.contentType?.paths ?? DEFAULT_CONTENT_TYPE_PATHS) {
     hono.use(
       path,

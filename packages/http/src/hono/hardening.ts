@@ -12,7 +12,7 @@
  * eagerly as an unhandled rejection even though `app.onError` answers it a tick later.
  */
 import type { Context, MiddlewareHandler } from 'hono';
-import { PayloadTooLargeError } from '@rexezuge/errors';
+import { InternalServerError, PayloadTooLargeError } from '@rexezuge/errors';
 import {
   isMutatingMethod,
   checkContentLength,
@@ -93,8 +93,13 @@ interface HardeningOptions<E> {
   The request body ceiling in bytes, declared or streamed. Defaults to 1 MiB. Pass `{ default, paths }` to
   give some paths (an upload route) a different ceiling; the first matching rule wins. Every ceiling is
   validated at construction, and the cap applies to bodies chanfana parses too.
+
+  A function `(env) => number | { default, paths }` resolves the ceiling from the request's bindings (a
+  `MAX_BODY_BYTES` var), once per request, so the app can be built at module scope. A resolved value is validated
+  every time (a positive safe integer, or a well-formed policy); an invalid one, or a resolver that throws, **fails
+  closed**: the request is refused with the 500 envelope, never admitted uncapped.
   */
-  maxBodyBytes?: number | BodyLimitPolicy;
+  maxBodyBytes?: FromEnv<E, number | BodyLimitPolicy>;
   contentType?: ContentTypePolicy;
   origin?: OriginPolicy<E>;
 }
@@ -128,10 +133,31 @@ function methodGuard(methods: readonly string[] = DEFAULT_ALLOWED_METHODS): Midd
   };
 }
 
+function validMaxBytes(maxBytes: unknown): maxBytes is number {
+  return typeof maxBytes === 'number' && Number.isSafeInteger(maxBytes) && maxBytes > 0;
+}
+
 function assertMaxBytes(maxBytes: number): void {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+  if (!validMaxBytes(maxBytes)) {
     throw new Error(`Invalid maxBodyBytes: ${String(maxBytes)} (must be a positive integer)`);
   }
+}
+
+/**
+ * Throw unless `limit` is a positive safe integer or a well-formed per-path policy. The one validator behind both
+ * the construction check and the per-request check of a resolved value.
+ */
+function assertBodyLimit(limit: unknown): asserts limit is number | BodyLimitPolicy {
+  if (typeof limit === 'number') {
+    assertMaxBytes(limit);
+    return;
+  }
+  const policy = limit as Partial<BodyLimitPolicy> | null;
+  if (typeof policy !== 'object' || policy === null || !Array.isArray(policy.paths)) {
+    throw new Error('Invalid maxBodyBytes: expected a positive integer or { default, paths }');
+  }
+  assertMaxBytes(policy.default as number);
+  for (const rule of policy.paths) assertMaxBytes((rule as { maxBytes: number } | undefined)?.maxBytes as number);
 }
 
 function capGuard(maxBytes: number): MiddlewareHandler {
@@ -173,19 +199,44 @@ function capGuard(maxBytes: number): MiddlewareHandler {
 }
 
 /**
+ * Pick the ceiling for one request path from a validated limit.
+ */
+function ceilingFor(limit: number | BodyLimitPolicy, path: string): number {
+  if (typeof limit === 'number') return limit;
+  const rule = limit.paths.find((entry) => sensitivePathMatcher(entry.match)(path));
+  return rule?.maxBytes ?? limit.default;
+}
+
+/**
  * The declared-length check first (cheap, no read), then Hono's streaming cap
  * for a chunked body that declares nothing. The streaming cap replaces the
  * request body, so a body chanfana parses afterwards is capped too.
  *
- * With a `{ default, paths }` policy the ceiling is chosen per request path.
+ * With a `{ default, paths }` policy the ceiling is chosen per request path. With a resolver the whole limit is
+ * resolved from `c.env` per request; whatever it answers is validated, and anything invalid is a 500 (fail
+ * closed), never an uncapped body.
  */
-function bodyLimitGuard(limit: number | BodyLimitPolicy = DEFAULT_MAX_BODY_BYTES): MiddlewareHandler {
-  if (typeof limit === 'number') return capGuard(limit);
-  const fallback = capGuard(limit.default);
-  const rules = limit.paths.map((rule) => ({ matches: sensitivePathMatcher(rule.match), guard: capGuard(rule.maxBytes) }));
+function bodyLimitGuard<E extends object = object>(
+  limit: FromEnv<E, number | BodyLimitPolicy> = DEFAULT_MAX_BODY_BYTES,
+): MiddlewareHandler {
+  if (typeof limit !== 'function') {
+    assertBodyLimit(limit);
+    return async (c, next): Promise<Response | void> => capGuard(ceilingFor(limit, c.req.path))(c, next);
+  }
   return async (c, next): Promise<Response | void> => {
-    const rule = rules.find((entry) => entry.matches(c.req.path));
-    return await (rule?.guard ?? fallback)(c, next);
+    let resolved: number | BodyLimitPolicy;
+    try {
+      resolved = limit((c as unknown as Context<{ Bindings: E }>).env);
+      assertBodyLimit(resolved);
+    } catch {
+      // A static message: the resolved value is configuration, but a throwing resolver's message is not ours to echo.
+      (c.get('logger') as { error?: (...args: unknown[]) => void } | undefined)?.error?.(
+        'hardening.maxBodyBytes resolved to an invalid value; refusing the request',
+      );
+      discardBody(c.req.raw);
+      return answerRejection(c, new InternalServerError());
+    }
+    return await capGuard(ceilingFor(resolved, c.req.path))(c, next);
   };
 }
 

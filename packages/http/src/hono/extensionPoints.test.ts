@@ -220,3 +220,63 @@ describe('rateLimits[].exclude', () => {
     expect((await app.request('/paid')).status).toBe(429);
   });
 });
+
+describe('hardening.maxBodyBytes — resolved from env', () => {
+  interface LimitEnv {
+    MAX?: unknown;
+  }
+  const errors: unknown[][] = [];
+  const logger = { ...silent, error: (...args: unknown[]): void => void errors.push(args) };
+  const build = (resolve: (env: LimitEnv) => unknown): ReturnType<typeof createApiApp<LimitEnv>> =>
+    createApiApp<LimitEnv>({
+      logger: () => logger,
+      docs: false,
+      hardening: { maxBodyBytes: resolve as never, contentType: { paths: [] } },
+      routes: (a) => a.post('/x', async (c) => c.json({ length: (await c.req.text()).length })),
+    });
+  const send = (app: ReturnType<typeof build>, env: LimitEnv, body: string, streamed = false): Promise<Response> =>
+    Promise.resolve(app.request('/x', streamed ? chunked(body) : { method: 'POST', body }, env));
+
+  it('resolves a number per request from the bindings', async () => {
+    const app = build((env) => env.MAX);
+    expect((await send(app, { MAX: 4 }, 'abcd')).status).toBe(200);
+    expect((await send(app, { MAX: 4 }, 'abcde')).status).toBe(413);
+    expect((await send(app, { MAX: 100 }, 'abcde')).status).toBe(200);
+    expect((await send(app, { MAX: 4 }, 'abcde', true)).status).toBe(413);
+  });
+
+  it('resolves a per-path policy', async () => {
+    const app = build((env) => ({ default: Number(env.MAX), paths: [{ match: '/x', maxBytes: 3 }] }));
+    expect((await send(app, { MAX: 100 }, 'abcd')).status).toBe(413);
+    expect((await send(app, { MAX: 100 }, 'abc')).status).toBe(200);
+  });
+
+  it.each([0, -1, 1.5, NaN, Number.MAX_SAFE_INTEGER + 1, '10', null, undefined, {}, { default: 1 }, { default: 0, paths: [] }])(
+    'fails closed with the 500 envelope on an invalid resolved value (%s)',
+    async (value) => {
+      errors.length = 0;
+      const response = await send(
+        build(() => value),
+        {},
+        'ok',
+      );
+      expect(response.status).toBe(500);
+      const body = (await response.json()) as { Exception: { Type: string; Message: string } };
+      expect(body.Exception.Type).toBe('InternalServerError');
+      expect(JSON.stringify(body)).not.toMatch(/maxBodyBytes/);
+      expect(errors.some((entry) => String(entry[0]).includes('maxBodyBytes'))).toBe(true);
+    },
+  );
+
+  it('fails closed when the resolver throws, without echoing its message', async () => {
+    const response = await send(
+      build(() => {
+        throw new Error('secret detail');
+      }),
+      {},
+      'ok',
+    );
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain('secret detail');
+  });
+});
