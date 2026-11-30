@@ -46,7 +46,7 @@
   },
   "peerDependencies": {
     "chanfana": "^3.4.0",
-    "hono": "^4.13.13",
+    "hono": "^4.13.16",
     "zod": "^4.4.3"
   },
   "peerDependenciesMeta": {
@@ -63,7 +63,7 @@
   "devDependencies": {
     "@types/node": "26.6.4",
     "chanfana": "^3.4.0",
-    "hono": "^4.13.13",
+    "hono": "^4.13.16",
     "typescript": "6.0.3",
     "vitest": "4.1.11",
     "zod": "^4.6.5"
