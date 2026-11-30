@@ -2,7 +2,7 @@
 
 React UI primitives, hooks, and API client for the family SPAs.
 
-Depends on `@rexezuge/errors` (every rejection is a `ServiceError`), `@rexezuge/shared` and `@rexezuge/contracts` (for `createContractClient`). Peer-depends on `react` + `react-dom` 19 — the kit stays version-agnostic and the app owns the renderer — and on `lucide-react` `^1.49`, which three of the converged components use for their glyphs.
+Depends on `@rexezuge/errors` (every rejection is a `ServiceError`), `@rexezuge/shared` and `@rexezuge/contracts` (for `createContractClient`). Peer-depends on `react` + `react-dom` 19 — the kit stays version-agnostic and the app owns the renderer — optionally on `zod` `^4.4.3` (so the app's one copy validates contracts on both ends), and on `lucide-react` `^1.49`, which three of the converged components use for their glyphs.
 
 **Glyphs in, strings out.** No component in this package calls `useTranslation`: every label is a prop, because the app rendering a dialog knows what it says. Icons are the exception — vendoring a glyph's path data freezes it at whatever version was current when it was copied, so `lucide-react` is a peer and the icons come from the app's own copy. `Button` deliberately keeps using this package's own `Spinner` rather than lucide's `Loader2`; chrome is cheap to draw, iconography is not.
 

@@ -46,13 +46,17 @@
   },
   "peerDependencies": {
     "chanfana": "^3.4.0",
-    "hono": "^4.13.13"
+    "hono": "^4.13.13",
+    "zod": "^4.4.3"
   },
   "peerDependenciesMeta": {
     "chanfana": {
       "optional": true
     },
     "hono": {
+      "optional": true
+    },
+    "zod": {
       "optional": true
     }
   },

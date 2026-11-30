@@ -24,7 +24,7 @@ It has two entry points:
   `FamilyRoute`, `accessAuth` / `apiKeyAuth` and the hardening middleware.
   Everything that imports `hono` or `chanfana` lives here, and nowhere else.
 
-`hono` and `chanfana` are **optional peer dependencies**: not needed for the root
+`zod` (`^4.4.3`) is an optional peer too, so the app's single copy is the one `chanfana` and the contracts share (a second copy means duplicate module state: schemas from one fail `instanceof` checks in the other). `hono` and `chanfana` are **optional peer dependencies**: not needed for the root
 barrel, **required if you import `@rexezuge/http/hono`**. The app brings its own
 copy, and this package never pins or duplicates it. The only third-party runtime
 dependency is `jose` (Cloudflare Access JWT verification).

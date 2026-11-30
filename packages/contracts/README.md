@@ -15,7 +15,7 @@ Worker, document it at `/docs`, and type the call in the SPA.
 pnpm add @rexezuge/contracts zod
 ```
 
-`zod` 4 is a peer, the same major chanfana 3 uses. It is optional because this
+`zod` 4 is a peer (`^4.4.3`, so your one copy is the one the kit uses; `@rexezuge/http` and `@rexezuge/web` peer on it the same way), the same major chanfana 3 uses. It is optional because this
 package imports nothing from zod at runtime, but you need it to write a schema.
 The package has no runtime dependencies and is framework-free.
 
