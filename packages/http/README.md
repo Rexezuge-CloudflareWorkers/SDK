@@ -366,10 +366,32 @@ read `authenticatedKeyId(c)` there.
 An OpenAI-compatible gateway must answer `{ error: { message, type, code } }` on `/v1/*` while the SPA's `/user/*` keeps
 `{ Exception }`. `errors.shapes` shapes **only the body**, per path, for the error boundary and for every rejection the
 kit answers directly: the 404, auth, the method / body-size / content-type / origin guards and both rate-limit 429s.
-`toBody` receives `{ status, type, code, message }` (never the raw error); `message` is the exposed 4xx message or the generic
+`toBody` receives `{ status, type, code, message }` (never the raw error) and a read-only request context (below); `message` is the exposed 4xx message or the generic
 masked 5xx one. The status, `Allow` / `Retry-After`, redaction and logging are not reachable from a shape. The first
 matching shape wins, a surface-wide `toResponse` wins over a shape, and a `toBody` that throws or returns something
 unserializable falls back to the default envelope.
+
+#### Request context (the second argument)
+
+`toBody(error, request)` also receives a read-only `ErrorRequestContext`: `{ url: URL, method, headers, locale? }`. It is how a
+shape picks its dialect or language, and the one-argument form keeps working.
+
+```ts
+errors: {
+  shapes: [
+    {
+      match: '/rest/*',
+      toBody: (e, req) =>
+        req.url.searchParams.get('f') === 'json'
+          ? { 'subsonic-response': { status: 'failed', error: { message: e.message } } }
+          : errorDocument(`<subsonic-response status="failed"/>`, 'application/xml'),
+    },
+  ],
+  locale: (req) => req.headers.get('x-ui-lang') ?? undefined, // optional: defaults to the first Accept-Language tag
+}
+```
+
+`headers` is a read-only view (`set`/`append`/`delete` throw) that omits `Authorization`, `Proxy-Authorization`, `Cookie`, `Cf-Access-Jwt-Assertion` and `X-Api-Key`, so a shape cannot echo a credential. `locale` is the first well-formed `Accept-Language` tag, or whatever `errors.locale` returns (a malformed tag or a throw leaves it absent). The body is never exposed. The context is the same on the error boundary and on every guard, auth and rate-limit rejection.
 
 #### Non-JSON bodies (`DAV:error` XML)
 
