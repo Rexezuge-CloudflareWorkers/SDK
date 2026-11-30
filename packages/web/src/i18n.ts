@@ -50,8 +50,8 @@ import type { ReactElement } from 'react';
 import { initReactI18next, useTranslation } from 'react-i18next';
 import { CurrentUserGate } from './CurrentUserGate.tsx';
 import type { CurrentUserGateLabels, CurrentUserGateProps } from './CurrentUserGate.tsx';
-import { CURRENT_USER_GATE_STRINGS, currentUserGateLabels } from './currentUserGateStrings.ts';
-import type { GateLocale } from './currentUserGateStrings.ts';
+import { currentUserGateLabels } from './currentUserGateStrings.ts';
+
 import type { LanguageTag } from '@rexezuge/shared';
 import { detectLanguage, resolveLanguageTag } from './language.ts';
 
@@ -295,12 +295,7 @@ function LocalizedCurrentUserGate<TUser>({
   return createElement(CurrentUserGate<TUser>, { ...props, labels: { ...kit, ...labels } });
 }
 
-export {
-  bundlesByTag,
-  createSpaI18n,
-  CURRENT_USER_GATE_STRINGS,
-  currentUserGateLabels,
-  LocalizedCurrentUserGate,
-  useCurrentUserGateLabels,
-};
-export type { BundleLoader, CreateSpaI18nOptions, GateLocale, SpaI18n, TranslationBundle };
+export { bundlesByTag, createSpaI18n, LocalizedCurrentUserGate, useCurrentUserGateLabels };
+export type { BundleLoader, CreateSpaI18nOptions, SpaI18n, TranslationBundle };
+
+export { CURRENT_USER_GATE_STRINGS, type GateLocale, currentUserGateLabels } from './currentUserGateStrings.ts';
