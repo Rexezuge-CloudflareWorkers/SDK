@@ -21,6 +21,29 @@ import type { D1Queryable } from './D1Types.ts';
 type EncryptionKeys = string | readonly string[];
 
 /**
+ * A key port that is resolved lazily: a function returning the same shapes as {@link EncryptionKeys}, synchronously
+ * or as a promise (a Secrets Store binding's `get()`, a KMS call). It is called **at most once per DAO instance**
+ * (on the first {@link EncryptedDAO.seal} / {@link EncryptedDAO.open}) and a successful result is cached; a
+ * rejection, an empty list or a non-string key fails that call closed with an `AesGcmKeyError` and is **not**
+ * cached, so the next call asks again. The DAO never reads `env` itself: the function closes over the binding.
+ */
+type EncryptionKeyProvider = () => EncryptionKeys | Promise<EncryptionKeys>;
+
+/**
+ * Validate a key port value into a non-empty list of non-empty strings.
+ */
+function normalizeKeys(keys: unknown): readonly string[] {
+  const list = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? [...(keys as unknown[])] : null;
+  if (list === null || list.length === 0) {
+    throw new AesGcmKeyError('No encryption key is configured for this DAO');
+  }
+  if (!list.every((key) => typeof key === 'string' && key !== '')) {
+    throw new AesGcmKeyError('An encryption key is not a non-empty string');
+  }
+  return list as string[];
+}
+
+/**
  * A DAO whose rows carry AES-GCM envelopes.
  *
  * Converged from the `EncryptedDAO` copies in Mail-Bee, Mail-Meow, Mail-Otter,
@@ -34,6 +57,9 @@ type EncryptionKeys = string | readonly string[];
  * - {@link open} tries each key in order and fails closed with the
  *   `AesGcmKeyError` of the last attempt — never plaintext, never `null`.
  *
+ * The key port may also be a function ({@link EncryptionKeyProvider}) for a key that is only available through an async
+ * binding (a Secrets Store): it is resolved lazily on first use, once per instance.
+ *
  * ## Extending
  *
  * Subclass it like `BaseDAO`; the SQL is yours, the cipher and key policy are
@@ -42,42 +68,82 @@ type EncryptionKeys = string | readonly string[];
  */
 abstract class EncryptedDAO extends BaseDAO {
   /**
-  The keys, in preference order. Never empty: the constructor refuses that.
+  The keys of the sync form, in preference order; `null` while a {@link EncryptionKeyProvider} has not resolved yet.
   */
-  protected readonly encryptionKeys: readonly string[];
+  private resolved: readonly string[] | null;
+  private pending: Promise<readonly string[]> | null = null;
+  private readonly provider: EncryptionKeyProvider | null;
 
   /**
    * @param database The binding.
-   * @param keys The key port — see {@link EncryptionKeys}.
+   * @param keys The key port: the keys themselves, or a {@link EncryptionKeyProvider} resolved lazily, once.
    * @param meter The invocation's subrequest counter.
    * @param options Forwarded to `BaseDAO`.
    */
   public constructor(
     database: D1Queryable,
-    keys: EncryptionKeys,
+    keys: EncryptionKeys | EncryptionKeyProvider,
     meter: SubrequestMeter = UNMETERED_SUBREQUESTS,
     options: { billedRowsForTable?: BilledRowsForTable } = {},
   ) {
     super(database, meter, options);
-    const list = typeof keys === 'string' ? [keys] : [...keys];
-    if (list.length === 0) {
-      throw new AesGcmKeyError('No encryption key is configured for this DAO');
+    if (typeof keys === 'function') {
+      this.provider = keys;
+      this.resolved = null;
+    } else {
+      this.provider = null;
+      this.resolved = normalizeKeys(keys);
     }
-    this.encryptionKeys = list;
   }
 
   /**
-  The key new ciphertext is written under (`keys[0]`).
+   * The keys, in preference order. Never empty. With a provider they are only available after the first
+   * {@link seal} / {@link open} resolved it; reading them earlier throws, because a getter cannot await: use
+   * {@link resolveKeys} in code that may run first.
+   */
+  protected get encryptionKeys(): readonly string[] {
+    if (this.resolved === null) {
+      throw new AesGcmKeyError('The encryption keys of this DAO are resolved lazily; await resolveKeys() first');
+    }
+    return this.resolved;
+  }
+
+  /**
+  The key new ciphertext is written under (`keys[0]`). Same availability as {@link encryptionKeys}.
   */
   protected get masterKey(): string {
-    return this.encryptionKeys[0];
+    return this.encryptionKeys[0] as string;
+  }
+
+  /**
+   * The keys, resolving the provider on the first call (once per instance, concurrent callers share one call).
+   * The sync form answers at once. Fails closed; a failure is not cached.
+   */
+  protected async resolveKeys(): Promise<readonly string[]> {
+    if (this.resolved !== null) return this.resolved;
+    this.pending ??= (async (): Promise<readonly string[]> => {
+      try {
+        return normalizeKeys(await (this.provider as EncryptionKeyProvider)());
+      } catch (error: unknown) {
+        if (error instanceof AesGcmKeyError) throw error;
+        // A static message: what a secrets backend threw is not ours to echo.
+        throw new AesGcmKeyError('The encryption key provider failed');
+      }
+    })();
+    try {
+      this.resolved = await this.pending;
+      return this.resolved;
+    } finally {
+      this.pending = null;
+    }
   }
 
   /**
   Encrypt one value under {@link masterKey}.
   */
-  protected seal(plaintext: string): Promise<EncryptedEnvelope> {
-    return encryptSecret(plaintext, this.masterKey);
+  protected async seal(plaintext: string): Promise<EncryptedEnvelope> {
+    const [key] = await this.resolveKeys();
+    return encryptSecret(plaintext, key as string);
   }
 
   /**
@@ -85,7 +151,7 @@ abstract class EncryptedDAO extends BaseDAO {
   */
   protected async open(envelope: EncryptedEnvelope): Promise<string> {
     let lastError: unknown = null;
-    for (const key of this.encryptionKeys) {
+    for (const key of await this.resolveKeys()) {
       try {
         return await decryptSecret(envelope, key);
       } catch (error: unknown) {
@@ -111,4 +177,4 @@ abstract class EncryptedDAO extends BaseDAO {
 }
 
 export { EncryptedDAO };
-export type { EncryptionKeys };
+export type { EncryptionKeyProvider, EncryptionKeys };
