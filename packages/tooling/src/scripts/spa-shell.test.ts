@@ -49,6 +49,20 @@ describe('verifySpaShell', () => {
     expect(verifySpaShell({ root }).problems).toStrictEqual([]);
   });
 
+  it('passes with no warning for a shell whose only scripts are external', () => {
+    const root = tempTree();
+    writeBuild(root, REAL_HTML);
+    expect(verifySpaShell({ root }).warnings).toStrictEqual([]);
+  });
+
+  it('warns, without failing, when the shell carries an inline script the default CSP blocks', () => {
+    const root = tempTree();
+    writeBuild(root, REAL_HTML.replace('</head>', '<script>window.__x = 1</script></head>'));
+    const result = verifySpaShell({ root });
+    expect(result.problems).toStrictEqual([]);
+    expect(result.warnings.join('\n')).toContain('inlineScriptHashes');
+  });
+
   it('reports a missing shell', () => {
     const root = tempTree();
     const { problems } = verifySpaShell({ root });

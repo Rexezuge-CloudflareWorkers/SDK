@@ -42,7 +42,8 @@ import { verifySpaShell } from './spa-shell.ts';
 export function main(args: readonly string[] = process.argv.slice(2)): number {
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const root = args[0] === undefined ? repositoryRoot : path.resolve(args[0]);
-  const { problems } = verifySpaShell({ root });
+  const { problems, warnings } = verifySpaShell({ root });
+  for (const warning of warnings) console.warn(`warning: ${warning}`);
   if (problems.length > 0) {
     console.error('SPA shell check failed:');
     for (const problem of problems) console.error(`  - ${problem}`);

@@ -30,10 +30,10 @@ import type { HonoOpenAPIRouterType, RouterOptions } from 'chanfana';
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
-import { securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
-import type { SensitivePath } from '../securityHeaders.ts';
+import { inlineScriptHashes, securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
+import type { SecurityHeadersOptions, SensitivePath } from '../securityHeaders.ts';
 import { d1Bookmarks } from './bookmarks.ts';
-import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath } from './docs.ts';
+import { docsContentSecurityPolicy, isDocsPath } from './docs.ts';
 import type { D1BookmarkOptions } from './bookmarks.ts';
 import { createErrorHandler, createNotFoundHandler, ERROR_OPTIONS_KEY } from './errorHandler.ts';
 import type { ErrorBoundaryOptions } from './errorHandler.ts';
@@ -85,6 +85,12 @@ interface ApiAppOptions<E extends object, V extends object = object> extends Req
    * `/user/*`.
    */
   sensitivePaths?: readonly SensitivePath[];
+  /**
+   * The HTML Content-Security-Policy knobs. The default is `script-src 'self'`: **no inline script**. A shell that
+   * carries one passes its hash (`scriptHashes: await inlineScriptHashes(html)`) or asks for a per-request
+   * `scriptNonce` (published as `c.get('cspNonce')`). Neither can re-enable `'unsafe-inline'`.
+   */
+  securityHeaders?: SecurityHeadersOptions;
   /**
   Hono `cors()` options. Off unless given. `X-Request-Id` is always exposed.
   */
@@ -185,14 +191,18 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
     (c as unknown as Context).set(ERROR_OPTIONS_KEY, options.errors ?? {});
     await next();
   });
-  const headers = securityHeaders(sensitivePathMatcher(...(options.sensitivePaths ?? ['/user/', '/api/']))) as unknown as MiddlewareHandler;
+  const headers = securityHeaders(
+    sensitivePathMatcher(...(options.sensitivePaths ?? ['/user/', '/api/'])),
+    options.securityHeaders,
+  ) as unknown as MiddlewareHandler;
   const docsUrl = options.docs === false ? null : (options.docs?.url ?? '/docs');
   hono.use('*', async (c, next) => {
     await headers(c, next);
     // Closed: the docs page (and only it) gets the policy that admits the
     // Swagger UI assets. Every other HTML response keeps the strict one.
     if (docsUrl !== null && isDocsPath(c.req.path, docsUrl) && (c.res.headers.get('content-type') ?? '').includes('text/html')) {
-      c.header('Content-Security-Policy', DOCS_CONTENT_SECURITY_POLICY);
+      // Hashed from the page about to be sent, so the one inline boot script runs without 'unsafe-inline'.
+      c.header('Content-Security-Policy', docsContentSecurityPolicy(await inlineScriptHashes(await c.res.clone().text())));
     }
   });
   if (options.cors) {

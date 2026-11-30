@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestError, DatabaseError } from '@rexezuge/errors';
 import { resetRateLimitForTests } from '../testing.ts';
 import { apiKeyAuth } from './auth.ts';
-import { CONTENT_SECURITY_POLICY } from '../securityHeaders.ts';
+import { CONTENT_SECURITY_POLICY, inlineScriptHashes } from '../securityHeaders.ts';
 import { createApiApp } from './createApiApp.ts';
 import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath, SWAGGER_UI_ASSET_SOURCE } from './docs.ts';
 import { consoleLogger } from './requestContext.ts';
@@ -149,11 +149,19 @@ describe('createApiApp — the boundary', () => {
       },
     });
     const docs = await app.request('/docs');
-    expect(docs.headers.get('Content-Security-Policy')).toBe(DOCS_CONTENT_SECURITY_POLICY);
+    const policy = docs.headers.get('Content-Security-Policy') ?? '';
+    expect(policy).toContain(SWAGGER_UI_ASSET_SOURCE);
     expect(docs.headers.get('X-Frame-Options')).toBe('DENY');
 
-    // Every external asset chanfana's page loads must be inside the policy.
+    // Every external asset chanfana's page loads must be inside the policy, and its one inline boot script is
+    // admitted by hash: script-src carries no 'unsafe-inline'.
     const html = await docs.text();
+    const scriptSrc = policy.split('; ').find((directive) => directive.startsWith('script-src')) ?? '';
+    expect(scriptSrc).not.toContain('unsafe-inline');
+    const hashes = await inlineScriptHashes(html);
+    expect(hashes).toHaveLength(1);
+    expect(scriptSrc).toContain(hashes[0]);
+    expect(DOCS_CONTENT_SECURITY_POLICY).toContain("'unsafe-inline'");
     const assets = [...html.matchAll(/(?:src|href)="(https:\/\/[^"]+)"/g)].map((match) => match[1] ?? '');
     expect(assets.length).toBeGreaterThan(0);
     for (const asset of assets) expect(asset.startsWith(SWAGGER_UI_ASSET_SOURCE)).toBe(true);
@@ -165,9 +173,41 @@ describe('createApiApp — the boundary', () => {
     expect(CONTENT_SECURITY_POLICY).not.toContain('cdn.jsdelivr.net');
   });
 
+  it('serves HTML with script-src self only by default, and admits a shell hash or a per-request nonce', async () => {
+    const hashes = await inlineScriptHashes('<script>boot()</script><script src="/a.js"></script>');
+    const page = (a: { get: (path: string, handler: (c: never) => Response) => void }): void =>
+      a.get('/page', (() => new Response('<p>x</p>', { headers: { 'content-type': 'text/html' } })) as never);
+    const plain = build({ routes: page as never });
+    const csp = (await plain.request('/page')).headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("script-src 'self';");
+    expect(csp).not.toMatch(/script-src[^;]*unsafe-inline/);
+
+    const hashed = build({ securityHeaders: { scriptHashes: hashes }, routes: page as never });
+    expect((await hashed.request('/page')).headers.get('Content-Security-Policy')).toContain(`script-src 'self' ${hashes[0]};`);
+
+    const seen: (string | undefined)[] = [];
+    const nonced = build({
+      securityHeaders: { scriptNonce: true },
+      routes: (a) =>
+        a.get('/page', (c) => {
+          seen.push(c.get('cspNonce'));
+          return c.html('<p>x</p>');
+        }),
+    });
+    const first = (await nonced.request('/page')).headers.get('Content-Security-Policy') ?? '';
+    const second = (await nonced.request('/page')).headers.get('Content-Security-Policy') ?? '';
+    expect(first).toContain(`'nonce-${seen[0]}'`);
+    expect(first).not.toBe(second);
+    expect(seen[0]).not.toBe(seen[1]);
+  });
+
+  it('refuses a looser script source at construction', () => {
+    expect(() => build({ securityHeaders: { scriptHashes: ["'unsafe-inline'"] } })).toThrow(/sha256/);
+  });
+
   it('follows a custom docs url and applies no docs policy when docs is off', async () => {
     const custom = createApiApp<Env>({ logger: () => silent, docs: { url: '/api-docs' } });
-    expect((await custom.request('/api-docs')).headers.get('Content-Security-Policy')).toBe(DOCS_CONTENT_SECURITY_POLICY);
+    expect((await custom.request('/api-docs')).headers.get('Content-Security-Policy')).toContain(SWAGGER_UI_ASSET_SOURCE);
     const off = build({ routes: (a) => a.get('/docs', (c) => c.html('<p>mine</p>')) });
     expect((await off.request('/docs')).headers.get('Content-Security-Policy')).toBe(CONTENT_SECURITY_POLICY);
   });

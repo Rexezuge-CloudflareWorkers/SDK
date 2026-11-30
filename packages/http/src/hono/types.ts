@@ -50,6 +50,10 @@ interface FamilyVariables {
   The request-scoped logger.
   */
   logger: HttpLogger;
+  /**
+  The per-request CSP script nonce, present only when `securityHeaders.scriptNonce` is on.
+  */
+  cspNonce?: string;
 }
 
 /**

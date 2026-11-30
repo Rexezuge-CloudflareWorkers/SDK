@@ -174,10 +174,35 @@ is a static message with `type`, `status`, `requestId`, `method`, the route patt
 for a `ServiceError`, its catalog `errorCode` — never the caught value, its message or its stack. An app that ships to a log sink it controls gets the raw error of
 every 5xx through `errors.reportUnhandled(error, { status, requestId, method, route })` (the open door; a sink that throws is swallowed).
 An unmatched path is the `404 NotFound` envelope. `/docs` and `/openapi.json` are
-served unless `docs: false`. The docs page, and only that path, gets
-`DOCS_CONTENT_SECURITY_POLICY`: the strict HTML policy plus the exact Swagger UI
-asset directory chanfana loads (`cdn.jsdelivr.net/npm/swagger-ui-dist@<version>/`).
+served unless `docs: false`. The docs page, and only that path, gets the strict HTML policy plus the exact
+Swagger UI asset directory chanfana loads (`cdn.jsdelivr.net/npm/swagger-ui-dist@<version>/`), with the page's one inline boot
+script admitted by its `'sha256-…'` hash (computed from the page about to be sent), not by `'unsafe-inline'`.
 That policy is closed. There is no option to widen the CSP for your own pages.
+
+### Content-Security-Policy for the HTML shell
+
+The default HTML policy is `script-src 'self'`: **no inline script** (it used to carry `'unsafe-inline'`; see the
+changeset's behaviour changes). A Vite shell whose only script is `<script type="module" src="/assets/…">` needs nothing.
+A shell that does carry an inline script has two ways in, both through `createApiApp({ securityHeaders })` (or the
+`securityHeaders(isSensitive, options)` middleware):
+
+```ts
+import { inlineScriptHashes } from '@rexezuge/http';
+
+createApiApp<Env>({
+  // 1. A static inline script: hash the built shell once.
+  securityHeaders: { scriptHashes: await inlineScriptHashes(SPA_HTML) },
+  // 2. A dynamic one: a fresh 128-bit nonce per request, published as c.get('cspNonce') for your handler to stamp on <script nonce>.
+  // securityHeaders: { scriptNonce: true },
+});
+```
+
+Only `sha256/384/512` hashes are accepted (anything else throws at construction), and there is no option, here or anywhere,
+that re-enables `'unsafe-inline'`, `'unsafe-eval'`, a host or `'strict-dynamic'` for scripts. `style-src` keeps
+`'unsafe-inline'`: inline style cannot execute code, injected CSS has no outbound channel under `default-src 'self'`, and
+the SPA stack (Tailwind, component libraries that inject `<style>`) breaks without it. An app known to ship its CSS as
+files opts into `securityHeaders: { strictStyles: true }` for `style-src 'self'`. `rexezuge spa-shell verify` warns when
+the built shell carries an inline script.
 
 `FamilyVariables` is the typed context: `AuthenticatedUserEmailAddress`,
 `AuthenticatedUserId`, `requestId`, `logger`. Add your own with the second type
@@ -338,7 +363,9 @@ in 2.0; the kit codemod rewrites imports from `@rexezuge/http` (and only those).
 
 ## Test seams
 
-The limiter's buckets are module-global. Suites reset and inspect them through the
+Rate-limit buckets are **per limiter**, that is, per app instance: each `rateLimit(...)` (and each
+`createApiApp` rule) owns its own bucket map, so two apps in one isolate never share a count. Only the
+_registry_ the test seams walk is module-global. Suites reset and inspect every limiter's buckets through the
 `/testing` subpath, kept off the production barrel:
 
 ```ts
