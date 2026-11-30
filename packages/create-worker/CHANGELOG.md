@@ -1,5 +1,13 @@
 # @rexezuge/create-worker
 
+## 1.17.1
+
+### Patch Changes
+
+- Updated dependencies [6b08f88]
+  - @rexezuge/tooling@1.17.1
+  - @rexezuge/cli@1.17.1
+
 ## 1.17.0
 
 ### Minor Changes
