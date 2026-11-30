@@ -59,3 +59,7 @@ pnpm --filter @rexezuge/shared exec tsc -p tsconfig.json
 pnpm --filter @rexezuge/shared typecheck
 pnpm --filter @rexezuge/shared test
 ```
+
+## Log redaction
+
+`createLogRedactor(options?)` returns `{ redactString, redactArgs }`: the pure core behind `@rexezuge/runtime`'s `redactingSink` and `@rexezuge/http`'s default request logger. It redacts values under sensitive key names (any depth; objects, arrays, `Error` props, `Headers`, `Map`) and sensitive value patterns (`Bearer`, JWT, AWS key ids, `sk-` keys, `token=` pairs), cuts cycles, caps depth/entries/string length/nodes, never throws (`[unloggable]`) and never mutates. Options add key names and patterns and can only lower the caps.

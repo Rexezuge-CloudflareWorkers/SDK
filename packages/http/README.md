@@ -179,6 +179,14 @@ Swagger UI asset directory chanfana loads (`cdn.jsdelivr.net/npm/swagger-ui-dist
 script admitted by its `'sha256-…'` hash (computed from the page about to be sent), not by `'unsafe-inline'`.
 That policy is closed. There is no option to widen the CSP for your own pages.
 
+### The default request logger redacts
+
+When `logger` is not given, `c.get('logger')` is a console logger prefixed with the request id whose every argument goes through
+the shared redactor (`createLogRedactor` from `@rexezuge/shared`, the core behind `@rexezuge/runtime`'s `redactingSink`): sensitive keys
+(`authorization`, `cookie`, `token`, `secret`, ...) and value patterns (`Bearer`, JWTs, AWS key ids, `sk-` keys) become `[REDACTED]`,
+cycles and size are capped and nothing throws. There is no raw mode; to use your own sink pass `logger`
+(`(env) => createLogger('api', 'Owner/Repo', env)` from `@rexezuge/runtime`, redacting by default).
+
 ### Content-Security-Policy for the HTML shell
 
 The default HTML policy is `script-src 'self'`: **no inline script** (it used to carry `'unsafe-inline'`; see the

@@ -38,6 +38,31 @@ beforeEach(() => {
   resetRateLimitForTests();
 });
 
+describe('createApiApp — the default request logger', () => {
+  it('redacts a token-bearing argument before it reaches the console', async () => {
+    const calls: unknown[][] = [];
+    const spies = (['info', 'warn'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args) => void calls.push(args)),
+    );
+    const app = createApiApp<Env>({
+      docs: false,
+      requestId: () => 'req-9',
+      routes: (a) =>
+        a.get('/log', (c) => {
+          c.get('logger').info('upstream said', { authorization: 'Bearer abc.def', note: 'key sk-abcdefghijklmnop1234', status: 502 });
+          c.get('logger').warn(new Error('failed with token=hunter2'));
+          return c.json({ ok: true });
+        }),
+    });
+    expect((await app.request('/log')).status).toBe(200);
+    const text = JSON.stringify(calls);
+    expect(text).not.toMatch(/abc\.def|hunter2|sk-abcdefghijklmnop1234/);
+    expect(calls[0]?.[0]).toBe('[req-9]');
+    expect(calls[0]?.[2]).toEqual({ authorization: '[REDACTED]', note: 'key [REDACTED]', status: 502 });
+    for (const spy of spies) spy.mockRestore();
+  });
+});
+
 describe('createApiApp — the boundary', () => {
   it('answers an unmatched path with the 404 envelope, security headers and the request id', async () => {
     const response = await build().request('/nope');

@@ -7,6 +7,7 @@
  * proxy it trusts supplies `requestId` and reads the header itself.
  */
 import type { Context, MiddlewareHandler } from 'hono';
+import { createLogRedactor } from '@rexezuge/shared';
 import type { FamilyEnv, HttpLogger } from './types.ts';
 
 const REQUEST_ID_HEADER = 'X-Request-Id';
@@ -19,18 +20,32 @@ interface RequestContextOptions<E extends object> {
   /**
    * Build the request-scoped logger. Pass `@rexezuge/runtime`'s `createLogger`:
    * `logger: (env) => createLogger('api', 'Owner/Repo', env)`. Defaults to a
-   * console logger prefixed with the request id.
+   * redacting console logger prefixed with the request id.
    */
   logger?: (env: E, requestId: string) => HttpLogger;
 }
 
+/**
+ * The shared log redactor (`@rexezuge/shared`): the same key and value-pattern rules as `@rexezuge/runtime`'s
+ * `redactingSink`, so the default logger cannot put a token, cookie or credential in the log tail either.
+ */
+const redactor = createLogRedactor();
+
+/**
+ * The default request logger: console, prefixed with the request id, every argument redacted. There is no raw mode
+ * here; an app that wants its own sink passes `logger` (`createLogger(...)` from `@rexezuge/runtime` is the usual one).
+ */
 function consoleLogger(requestId: string): HttpLogger {
   const prefix = `[${requestId}]`;
+  const emit =
+    (write: (...args: unknown[]) => void) =>
+    (...args: unknown[]): void =>
+      write(prefix, ...redactor.redactArgs(args));
   return {
-    debug: (...args: unknown[]): void => console.debug(prefix, ...args),
-    info: (...args: unknown[]): void => console.info(prefix, ...args),
-    warn: (...args: unknown[]): void => console.warn(prefix, ...args),
-    error: (...args: unknown[]): void => console.error(prefix, ...args),
+    debug: emit((...a) => console.debug(...a)),
+    info: emit((...a) => console.info(...a)),
+    warn: emit((...a) => console.warn(...a)),
+    error: emit((...a) => console.error(...a)),
   };
 }
 

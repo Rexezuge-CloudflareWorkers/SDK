@@ -43,8 +43,8 @@ export default [
       },
       {
         dir: 'packages/runtime',
-        ban: [ANY],
-        message: 'runtime must not import from other @rexezuge packages — it is a zero-dependency base layer',
+        ban: [at('errors'), at('d1'), at('identity'), at('http'), at('web'), at('tooling'), at('contracts'), at('i18n'), at('testing')],
+        message: 'runtime may only import shared (the log redaction core) — it is otherwise a zero-dependency base layer',
       },
       {
         dir: 'packages/i18n',

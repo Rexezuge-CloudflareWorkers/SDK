@@ -1,7 +1,7 @@
 /**
  * `@rexezuge/runtime` — the platform foundation layer: DI, configuration,
- * worker bases, the cron Durable Object, logger, KV cache. Zero dependencies (the one platform import
- * is type-only, resolved through each consumer's generated wrangler types).
+ * worker bases, the cron Durable Object, logger, KV cache. One dependency, `@rexezuge/shared` (the log redaction core); the one platform import
+ * is type-only, resolved through each consumer's generated wrangler types.
  */
 
 import { resetBreakerForTests as resetBreakerForTestsSeam, resetLogLevelForTests as resetLogLevelForTestsSeam } from './testing.ts';

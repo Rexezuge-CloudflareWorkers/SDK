@@ -2,7 +2,7 @@
 
 DI container, configuration, worker bases, the standard cron Durable Object, pruning and queue→workflow dispatch, logger, and KV cache for Cloudflare Workers.
 
-Zero dependencies (the one platform import is type-only, resolved through each consumer's generated wrangler types).
+One dependency, `@rexezuge/shared` (the pure log redaction core), plus one platform import that is type-only, resolved through each consumer's generated wrangler types.
 
 ```bash
 pnpm add @rexezuge/runtime
@@ -170,7 +170,7 @@ const cache = new KvCache(env.CACHE); // fail-soft: reads null, writes false, D1
 await cache.putText('session', 'sess:abc', 'payload', { ttlSeconds: 300 });
 ```
 
-**Logs are redacted by default.** `createLogger`'s default sink is `redactingSink(consoleSink)`. It redacts by key and by value, never throws and never mutates what you logged:
+**Logs are redacted by default.** `createLogger`'s default sink is `redactingSink(consoleSink)`, built on `createLogRedactor` from `@rexezuge/shared` (also what `@rexezuge/http`'s default request logger uses). It redacts by key and by value, never throws and never mutates what you logged:
 
 - **Keys** (case-insensitive substring, at any depth, in plain objects, arrays, `Error` properties, `Headers` and `Map`): `authorization`, `cookie` (so `set-cookie`), `password`, `secret`, `token`, `api-key`, `access-key`, `private-key`, `session`, `credential`, `signature`. The value under a match is replaced whole with `[REDACTED]`. Over-redaction is deliberate (a field named `tokens` goes too); a leaked secret cannot be taken back.
 - **Value patterns** inside any string, including `Error` messages and stacks: `Bearer <x>` / `Basic <x>`, JWTs, AWS access key ids (`AKIA` / `ASIA`), `sk-` / `sk-ant-` API keys and `token=...` style pairs.
