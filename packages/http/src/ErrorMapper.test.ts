@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { DatabaseError, NotFoundError, RateLimitedError, ServiceError, UpgradeRequiredError } from '@rexezuge/errors';
-import { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, toServiceError, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
+import {
+  errorBody,
+  errorResponseFromUnknown,
+  mapError,
+  toErrorResponse,
+  toServiceError,
+  DAILY_LIMIT_MESSAGE_MAX,
+  INTERNAL_SERVER_MESSAGE,
+} from './ErrorMapper.ts';
 import { errorResponses, exceptionResponse } from './openApiErrors.ts';
 
 const json = (body: unknown, status: number, headers?: Record<string, string>): Response => Response.json(body, { status, headers });
@@ -127,6 +135,26 @@ describe('errorResponseFromUnknown', () => {
     expect(mapped.status).toBe(503);
     expect(mapped.headers['Retry-After']).toBe('60');
     expect(mapped.body.Exception.Type).toBe('ServiceUnavailable');
+  });
+
+  it("exposes the detector's own message on the 503, sanitised and length-capped", () => {
+    const mapWith = (message: unknown): ReturnType<typeof mapError> =>
+      mapError(new Error('raw d1 text: table users'), {
+        dailyLimit: () => ({ resetsAt: 61_000, message: message as string }),
+        clock: { now: () => 1000 },
+      });
+    const own = mapWith('The daily allowance is spent;\n it resets at 00:00 UTC.');
+    expect(own.status).toBe(503);
+    expect(own.body.Exception.Message).toBe('The daily allowance is spent; it resets at 00:00 UTC.');
+    expect(own.headers['Retry-After']).toBe('60');
+    expect(mapWith('x'.repeat(5000)).body.Exception.Message).toHaveLength(DAILY_LIMIT_MESSAGE_MAX);
+    // Not a usable string: the catalog wording stays, and the caught error's text never appears.
+    for (const bad of [undefined, 5, ' '.repeat(3), '\u0000\u0001', null]) {
+      const mapped = mapWith(bad);
+      expect(mapped.body.Exception.Message).not.toContain('raw d1');
+      expect(mapped.body.Exception.Message.length).toBeGreaterThan(0);
+    }
+    expect(mapWith(undefined).body.Exception.Message).toBe(mapWith(5).body.Exception.Message);
   });
 
   it('answers an unknown value as 500 without leaking it', async () => {

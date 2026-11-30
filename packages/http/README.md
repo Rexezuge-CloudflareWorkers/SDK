@@ -333,6 +333,7 @@ createApiApp<Env>({
 | A bigger body on one path                            | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                                                                       |
 | A body ceiling from a binding                        | `hardening.maxBodyBytes: (env) => Number(env.MAX_BODY_BYTES)` (or `(env) => ({ default, paths })`), resolved per request; invalid fails closed with a 500 |
 | A non-JSON endpoint (git smart-HTTP, XML)            | `hardening.contentType.allowByPath` (guarded, preferred); `hardening.origin.exclude` (logged at startup)                                                  |
+| An arbitrary-type upload plane (WebDAV `PUT`)        | `hardening.contentType.allowByPath: [{ match, allow: 'any' }]`: any or no type, body cap still applies                                                    |
 | A webhook handshake that is an empty POST            | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)                                                            |
 | A path a rate-limit rule must not charge             | `rateLimits[].exclude`                                                                                                                                    |
 | Your logger / redacting sink                         | `logger: (env, requestId) => createLogger(…, sink)`                                                                                                       |
@@ -365,10 +366,32 @@ read `authenticatedKeyId(c)` there.
 An OpenAI-compatible gateway must answer `{ error: { message, type, code } }` on `/v1/*` while the SPA's `/user/*` keeps
 `{ Exception }`. `errors.shapes` shapes **only the body**, per path, for the error boundary and for every rejection the
 kit answers directly: the 404, auth, the method / body-size / content-type / origin guards and both rate-limit 429s.
-`toBody` receives `{ status, type, code, message }` (never the raw error); `message` is the exposed 4xx message or the generic
+`toBody` receives `{ status, type, code, message }` (never the raw error) and a read-only request context (below); `message` is the exposed 4xx message or the generic
 masked 5xx one. The status, `Allow` / `Retry-After`, redaction and logging are not reachable from a shape. The first
 matching shape wins, a surface-wide `toResponse` wins over a shape, and a `toBody` that throws or returns something
 unserializable falls back to the default envelope.
+
+#### Request context (the second argument)
+
+`toBody(error, request)` also receives a read-only `ErrorRequestContext`: `{ url: URL, method, headers, locale? }`. It is how a
+shape picks its dialect or language, and the one-argument form keeps working.
+
+```ts
+errors: {
+  shapes: [
+    {
+      match: '/rest/*',
+      toBody: (e, req) =>
+        req.url.searchParams.get('f') === 'json'
+          ? { 'subsonic-response': { status: 'failed', error: { message: e.message } } }
+          : errorDocument(`<subsonic-response status="failed"/>`, 'application/xml'),
+    },
+  ],
+  locale: (req) => req.headers.get('x-ui-lang') ?? undefined, // optional: defaults to the first Accept-Language tag
+}
+```
+
+`headers` is a read-only view (`set`/`append`/`delete` throw) that omits `Authorization`, `Proxy-Authorization`, `Cookie`, `Cf-Access-Jwt-Assertion` and `X-Api-Key`, so a shape cannot echo a credential. `locale` is the first well-formed `Accept-Language` tag, or whatever `errors.locale` returns (a malformed tag or a throw leaves it absent). The body is never exposed. The context is the same on the error boundary and on every guard, auth and rate-limit rejection.
 
 #### Non-JSON bodies (`DAV:error` XML)
 
@@ -396,6 +419,58 @@ createApiApp<Env>({
   },
 });
 ```
+
+### The daily-limit message
+
+`errors.dailyLimit` takes a detector that answers `{ resetsAt, message? } | null` (`isD1DailyLimitError` from `@rexezuge/d1` satisfies it). A spent allowance answers `503 ServiceUnavailable` with `Retry-After`; when the detector result carries a `message`, that text is the 503's message instead of the catalog wording:
+
+```ts
+errors: {
+  dailyLimit: (error) => {
+    const limit = isD1DailyLimitError(error);
+    return limit === null ? null : { ...limit, message: 'The daily database allowance is spent; it resets at 00:00 UTC.' };
+  },
+}
+```
+
+The message is the detector's, never the caught error's: it must be a string, control characters are dropped, whitespace collapsed and it is cut to 200 characters (`DAILY_LIMIT_MESSAGE_MAX`); anything else falls back to the catalog wording.
+
+### Gzip request bodies: `readRequestBody` / `requestBodyStream`
+
+Neither the platform nor the kit inflates a request body (`git` gzips a fetch request over 1 KiB). Framework-free, from the root barrel:
+
+```ts
+import { readRequestBody, requestBodyStream } from '@rexezuge/http';
+
+const bytes = await readRequestBody(request, { maxBytes: 50 * 1024 * 1024 }); // Uint8Array, inflated
+const stream = await requestBodyStream(request, { maxBytes: 50 * 1024 * 1024 }); // ReadableStream<Uint8Array>
+```
+
+- `Content-Encoding` is `identity` (or absent), `gzip` or `x-gzip`; anything else, or a stacked list, is `UnsupportedMediaTypeError` (415). `encodings` (default `['gzip']`) can only narrow that; `[]` accepts identity only.
+- The gzip magic (`1f 8b`) is checked on the first bytes before an inflater starts: a body that is not gzip, or a truncated or corrupt stream, is `BadRequestError` (400), with nothing reported as an unhandled rejection.
+- `maxBytes` caps the **inflated** size (and an identity body). Past it the stream errors with `PayloadTooLargeError` (413) before that chunk is handed over, so a gzip bomb never holds more than `maxBytes` plus one chunk. The compressed bytes stay bounded by `hardening.maxBodyBytes`, which still runs first.
+- The stream form pulls on demand (backpressure intact); `readRequestBody` is it collected into one `Uint8Array`.
+
+### Per-path security header narrowing (`securityHeaders.paths`)
+
+A page that needs a stricter policy than the app default (a public share page that loads nothing and may not be framed) says so per path. The rules are **narrow-only** and applied after the defaults:
+
+```ts
+securityHeaders: {
+  paths: [
+    {
+      match: '/share/*',
+      contentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      referrerPolicy: 'no-referrer',
+    },
+  ],
+}
+```
+
+- `referrerPolicy` is one of `no-referrer`, `same-origin`, `strict-origin`, `strict-origin-when-cross-origin`.
+- `contentSecurityPolicy` must contain `default-src` and `frame-ancestors`, each directive once, and must not contain `'unsafe-eval'`, a bare `*`, an `http:` source, or `'unsafe-inline'`, `data:`, `blob:` or a wildcard host in the directive that governs scripts (`script-src`, `script-src-elem`, `script-src-attr`, or `default-src` when `script-src` is absent). No comma, no control character. Anything else throws a `TypeError` at construction.
+- The CSP replaces the default one on an **HTML** response there; the referrer policy applies to any response. The first matching rule wins; other paths are untouched.
+- A `sensitivePaths` match is never weakened. A string rule that overlaps a sensitive entry and carries a CSP, or a referrer weaker than `same-origin`, throws at construction; a `RegExp` or predicate that overlaps at runtime is skipped (only `no-referrer` and `same-origin` apply on a sensitive path, and its CSP is never replaced).
 
 ### Per-path `Cross-Origin-Resource-Policy`
 
@@ -443,6 +518,32 @@ On a matching path **exactly** those types are accepted and the global `allowed`
 
 Precedence: a registered multipart contract route wins over a rule (on that method and path the guard takes the types the contract declared and ignores `allow`), and a path that is in both a rule and `exclude` is still guarded by the rule. `exclude` keeps working unchanged for what it always did, but reach for `allowByPath` first.
 
+### The body cap streams
+
+A body with no `Content-Length` (or one next to `Transfer-Encoding`) is **counted, never buffered**. The handler receives a pass-through `ReadableStream`: chunks are forwarded as they are pulled and only a running byte total is kept, so a chunked 5 GiB WebDAV upload under a 5 GiB per-path cap costs one chunk of memory, not 5 GiB. Backpressure is preserved (the source is pulled only as fast as the handler or a downstream `fetch` reads).
+
+| Situation                                                                                          | Result                                                                                                                                                                                                                            |
+| -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Declared `Content-Length` over the cap                                                             | `413` at once, before any read (unchanged fast path)                                                                                                                                                                              |
+| Body ends, or overflows, inside the first 64 KiB                                                   | decided before the handler starts: `413` and the handler never runs, even if it would not have read the body                                                                                                                      |
+| Overflow later, mid-stream                                                                         | the stream errors with a `PayloadTooLargeError` and the source is cancelled. A handler that lets it escape (`await request.json()`, a stream copy, a `fetch(url, { body })` that rejects) is answered `413` by the error boundary |
+| Overflow later, and the handler caught the error and answered something else (`500`, `502`, `200`) | the kit replaces that response with the `413` envelope, because the upload was truncated. A response already streaming to the client cannot be replaced; there the connection is cut                                              |
+
+The only bytes held back are the 64 KiB lookahead (a constant, not a buffer that grows), so a handler starts after the first 64 KiB or the whole body has arrived, whichever is smaller. Cancelling uses the same tolerant release as every other guard, so nothing is reported as an unhandled rejection under Node/undici or workerd.
+
+### Any type, body still capped: `allow: 'any'`
+
+An upload plane that takes arbitrary media types (a WebDAV `PUT` of whatever the user stores) should not be `exclude`d from the content-type guard: say so with a rule.
+
+```ts
+hardening: {
+  maxBodyBytes: { default: 1_048_576, paths: [{ match: '/dav/*', maxBytes: 5 * 1024 ** 3 }] },
+  contentType: { allowByPath: [{ match: '/dav/*', allow: 'any' }] },
+}
+```
+
+On a matching path any `Content-Type`, or none, is accepted. Only the type check is skipped: the body cap (declared and streamed), the method guard and the origin guard all still run, the startup log names the path, and `'any'` is a literal you can grep for. It is not a wildcard: `'*/*'`, `'application/*'`, `['any']` and `'ANY'` still throw at construction. A registered multipart contract route on the same method and path still wins and takes the types the contract declared. Prefer this over `exclude`, which also skips the guard for anything under a JSON prefix by accident.
+
 ### Custom verbs, per-path limits and excludes (a WebDAV worker)
 
 `routes(app)` gets chanfana's router, which registers one method per route and rejects `on([…], …)`. The second argument is the raw Hono instance, mounted at the same position, so every guard, limiter, auth step and the error boundary still apply (the routes are just not in the OpenAPI document). The method guard still decides which verbs exist: list the custom ones in `hardening.methods`. A request outside the list is a `405` that carries `Allow: <the configured methods>` (RFC 9110); the header comes from `mapError`, so `FamilyRoute` and `errorResponseFromUnknown` answer it too (`MethodGuardError.allow`). An unregistered method on a registered path is a `404` envelope, not a `405`, because Hono does not distinguish them.
@@ -468,7 +569,7 @@ createApiApp<Env>({
 });
 ```
 
-`maxBodyBytes` caps a declared `Content-Length` and a streamed (chunked) body alike, and the streamed cap replaces the request body, so a JSON body chanfana validates is capped before it is parsed.
+`maxBodyBytes` caps a declared `Content-Length` and a streamed (chunked) body alike, and the streamed cap replaces the request body, so a JSON body chanfana validates is capped before it is parsed. See [The body cap streams](#the-body-cap-streams) for exactly how.
 
 Closed, with no flag: the slot order, the error envelope and its masking, `no-store` on every response of a sensitive path, the CSP
 (strict everywhere, Swagger UI's directory on the docs page only), log redaction (no caught value, message or stack in a log line), `email_verified` enforcement, the origin guard on `/user/*`, the

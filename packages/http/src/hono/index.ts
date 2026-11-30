@@ -34,6 +34,7 @@ export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiKeyPrincipal, A
 
 export { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
 export type { BodyLimitPolicy, ContentTypePolicy, HardeningOptions, OriginPolicy } from './hardening.ts';
+export { ANY_CONTENT_TYPE } from './contentTypePaths.ts';
 export type { ContentTypePathRule } from './contentTypePaths.ts';
 
 export { d1Bookmarks } from './bookmarks.ts';
@@ -43,6 +44,7 @@ export { rateLimitRule } from './rateLimits.ts';
 export type { NativeRateLimiter, RateLimitRule } from './rateLimits.ts';
 
 export { createErrorHandler, createNotFoundHandler, respondWithError } from './errorHandler.ts';
+export type { ErrorRequestContext } from './errorContext.ts';
 export type { ErrorBoundaryOptions, ErrorShape, ShapedError, UnhandledContext } from './errorHandler.ts';
 
 export { consoleLogger, requestContext, REQUEST_ID_HEADER } from './requestContext.ts';

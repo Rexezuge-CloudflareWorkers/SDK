@@ -51,7 +51,12 @@ import {
 export { clientIp, MAX_BUCKETS, rateLimit } from './rateLimit.ts';
 export type { RateLimitContext, RateLimitHandler, RateLimitOptions } from './rateLimit.ts';
 
+export { readRequestBody, requestBodyStream } from './requestBody.ts';
+export type { ReadRequestBodyOptions, RequestBodyEncoding } from './requestBody.ts';
+
 export { assertCorpPathsAreNotSensitive } from './corp.ts';
+export { assertNarrowContentSecurityPolicy, assertPathRulesAreNotSensitive, assertSecurityHeaderPathRules } from './pathHeaders.ts';
+export type { NarrowReferrerPolicy, SecurityHeaderPathRule } from './pathHeaders.ts';
 export type { CrossOriginResourcePolicyOptions, CrossOriginResourcePolicyValue } from './corp.ts';
 
 export {
@@ -73,7 +78,15 @@ export type { HeaderContext, PathMatcher, SecurityHeadersOptions, SensitivePath 
 export { AccessAuthError, authenticateAccess, identityFromBinding, verifyAccessJwt } from './accessAuth.ts';
 export type { AccessAuthOptions, AccessBinding, AccessIdentity, AccessJwtVerifier } from './accessAuth.ts';
 
-export { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, toServiceError, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
+export {
+  errorBody,
+  errorResponseFromUnknown,
+  mapError,
+  toErrorResponse,
+  toServiceError,
+  DAILY_LIMIT_MESSAGE_MAX,
+  INTERNAL_SERVER_MESSAGE,
+} from './ErrorMapper.ts';
 export type { DailyLimitDetector, ErrorMapperOptions, MappedError } from './ErrorMapper.ts';
 
 export { errorResponses, exceptionResponse } from './openApiErrors.ts';

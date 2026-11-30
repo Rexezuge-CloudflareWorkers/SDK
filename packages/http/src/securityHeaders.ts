@@ -21,6 +21,8 @@
 
 import { assertCorpPathsAreNotSensitive, relaxResourcePolicy } from './corp.ts';
 import type { CrossOriginResourcePolicyOptions } from './corp.ts';
+import { applyPathRules, assertSecurityHeaderPathRules } from './pathHeaders.ts';
+import type { SecurityHeaderPathRule } from './pathHeaders.ts';
 
 /**
 The slice of a Hono context this middleware reads.
@@ -84,6 +86,12 @@ interface SecurityHeadersOptions {
    * ship its CSS as files.
    */
   strictStyles?: boolean;
+  /**
+   * Narrow-only per-path rules, applied after the defaults: `[{ match: '/s/*', contentSecurityPolicy: "default-src 'none'; ...",
+   * referrerPolicy: 'no-referrer' }]`. The CSP is validated at construction and a sensitive path is never weakened. See
+   * {@link SecurityHeaderPathRule}.
+   */
+  paths?: readonly SecurityHeaderPathRule[];
 }
 
 /**
@@ -194,6 +202,7 @@ function applySecurityHeaders(
   if (pathname !== undefined && isSensitive(pathname)) {
     c.header('Cache-Control', 'no-store');
   }
+  if (pathname !== undefined) applyPathRules(c, pathname, isSensitive, options.paths, matcherFor);
 
   try {
     if (new URL(c.req.url).protocol === 'https:') {
@@ -217,6 +226,7 @@ function securityHeaders(
 ): (c: HeaderContext, next: () => Promise<void>) => Promise<void> {
   normalizeScriptHashes(options.scriptHashes); // fail at construction, not on the first HTML response
   assertCorpPathsAreNotSensitive(options.crossOriginResourcePolicy, []);
+  if (options.paths !== undefined) assertSecurityHeaderPathRules(options.paths);
   return async (c: HeaderContext, next: () => Promise<void>): Promise<void> => {
     let nonce: string | undefined;
     if (options.scriptNonce === true) {

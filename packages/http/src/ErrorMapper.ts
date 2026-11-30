@@ -50,7 +50,29 @@ import { MethodGuardError } from './requestGuards.ts';
  * `isD1DailyLimitError` satisfies it. A port rather than an import because
  * `http` may only depend on `errors` and `shared`.
  */
-type DailyLimitDetector = (error: unknown) => { readonly resetsAt: number } | null;
+type DailyLimitDetector = (error: unknown) => { readonly resetsAt: number; readonly message?: string } | null;
+
+/**
+The longest `message` a daily-limit detector may publish on the 503; longer text is cut.
+*/
+const DAILY_LIMIT_MESSAGE_MAX = 200;
+
+/**
+ * The detector's own wording for the 503, made safe to publish: a string, control characters dropped, whitespace
+ * collapsed, cut to {@link DAILY_LIMIT_MESSAGE_MAX}. `null` (use the catalog message) for anything else, or empty.
+ * The text comes from the detector, never from the caught error, so no raw D1 message can reach the wire this way.
+ */
+function dailyLimitMessage(message: unknown): string | null {
+  if (typeof message !== 'string') return null;
+  const clean = [...message]
+    .map((char) => ((char.codePointAt(0) as number) < 32 || char === '\u007F' ? ' ' : char))
+    .join('')
+    .replaceAll(/\s+/g, ' ')
+    .trim()
+    .slice(0, DAILY_LIMIT_MESSAGE_MAX)
+    .trim();
+  return clean === '' ? null : clean;
+}
 
 interface ErrorMapperOptions {
   /**
@@ -69,7 +91,9 @@ interface ErrorMapperOptions {
   /**
    * Recognise a spent D1 daily allowance (pass `isD1DailyLimitError` from
    * `@rexezuge/d1`). Such a failure answers `503 ServiceUnavailable` with a
-   * `Retry-After` until the reset, so a client does not retry straight into it.
+   * `Retry-After` until the reset, so a client does not retry straight into it. The detector's result may carry a
+   * `message` (a string, control characters dropped, cut to 200 characters) that replaces the catalog wording on the 503
+   * (e.g. "The daily database allowance is spent; it resets at 00:00 UTC.").
    */
   dailyLimit?: DailyLimitDetector;
   /**
@@ -122,10 +146,15 @@ function refine(
   const limit = options.dailyLimit?.(error) ?? null;
   if (limit !== null) {
     const now = (options.clock ?? SYSTEM_CLOCK).now();
-    const unavailable = new MappedServiceError(503, 'ServiceUnavailable', catalogMessageFor('ServiceUnavailable'), {
-      cause: error,
-      expose: true,
-    });
+    const unavailable = new MappedServiceError(
+      503,
+      'ServiceUnavailable',
+      dailyLimitMessage(limit.message) ?? catalogMessageFor('ServiceUnavailable'),
+      {
+        cause: error,
+        expose: true,
+      },
+    );
     return { error: unavailable, retryAfter: Math.max(1, Math.ceil((limit.resetsAt - now) / 1000)) };
   }
   if (serviceError instanceof DatabaseError && serviceError.retryable) {
@@ -179,6 +208,6 @@ function errorResponseFromUnknown(
  */
 const toErrorResponse: typeof errorResponseFromUnknown = errorResponseFromUnknown;
 
-export { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, INTERNAL_SERVER_MESSAGE };
+export { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, DAILY_LIMIT_MESSAGE_MAX, INTERNAL_SERVER_MESSAGE };
 export { toServiceError } from './errorClassification.ts';
 export type { DailyLimitDetector, ErrorMapperOptions, MappedError };

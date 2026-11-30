@@ -15,6 +15,8 @@ import { CATALOG, NotFoundError, ServiceError } from '@rexezuge/errors';
 import { ErrorDocument } from '../errorDocument.ts';
 import { mapError } from '../ErrorMapper.ts';
 import type { ErrorMapperOptions, MappedError } from '../ErrorMapper.ts';
+import { errorRequestContext } from './errorContext.ts';
+import type { ErrorRequestContext } from './errorContext.ts';
 import { sensitivePathMatcher } from '../securityHeaders.ts';
 import type { PathMatcher } from '../securityHeaders.ts';
 import type { HttpLogger } from './types.ts';
@@ -49,7 +51,11 @@ interface ShapedError {
  */
 interface ErrorShape {
   match: PathMatcher;
-  toBody(error: ShapedError): unknown;
+  /**
+   * `request` is optional to implement (a one-argument callback keeps working): a read-only {@link ErrorRequestContext}
+   * with the URL, method, credential-free headers and the locale, never the body.
+   */
+  toBody(error: ShapedError, request: ErrorRequestContext): unknown;
 }
 
 /**
@@ -78,6 +84,12 @@ interface ErrorBoundaryOptions extends ErrorMapperOptions {
    * body size, content type, origin, rate limit, auth). A surface-wide `toResponse` still wins over a shape.
    */
   shapes?: readonly ErrorShape[];
+  /**
+   * Where a shape's `request.locale` comes from. Defaults to the first well-formed tag of `Accept-Language`; give a
+   * resolver when the locale lives elsewhere (a cookie, a user setting). It receives the same read-only context; an
+   * answer that is not a well-formed BCP 47 tag, or a throw, leaves `locale` absent.
+   */
+  locale?: (request: ErrorRequestContext) => string | undefined;
   reportUnhandled?(error: unknown, context: UnhandledContext): void;
 }
 
@@ -112,19 +124,23 @@ function logMapped(logger: HttpLogger | undefined, mapped: MappedError, fields: 
  */
 function shapedBody(
   shapes: readonly ErrorShape[] | undefined,
-  path: string,
+  c: Context,
   mapped: MappedError,
+  resolveLocale: ErrorBoundaryOptions['locale'],
 ): { body: string; contentType: string } | null {
-  const shape = shapes?.find((entry) => sensitivePathMatcher(entry.match)(path));
+  const shape = shapes?.find((entry) => sensitivePathMatcher(entry.match)(c.req.path));
   if (shape === undefined) return null;
   try {
     const type = mapped.error.type;
-    const shaped = shape.toBody({
-      status: mapped.status,
-      type,
-      code: CATALOG[type as keyof typeof CATALOG]?.code ?? null,
-      message: mapped.body.Exception.Message,
-    });
+    const shaped = shape.toBody(
+      {
+        status: mapped.status,
+        type,
+        code: CATALOG[type as keyof typeof CATALOG]?.code ?? null,
+        message: mapped.body.Exception.Message,
+      },
+      errorRequestContext(c.req.raw, resolveLocale),
+    );
     if (shaped instanceof ErrorDocument) return { body: shaped.body, contentType: `${shaped.contentType}; charset=utf-8` };
     const json = JSON.stringify(shaped);
     return typeof json === 'string' ? { body: json, contentType: 'application/json' } : null;
@@ -150,7 +166,7 @@ function respondWithError(c: Context, error: unknown, options: ErrorBoundaryOpti
     }
   }
   if (custom !== undefined) return custom;
-  const shaped = shapedBody(options.shapes, c.req.path, mapped);
+  const shaped = shapedBody(options.shapes, c, mapped, options.locale);
   if (shaped !== null)
     return new Response(shaped.body, { status: mapped.status, headers: { ...mapped.headers, 'Content-Type': shaped.contentType } });
   return Response.json(mapped.body, { status: mapped.status, headers: mapped.headers });

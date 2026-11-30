@@ -26,28 +26,28 @@ Class-based primitives over the `--color-*` tokens (`--color-accent`, `--color-s
 
 `styles.css` declares the tokens as Tailwind theme **defaults**, so your own `@theme` or `:root` values win whatever the import order. It carries its own `@source` for this package's `dist`, which replaces the line every repo had to add (and that, when forgotten, rendered the kit's markup unstyled with a green build). Its defaults are the warm-dark palette seven of the ten `globals.css` copies shared.
 
-| Export                                                     | Notes                                                                                                    |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `Button` / `LoadingButton`                                 | variants + sizes via `buttonClass`; loading state with spinner                                           |
-| `Badge`                                                    | `badgeClass` / `badgeVariantClass` status pills                                                          |
-| `Card`, `CardHeader`, `CardTitle`                          | layout shells                                                                                            |
-| `Input`, `Label`, `Select`, `Textarea`, `FocusInput`       | form controls, `fieldClass` shared styling                                                               |
-| `Pagination` (+ `pageWindow`, `pageCountFor`, `clampPage`) | windowed page navigation                                                                                 |
-| `Spinner`                                                  | standalone busy indicator                                                                                |
-| `AppPage`                                                  | `wide` / `narrow` / `hero` page container                                                                |
-| `PageHeaderCard`                                           | the standard page-title header                                                                           |
-| `ContextBar`                                               | sticky sub-page bar; `home` is a node, so no router is imposed                                           |
-| `Unauthorized`                                             | the "not signed in" page                                                                                 |
-| `NoticeBar`                                                | renders `useNotice`'s own `Notice`; errors assert, successes are polite                                  |
-| `LanguageSelector`                                         | the 12-locale picker, off `LocaleUtil`'s shared table                                                    |
-| `ModalShell`                                               | portal dialog frame; a click inside never reaches the backdrop                                           |
-| `ConfirmDeleteModal`                                       | an always-armed destructive confirmation                                                                 |
-| `TypeToConfirmModal`                                       | arms only on an exact name match                                                                         |
-| `RefreshButton`                                            | refresh control, `loading` blocks activation                                                             |
-| `ReadOnlyField`                                            | read-only value with an optional copy button                                                             |
-| `EmptyState` / `LoadingSpinner`                            | the shared page states                                                                                   |
-| `theme` (+ `buttonColors`, `inputStyle`, …)                | **`@deprecated`, removed in 2.0**; use the class helpers                                                 |
-| `cn`, `configureClassMerge`                                | conditional class join; register `twMerge` for full merging (it then replaces the kit's subset entirely) |
+| Export                                                     | Notes                                                                                                       |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `Button` / `LoadingButton`                                 | variants + sizes via `buttonClass`; loading state with spinner                                              |
+| `Badge`                                                    | `badgeClass` / `badgeVariantClass` status pills                                                             |
+| `Card`, `CardHeader`, `CardTitle`                          | layout shells                                                                                               |
+| `Input`, `Label`, `Select`, `Textarea`, `FocusInput`       | form controls, `fieldClass` shared styling                                                                  |
+| `Pagination` (+ `pageWindow`, `pageCountFor`, `clampPage`) | windowed page navigation                                                                                    |
+| `Spinner`                                                  | standalone busy indicator                                                                                   |
+| `AppPage`                                                  | `wide` / `narrow` / `hero` page container                                                                   |
+| `PageHeaderCard`                                           | the standard page-title header                                                                              |
+| `ContextBar`                                               | sticky sub-page bar; `home` is a node, so no router is imposed                                              |
+| `Unauthorized`                                             | the "not signed in" page                                                                                    |
+| `NoticeBar`                                                | renders `useNotice`'s own `Notice`; errors assert, successes are polite                                     |
+| `LanguageSelector`                                         | the 12-locale picker, off `LocaleUtil`'s shared table                                                       |
+| `ModalShell`                                               | portal dialog frame; a click inside never reaches the backdrop                                              |
+| `ConfirmDeleteModal`                                       | an always-armed destructive confirmation                                                                    |
+| `TypeToConfirmModal`                                       | arms only on an exact name match; an optional `cost` (any node) renders above the input to say what is lost |
+| `RefreshButton`                                            | refresh control, `loading` blocks activation                                                                |
+| `ReadOnlyField`                                            | read-only value with an optional copy button                                                                |
+| `EmptyState` / `LoadingSpinner`                            | the shared page states                                                                                      |
+| `theme` (+ `buttonColors`, `inputStyle`, …)                | **`@deprecated`, removed in 2.0**; use the class helpers                                                    |
+| `cn`, `configureClassMerge`                                | conditional class join; register `twMerge` for full merging (it then replaces the kit's subset entirely)    |
 
 ```tsx
 import { Button, Card, CardHeader, CardTitle, useNotice } from '@rexezuge/web';
@@ -73,7 +73,7 @@ function Panel() {
 - **`useResource(loader, deps, { enabled?, keepDataOnError? })`** — `{ data, error, status, isLoading, reload }`. The loader gets an `AbortSignal` that is aborted on a deps change, `reload` and unmount; only the latest run may set state; `error` is an `Error` (a `ServiceError` from the API client, with `status`); `data` and `error` are `null` when absent.
 - **`useMutation(fn)`** — `{ mutate, mutateAsync, data, error, status, isPending, reset }` for writes. `mutate` never produces an unhandled rejection; `mutateAsync` rethrows. The latest call owns the state; unmount aborts and stops updates.
 - **`CurrentUserGate`** — the shell's session gate over `useCurrentUser` (see below).
-- **`useCurrentUser`** — fetches `CURRENT_USER_PATH` (`/user`), with loading/error states for shell gating.
+- **`useCurrentUser`** — fetches `CURRENT_USER_PATH` (`/user/me`, the family's profile route; override with `{ path }`), with loading/error states for shell gating.
 
 ## 3. API client
 
@@ -125,6 +125,19 @@ const { language, changeLanguage, status, pending } = useSpaLanguage({
   preferred: user?.preferredLanguage,
   runtime: spaI18n,
   persist: (tag) => updatePreferredLanguage(tag),
+});
+```
+
+**`createSpaI18n` initializes asynchronously.** It returns at once, but i18next init and the initial language's bundle load run in the background; `spaI18n.ready` is a `Promise<void>` that resolves when both are done (it never rejects: a failed initial bundle leaves the fallback rendering and `useSpaLanguage` retries it). Until it resolves, `t(...)` can answer the fallback language or the key. An app should `await spaI18n.ready` before the first paint, and a test before its first assertion:
+
+```ts
+// main.tsx
+await spaI18n.ready;
+createRoot(document.getElementById('root')!).render(<SpaApp />);
+
+// a test
+beforeAll(async () => {
+  await spaI18n.ready;
 });
 ```
 

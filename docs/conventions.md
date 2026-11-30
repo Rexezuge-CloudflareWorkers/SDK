@@ -36,7 +36,7 @@ table and the code that reads it), not by arbitrary line count. `rexezuge god-fi
 with `--fail-on-hard`.
 
 - A repo may set `quality.godFiles` in `.rexezuge.jsonc` to **lower** the limits. The manifest validator refuses higher ones.
-- Known offenders go in `scripts/god-files.allowlist.json` (a path or a `dir/` prefix) so the report names only what is new. The list shrinks; it does not grow.
+- Known offenders go in `scripts/god-files.allowlist.json` (a path or a `dir/` prefix) so the report names only what is new. The list shrinks; it does not grow: an entry may record the file's size (`{ "file", "lines" }`), a listed file that grows past it fails the check, and `rexezuge god-files --ratchet` only ever lowers the records.
 - Generated files, test files, barrels and type-only modules are exempt, because they carry no logic to split.
 
 ## `null` and `undefined`

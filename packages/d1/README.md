@@ -98,6 +98,16 @@ new ConnectedApplicationDAO(env.DB, [env.MASTER_KEY, env.PREVIOUS_MASTER_KEY], m
 
 `this.masterKey` (the write key) stays readable for subclasses that call `encryptSecret` themselves. An empty key list throws `AesGcmKeyError` at construction.
 
+### A key that is only available asynchronously (a Secrets Store binding)
+
+Pass a function instead of the keys. It may return a key, a list, or a promise of either (`EncryptionKeyProvider`):
+
+```ts
+new ConnectedApplicationDAO(env.DB, async () => [await env.MASTER_KEY.get(), await env.PREVIOUS_MASTER_KEY.get()], meter);
+```
+
+It is called lazily (nothing runs at construction), **once per instance**: the first `seal`/`open` resolves it, concurrent first callers share the one call, and the result is cached. An empty list, a non-string key, or a provider that throws fails that call closed with an `AesGcmKeyError` (a static message, never the provider's text) and is **not** cached, so the next call asks again. The sync form works exactly as before. `this.masterKey` / `this.encryptionKeys` are plain getters and throw until a provider has resolved: a subclass that needs them early should `await this.resolveKeys()`.
+
 ## 6. `BackgroundTaskRunDAO`
 
 The `background_task_runs` table, implementing `@rexezuge/runtime`'s `TaskRunRecorder` (`startRun` / `succeedRun` / `failRun` / `skipRun`) and `PruningTarget` (`deleteOlderThan`) **structurally** — `d1` does not depend on `runtime`:

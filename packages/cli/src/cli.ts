@@ -26,7 +26,7 @@ Commands:
   migrations verify|lock [--dir <d>]       check or record the migrations lock
   migrations add-identity [--dry-run]      write the next @rexezuge/identity migration
   spa-shell ensure|verify                  write the stub, or verify the built shell
-  god-files [--allowlist <f>] [--fail-on-hard]
+  god-files [--allowlist <f>] [--fail-on-hard] [--ratchet]
   backup d1 check|resolve-target|encrypt   steps of the reusable backup-d1 workflow
   backup d1 upload s3|webdav               store the encrypted dump and prune by retention
   locales validate [--dir <d>] [--base <tag>] [--shape <s>] [--call-sites <d>] [--tags <f>]

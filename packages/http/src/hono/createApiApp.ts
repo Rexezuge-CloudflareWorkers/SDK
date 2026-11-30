@@ -32,6 +32,7 @@ import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { assertCorpPathsAreNotSensitive } from '../corp.ts';
+import { assertPathRulesAreNotSensitive } from '../pathHeaders.ts';
 import { inlineScriptHashes, securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
 import type { SecurityHeadersOptions, SensitivePath } from '../securityHeaders.ts';
 import { d1Bookmarks } from './bookmarks.ts';
@@ -217,6 +218,7 @@ function mountPlatform<E extends object, V extends object>(
   });
   const sensitive = options.sensitivePaths ?? ['/user/', '/api/'];
   assertCorpPathsAreNotSensitive(options.securityHeaders?.crossOriginResourcePolicy, sensitive);
+  assertPathRulesAreNotSensitive(options.securityHeaders?.paths, sensitive);
   const headers = securityHeaders(sensitivePathMatcher(...sensitive), options.securityHeaders) as unknown as MiddlewareHandler;
   const docsUrl = options.docs === false ? null : (options.docs?.url ?? '/docs');
   hono.use('*', async (c, next) => {
