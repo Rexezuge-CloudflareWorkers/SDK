@@ -164,6 +164,12 @@ describe('content security policy', () => {
     expect(await inlineScriptHashes('<p>none</p>')).toEqual([]);
   });
 
+  it('recognises end tags the browser accepts, including attributes and whitespace', async () => {
+    const plain = await inlineScriptHashes('<script>a()</script>');
+    expect(await inlineScriptHashes('<script>a()</script\t\n bar>')).toEqual(plain);
+    expect(await inlineScriptHashes('<script>a()</script >')).toEqual(plain);
+  });
+
   it('the middleware mints a fresh nonce per request, publishes it and applies it to HTML only', async () => {
     const middleware = securityHeaders(sensitivePaths('/user'), { scriptNonce: true });
     const run = async (contentType: string): Promise<{ csp: string | undefined; nonce: unknown }> => {

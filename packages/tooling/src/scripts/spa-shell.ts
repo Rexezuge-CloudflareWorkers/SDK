@@ -136,7 +136,7 @@ function verifySpaShell(options: SpaShellPaths): VerifyResult {
   if (html === null) {
     return { problems, warnings };
   }
-  const inline = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].filter(
+  const inline = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)].filter(
     (match) => !/\bsrc\s*=/i.test(match[1] ?? '') && (match[2] ?? '').length > 0,
   );
   if (inline.length > 0) {

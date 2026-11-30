@@ -133,7 +133,7 @@ const CONTENT_SECURITY_POLICY = buildContentSecurityPolicy();
  */
 async function inlineScriptHashes(html: string): Promise<string[]> {
   const hashes = new Set<string>();
-  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
     const attributes = match[1] ?? '';
     const body = match[2] ?? '';
     if (/\bsrc\s*=/i.test(attributes) || body.length === 0) continue;
