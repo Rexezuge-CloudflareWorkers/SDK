@@ -1,4 +1,5 @@
 import { actionChecks } from './checks/actions.ts';
+import { callerSecretsChecks } from './checks/caller-secrets.ts';
 import { catalogChecks } from './checks/catalog.ts';
 import { fileChecks } from './checks/files.ts';
 import { manifestChecks } from './checks/manifest.ts';
@@ -17,4 +18,5 @@ export const BUILTIN_CHECKS: readonly Check[] = [
   ...presetChecks,
   ...fileChecks,
   ...actionChecks,
+  ...callerSecretsChecks,
 ];

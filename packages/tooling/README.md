@@ -498,7 +498,7 @@ src/github/
   dependabot.yml                           # weekly; groups kit, toolchain, cloudflare; updates the pnpm catalog
 ```
 
-Each caller is about a dozen lines: its triggers, the permissions the called jobs need, one `uses:` at `@v1` and `secrets: inherit`.
+Each caller is about a dozen lines: its triggers, the permissions the called jobs need, one `uses:` at `@v1` and the secrets the called workflow declares, mapped by name (`secrets: inherit` works only inside the SDK's organization and is not least privilege; see `docs/workflows.md`, "Cross-organization callers").
 `rexezuge sync --write` writes them (replacing a repo's full copy of the same workflow) and a test keeps these files identical to what it writes.
 The composite actions (`setup-env`, `retry-step`) are no longer copied: the reusable workflows call them from the SDK at `@v1`.
 

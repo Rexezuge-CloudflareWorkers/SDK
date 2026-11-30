@@ -16,4 +16,3 @@ jobs:
       contents: write
       pull-requests: write
     uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-ci.yml@v1
-    secrets: inherit

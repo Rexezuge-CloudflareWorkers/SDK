@@ -18,7 +18,13 @@ interface CallerSpec {
   What the called workflow's jobs need. A reusable workflow can only narrow the caller's token, never widen it.
   */
   readonly permissions: readonly string[];
+  /**
+  The secrets the called workflow declares under `on.workflow_call.secrets`, mapped by name. Empty for a workflow that reads only the automatic `GITHUB_TOKEN`.
+  */
+  readonly secrets: readonly string[];
 }
+
+const CLOUDFLARE_SECRETS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'] as const;
 
 const SPECS: Record<CallerKind, CallerSpec> = {
   ci: {
@@ -28,6 +34,7 @@ const SPECS: Record<CallerKind, CallerSpec> = {
     on: 'on:\n  push:\n    branches: [main]\n  pull_request:\n  repository_dispatch:\n    types: [upstream-sync]\n  workflow_dispatch:\n',
     // contents + pull-requests write: the Dependabot auto-merge job; contents write: the upstream-sync deploy dispatch.
     permissions: ['contents: write', 'pull-requests: write'],
+    secrets: [],
   },
   cd: {
     file: 'continuous-deployment.yml',
@@ -35,6 +42,7 @@ const SPECS: Record<CallerKind, CallerSpec> = {
     name: 'Continuous Deployment',
     on: "on:\n  workflow_run:\n    workflows: ['Continuous Integration']\n    types: [completed]\n    branches: [main]\n  repository_dispatch:\n    types: [upstream-sync]\n  workflow_dispatch:\n",
     permissions: ['contents: read'],
+    secrets: CLOUDFLARE_SECRETS,
   },
   'version-update': {
     file: 'scheduled-version-update.yml',
@@ -42,6 +50,7 @@ const SPECS: Record<CallerKind, CallerSpec> = {
     name: 'Scheduled Version Update',
     on: "on:\n  schedule:\n    - cron: '0 0 1,15 * *'\n  workflow_dispatch:\n",
     permissions: ['contents: write'],
+    secrets: [],
   },
   'backup-d1': {
     file: 'backup-d1.yml',
@@ -49,6 +58,21 @@ const SPECS: Record<CallerKind, CallerSpec> = {
     name: 'Backup D1',
     on: "on:\n  schedule:\n    - cron: '15 4 * * *'\n  workflow_dispatch:\n",
     permissions: ['contents: read'],
+    secrets: [
+      ...CLOUDFLARE_SECRETS,
+      'BACKUP_ENCRYPTION_KEY',
+      'S3_ACCESS_KEY_ID',
+      'S3_SECRET_ACCESS_KEY',
+      'S3_BUCKET',
+      'S3_ENDPOINT',
+      'S3_REGION',
+      'WEBDAV_URL',
+      'WEBDAV_USER',
+      'WEBDAV_PASSWORD',
+      'WEBDAV_VENDOR',
+      'WEBDAV_BASE_PATH',
+      'BACKUP_RETENTION_DAYS',
+    ],
   },
   'backup-main': {
     file: 'backup-main.yml',
@@ -56,6 +80,12 @@ const SPECS: Record<CallerKind, CallerSpec> = {
     name: 'Backup Main',
     on: "on:\n  push:\n    branches: [main]\n  schedule:\n    - cron: '0 0 5 * *'\n",
     permissions: ['contents: read'],
+    secrets: [
+      'BACKUP_REPO_AZURE_DEVOPS_SSH_KEY',
+      'BACKUP_REPO_AZURE_DEVOPS_REPO_URL',
+      'BACKUP_REPO_GITLAB_SSH_KEY',
+      'BACKUP_REPO_GITLAB_REPO_URL',
+    ],
   },
   'upstream-sync': {
     file: 'upstream-sync.yml',
@@ -63,11 +93,30 @@ const SPECS: Record<CallerKind, CallerSpec> = {
     name: 'Upstream Sync',
     on: "on:\n  schedule:\n    - cron: '17 2 * * 1'\n  workflow_dispatch:\n",
     permissions: ['contents: write'],
+    secrets: [],
   },
 };
 
 /**
- * A caller workflow: the whole file is one `uses:` of the SDK's reusable workflow with the repo's secrets.
+ * The explicit `secrets:` mapping of a caller. `secrets: inherit` passes nothing to a caller outside the SDK's
+ * organization or enterprise, and hands the called workflow every secret the caller has even inside it; naming each
+ * one works everywhere and is least privilege. A workflow with nothing to map has no block.
+ */
+export function secretsBlock(names: readonly string[], indent = 4): string[] {
+  if (names.length === 0) return [];
+  const pad = ' '.repeat(indent);
+  return [`${pad}secrets:`, ...names.map((name) => `${pad}  ${name}: \${{ secrets.${name} }}`)];
+}
+
+/**
+ * The secrets a caller of this kind maps, which are the ones its reusable workflow declares.
+ */
+export function callerSecrets(kind: CallerKind): readonly string[] {
+  return SPECS[kind].secrets;
+}
+
+/**
+ * A caller workflow: the whole file is one `uses:` of the SDK's reusable workflow with the secrets it declares, mapped by name.
  * Inputs (`with:`) are the repo's to add; `rexezuge sync` replaces a workflow that is not a caller and leaves one that is.
  */
 export function renderCaller(kind: CallerKind): string {
@@ -82,7 +131,7 @@ export function renderCaller(kind: CallerKind): string {
     '    permissions:',
     ...spec.permissions.map((permission) => `      ${permission}`),
     `    uses: ${WORKFLOW_REF}/${spec.workflow}.yml@${WORKFLOW_TAG}`,
-    '    secrets: inherit',
+    ...secretsBlock(spec.secrets),
     '',
   ].join('\n');
 }
@@ -117,6 +166,14 @@ export function callerKindForFile(file: string): CallerKind | null {
     'upstream-sync': 'upstream-sync',
   };
   return table[base] ?? null;
+}
+
+/**
+ * The caller kind of a reusable workflow, by the name `uses:` gives it (`worker-cd` is `cd`), or null for one the family does not ship.
+ */
+export function callerKindForWorkflow(workflow: string): CallerKind | null {
+  const found = (Object.entries(SPECS) as Array<[CallerKind, CallerSpec]>).find(([, spec]) => spec.workflow === workflow);
+  return found?.[0] ?? null;
 }
 
 export function callerFile(kind: CallerKind): string {

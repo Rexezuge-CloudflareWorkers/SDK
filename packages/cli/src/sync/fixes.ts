@@ -8,7 +8,7 @@ import { extendsPreset } from '../doctor/checks/presets.ts';
 import { vendoredFiles, VENDORED_RULES } from '../doctor/checks/vendored.ts';
 import { applyPreset } from './tsconfig.ts';
 import { staleActions } from '../doctor/checks/actions.ts';
-import { backupMainFix, workflowFixes } from './workflows.ts';
+import { backupMainFix, callerSecretsFix, workflowFixes } from './workflows.ts';
 import { vendoredScriptFixes } from './scripts.ts';
 import type { Plan } from './plan.ts';
 
@@ -193,4 +193,6 @@ export const FIXES: Readonly<Record<string, Fix>> = {
   'workflows.callers': workflowFixes,
   'workflows.backup-main': backupMainFix,
   'workflows.stale-actions': staleActionsFix,
+  'workflows.caller-secrets-cross-org': callerSecretsFix,
+  'workflows.caller-secrets-explicit': callerSecretsFix,
 };

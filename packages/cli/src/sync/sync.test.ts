@@ -171,7 +171,8 @@ describe('sync', () => {
       expect(result.changes.map((change) => change.path)).toContain('.github/workflows/backup-main.yml');
       const text = readFileSync(path.join(root, '.github/workflows/backup-main.yml'), 'utf8');
       expect(text).toContain(`uses: ${WORKFLOW_REF}/backup-main.yml@v1`);
-      expect(text).toContain('secrets: inherit');
+      expect(text).toContain('BACKUP_REPO_GITLAB_SSH_KEY: ${{ secrets.BACKUP_REPO_GITLAB_SSH_KEY }}');
+      expect(text).not.toContain('inherit');
       expect((await runSync(root, true)).changes.map((change) => change.path)).not.toContain('.github/workflows/backup-main.yml');
     });
   });
