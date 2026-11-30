@@ -35,6 +35,8 @@
 import type * as z from 'zod';
 import { pathParamNames } from './path.ts';
 import type { PathParamNames, PathValue } from './path.ts';
+import { checkMultipart, freezeMultipart, isMultipartBody } from './multipart.ts';
+import type { MultipartBody, MultipartInput } from './multipart.ts';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -90,7 +92,7 @@ interface EndpointDefinition {
   */
   params?: z.ZodObject;
   query?: z.ZodObject;
-  body?: z.ZodType;
+  body?: z.ZodType | MultipartBody;
   response: z.ZodType | TextResponse | null;
   /**
    * The success status. Defaults to `200`, or `204` for `response: null`. `201` (created), `202` (accepted) and
@@ -162,7 +164,11 @@ type EndpointInput<E extends EndpointDefinition> = Simplify<
       ? NoSlots
       : { params: Record<PathParamNames<E['path']>, PathValue> }) &
     (E extends { query: infer Q extends z.ZodType } ? Slot<'query', z.input<Q>> : NoSlots) &
-    (E extends { body: infer B extends z.ZodType } ? Slot<'body', z.input<B>> : NoSlots)
+    (E extends { body: MultipartBody }
+      ? { body: FormData }
+      : E extends { body: infer B extends z.ZodType }
+        ? Slot<'body', z.input<B>>
+        : NoSlots)
 >;
 
 /**
@@ -171,7 +177,11 @@ What the handler receives: the same slots, as validated zod *output*.
 type EndpointServerInput<E extends EndpointDefinition> = Simplify<
   (E extends { params: infer P extends z.ZodType } ? { params: z.output<P> } : NoSlots) &
     (E extends { query: infer Q extends z.ZodType } ? { query: z.output<Q> } : NoSlots) &
-    (E extends { body: infer B extends z.ZodType } ? { body: z.output<B> } : NoSlots)
+    (E extends { body: infer B extends MultipartBody }
+      ? { body: MultipartInput<B> }
+      : E extends { body: infer B extends z.ZodType }
+        ? { body: z.output<B> }
+        : NoSlots)
 >;
 
 /**
@@ -245,6 +255,7 @@ function checkParams(definition: EndpointDefinition, names: readonly string[]): 
 function normalizeErrors(definition: EndpointDefinition): EndpointError[] {
   const implied: number[] = [];
   if (definition.params !== undefined || definition.query !== undefined || definition.body !== undefined) implied.push(400);
+  if (isMultipartBody(definition.body)) implied.push(413, 415);
   if (definition.auth !== 'public') implied.push(401, 403);
   implied.push(500);
 
@@ -287,6 +298,7 @@ function defineEndpoint<const D extends EndpointDefinition>(definition: D & Requ
     fail(definition, `text response mediaType ${textMediaType(definition.response)} must be text/*`);
   }
   if (definition.method === 'GET' && definition.body !== undefined) fail(definition, 'a GET endpoint cannot declare a body');
+  if (isMultipartBody(definition.body)) checkMultipart(definition.body, (problem) => fail(definition, problem));
   let names: string[];
   try {
     names = pathParamNames(definition.path);
@@ -297,6 +309,7 @@ function defineEndpoint<const D extends EndpointDefinition>(definition: D & Requ
 
   const endpoint = {
     ...definition,
+    ...(isMultipartBody(definition.body) && { body: freezeMultipart(definition.body) }),
     ...(definition.tags !== undefined && { tags: Object.freeze([...definition.tags]) }),
     pathParams: Object.freeze(names),
     errorResponses: Object.freeze(normalizeErrors(definition)),

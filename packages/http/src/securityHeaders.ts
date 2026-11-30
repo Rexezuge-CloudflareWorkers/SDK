@@ -19,6 +19,9 @@
  * prefixes, and the compiler asks for them rather than letting them be omitted.
  */
 
+import { assertCorpPathsAreNotSensitive, relaxResourcePolicy } from './corp.ts';
+import type { CrossOriginResourcePolicyOptions } from './corp.ts';
+
 /**
 The slice of a Hono context this middleware reads.
 */
@@ -28,8 +31,8 @@ interface HeaderContext {
   Optional: where the per-request CSP nonce is published (`cspNonce`). Hono's `Context` has it.
   */
   set?(key: string, value: unknown): void;
-  res: { headers: Headers };
-  req: { url: string };
+  res: { headers: Headers; status?: number };
+  req: { url: string; method?: string };
 }
 
 /**
@@ -58,6 +61,11 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 const SCRIPT_HASH_SOURCE = /^'?(sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2})'?$/;
 
 interface SecurityHeadersOptions {
+  /**
+   * Relax `Cross-Origin-Resource-Policy` on specific public paths, e.g. a share link used by a cross-site
+   * `<img src>`: `{ paths: [{ match: '/i/*', policy: 'cross-origin' }] }`. See {@link CrossOriginResourcePolicyOptions}.
+   */
+  crossOriginResourcePolicy?: CrossOriginResourcePolicyOptions;
   /**
    * Hashes of the inline `<script>` bodies the HTML shell carries, as `'sha256-…'` (quotes optional) from
    * {@link inlineScriptHashes}. Added to `script-src`. Anything that is not a sha256/384/512 hash throws at
@@ -170,6 +178,7 @@ function applySecurityHeaders(
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
     c.header(key, value);
   }
+  relaxResourcePolicy(c, isSensitive, options.crossOriginResourcePolicy, matcherFor);
 
   const contentType = c.res.headers.get('content-type') ?? '';
   if (contentType.includes('text/html')) {
@@ -207,6 +216,7 @@ function securityHeaders(
   options: SecurityHeadersOptions = {},
 ): (c: HeaderContext, next: () => Promise<void>) => Promise<void> {
   normalizeScriptHashes(options.scriptHashes); // fail at construction, not on the first HTML response
+  assertCorpPathsAreNotSensitive(options.crossOriginResourcePolicy, []);
   return async (c: HeaderContext, next: () => Promise<void>): Promise<void> => {
     let nonce: string | undefined;
     if (options.scriptNonce === true) {

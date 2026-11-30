@@ -38,6 +38,21 @@ describe('createApiClient', () => {
     expect(init.body).toBeUndefined();
   });
 
+  it('passes a FormData body through untouched, with no JSON encoding and no Content-Type', async () => {
+    const fetchMock = vi.fn<FetchFn>(async () => jsonResponse({ ok: true }));
+    const client = createApiClient(fetchMock, { headers: { 'Content-Type': 'application/json' } });
+    const form = new FormData();
+    form.append('title', 'cat');
+
+    await client.request<unknown>('/images', { method: 'POST', body: form, headers: { 'Content-Type': 'multipart/form-data' } });
+    await client.post<unknown>('/images', form);
+
+    for (const call of fetchMock.mock.calls) {
+      expect(call[1]?.body).toBe(form);
+      expect(new Headers(call[1]?.headers).has('Content-Type')).toBe(false);
+    }
+  });
+
   it('prefixes every path with the configured base URL', async () => {
     const fetchMock = vi.fn<FetchFn>(async () => jsonResponse({}));
     const client = createApiClient(fetchMock, { baseUrl: '/user' });

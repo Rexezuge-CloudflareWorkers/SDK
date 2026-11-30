@@ -59,6 +59,24 @@
             }
           }
         },
+        "secrets": {
+          "type": "object",
+          "description": "Secrets Store secrets init-secrets cannot generate, by secret_name: the operator supplies the value through an environment variable (in CD, the EXTERNAL_SECRETS_JSON map). Created when absent, never replaced.",
+          "propertyNames": { "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source", "env"],
+            "properties": {
+              "source": { "const": "external" },
+              "env": {
+                "type": "string",
+                "pattern": "^(?!CLOUDFLARE_|GITHUB_|RUNNER_|NODE_|NPM_|PNPM_|LD_|WRANGLER_|EXTERNAL_SECRETS_JSON$|PATH$|HOME$|SHELL$|CI$)[A-Z][A-Z0-9_]{0,63}$",
+                "description": "The environment variable the value comes from. UPPER_SNAKE, not a runner or toolchain name."
+              }
+            }
+          }
+        },
         "workers": {
           "type": "array",
           "minItems": 1,

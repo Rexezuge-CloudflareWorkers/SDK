@@ -12,6 +12,8 @@ export { defineContract } from './contract.ts';
 export type { Contract, ContractEndpoints } from './contract.ts';
 
 export { defineEndpoint, isEndpoint, isTextResponse, textMediaType } from './endpoint.ts';
+export { isMultipartBody } from './multipart.ts';
+export type { MultipartBody, MultipartFile, MultipartInput } from './multipart.ts';
 export type {
   AuthSurface,
   Endpoint,

@@ -34,15 +34,17 @@
  * `FamilyRoute` subclass that needs `errorMapping()` or a raw `Response`.
  */
 import { contentJson } from 'chanfana';
+import * as z from 'zod';
 import type { OpenAPIRoute, OpenAPIRouteSchema, ResponseConfig, ValidatedData } from 'chanfana';
 import { UnauthorizedError } from '@rexezuge/errors';
-import { honoPath, isTextResponse, textMediaType } from '@rexezuge/contracts';
-import type { Contract, ContractEndpoints, Endpoint, EndpointResult, EndpointServerInput } from '@rexezuge/contracts';
+import { honoPath, isMultipartBody, isTextResponse, textMediaType } from '@rexezuge/contracts';
+import type { Contract, ContractEndpoints, Endpoint, EndpointResult, EndpointServerInput, MultipartBody } from '@rexezuge/contracts';
 import { DEFAULT_SECURITY_NAMES, securityNamesFor, securityRequirements } from './securitySchemes.ts';
 import type { SecurityNames } from './securitySchemes.ts';
 import { errorResponses } from '../openApiErrors.ts';
 import type { ApiApp } from './createApiApp.ts';
 import { FamilyRoute } from './FamilyRoute.ts';
+import { readMultipart, REGISTRIES } from './multipart.ts';
 import type { MaybePromise, RouteResult } from './FamilyRoute.ts';
 import type { FamilyContext } from './types.ts';
 
@@ -71,6 +73,24 @@ type ContractHandlers<C extends ContractEndpoints, E extends object = object, V 
 type EndpointRoute = typeof OpenAPIRoute<any>;
 
 /**
+ * The OpenAPI schema of a multipart body: its text fields plus one binary property per file, each with the
+ * accepted media types and the size ceiling in its description. Documentation only: chanfana validates JSON bodies,
+ * and `readMultipart` validates this one.
+ */
+function multipartDocSchema(body: MultipartBody): z.ZodType {
+  const files = Object.fromEntries(
+    Object.entries(body.files).map(([name, rule]) => {
+      const part = z
+        .string()
+        .meta({ type: 'string', format: 'binary' })
+        .describe(`${rule.optional === true ? 'Optional file' : 'File'}, up to ${rule.maxBytes} bytes: ${rule.mediaTypes.join(', ')}`);
+      return [name, rule.optional === true ? part.optional() : part];
+    }),
+  );
+  return (body.fields ?? z.object({})).extend(files);
+}
+
+/**
  * The chanfana schema for an endpoint: request, success and error responses, and `security` for an `access` or
  * `apiKey` endpoint (the scheme names `createApiApp` registered; the defaults without it). `public` has none.
  */
@@ -78,7 +98,9 @@ function schemaFromEndpoint(endpoint: Endpoint, security: SecurityNames = DEFAUL
   const request: NonNullable<OpenAPIRouteSchema['request']> = {};
   if (endpoint.params !== undefined) request.params = endpoint.params;
   if (endpoint.query !== undefined) request.query = endpoint.query;
-  if (endpoint.body !== undefined) request.body = contentJson(endpoint.body);
+  if (isMultipartBody(endpoint.body)) {
+    request.body = { required: true, content: { 'multipart/form-data': { schema: multipartDocSchema(endpoint.body) } } };
+  } else if (endpoint.body !== undefined) request.body = contentJson(endpoint.body);
 
   const description = endpoint.summary ?? 'OK';
   const code = String(endpoint.successStatus);
@@ -119,6 +141,21 @@ function routeFromEndpoint<EP extends Endpoint, E extends object = object, V ext
 
   class ContractRoute extends FamilyRoute<OpenAPIRouteSchema, E, V> {
     public override schema = schema;
+    private queryRestored = false;
+
+    /**
+     * chanfana turns an empty query value (`?q=`) into `null`, which a string schema rejects. A contract keeps it as
+     * `''`: `null` only ever comes from an empty value here, since a present key always has a string.
+     */
+    public override async getUnvalidatedData(): ReturnType<FamilyRoute<OpenAPIRouteSchema, E, V>['getUnvalidatedData']> {
+      const data = await super.getUnvalidatedData();
+      const query = (data as { query?: unknown }).query;
+      if (!this.queryRestored && typeof query === 'object' && query !== null) {
+        this.queryRestored = true;
+        (data as { query: unknown }).query = Object.fromEntries(Object.entries(query).map(([key, value]) => [key, restoreEmpty(value)]));
+      }
+      return data;
+    }
 
     protected async handleRequest(input: ValidatedData<OpenAPIRouteSchema>, c: FamilyContext<E, V>): Promise<RouteResult<unknown>> {
       // Read loosely on purpose: the variable is typed as always present, and
@@ -132,7 +169,8 @@ function routeFromEndpoint<EP extends Endpoint, E extends object = object, V ext
       const slots: Record<string, unknown> = {};
       if (endpoint.params !== undefined) slots.params = validated.params;
       if (endpoint.query !== undefined) slots.query = validated.query;
-      if (endpoint.body !== undefined) slots.body = validated.body;
+      if (isMultipartBody(endpoint.body)) slots.body = await readMultipart(c.req.raw, endpoint.body);
+      else if (endpoint.body !== undefined) slots.body = validated.body;
       const result = await handler(slots as EndpointServerInput<EP>, c);
       // A 204 endpoint answers 204 whatever the handler returned, unless it
       // built its own Response.
@@ -153,6 +191,14 @@ function routeFromEndpoint<EP extends Endpoint, E extends object = object, V ext
   }
   Object.defineProperty(ContractRoute, 'name', { value: `${endpoint.method} ${endpoint.path}` });
   return ContractRoute;
+}
+
+/**
+`null` (what chanfana makes of an empty query value) is `''`, in a repeated parameter's list too.
+*/
+function restoreEmpty(value: unknown): unknown {
+  if (value === null) return '';
+  return Array.isArray(value) ? value.map(restoreEmpty) : value;
 }
 
 type Register = (path: string, route: unknown) => unknown;
@@ -182,6 +228,7 @@ function registerContract<E extends object, V extends object, C extends Contract
   for (const name of names) {
     const endpoint = contract[name] as Endpoint;
     const handler = (handlers as Record<string, EndpointHandler<Endpoint, E, V>>)[name];
+    if (isMultipartBody(endpoint.body)) REGISTRIES.get(app)?.add(endpoint.method, endpoint.path);
     router[endpoint.method.toLowerCase()]?.call(app, honoPath(endpoint.path), routeFromEndpoint(endpoint, handler, security));
   }
 }

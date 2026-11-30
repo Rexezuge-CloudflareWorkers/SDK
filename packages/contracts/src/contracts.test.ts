@@ -1,6 +1,16 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
-import { buildPath, defineContract, defineEndpoint, honoPath, isEndpoint, isTextResponse, pathParamNames, textMediaType } from './index.ts';
+import {
+  buildPath,
+  defineContract,
+  defineEndpoint,
+  honoPath,
+  isEndpoint,
+  isMultipartBody,
+  isTextResponse,
+  pathParamNames,
+  textMediaType,
+} from './index.ts';
 import type { EndpointInput, EndpointOutput, EndpointResult, EndpointServerInput, PathParamNames } from './index.ts';
 
 const Item = z.object({ id: z.string(), name: z.string(), createdAt: z.string() });
@@ -225,5 +235,60 @@ describe('success status', () => {
         /status must be/,
       );
     }
+  });
+});
+
+describe('multipart bodies', () => {
+  const upload = defineEndpoint({
+    method: 'POST',
+    path: '/user/images',
+    auth: 'access',
+    body: {
+      kind: 'multipart',
+      fields: z.object({ title: z.string() }),
+      files: { image: { maxBytes: 1024, mediaTypes: ['image/png'] }, thumb: { maxBytes: 10, mediaTypes: ['image/png'], optional: true } },
+    },
+    response: z.object({ id: z.string() }),
+  });
+
+  it('is frozen, brands the endpoint and implies 413 and 415', () => {
+    expect(isEndpoint(upload)).toBe(true);
+    expect(Object.isFrozen(upload.body)).toBe(true);
+    expect(upload.errorResponses.map((entry) => entry.status)).toEqual([400, 401, 403, 413, 415, 500]);
+    expect(isMultipartBody(upload.body)).toBe(true);
+    expect(isMultipartBody(z.object({}))).toBe(false);
+  });
+
+  it('types the client input as FormData and the handler input as fields plus files', () => {
+    expectTypeOf<EndpointInput<typeof upload>>().toEqualTypeOf<{ body: FormData }>();
+    expectTypeOf<EndpointServerInput<typeof upload>['body']['fields']>().toEqualTypeOf<{ title: string }>();
+    expectTypeOf<EndpointServerInput<typeof upload>['body']['files']['image']>().toEqualTypeOf<File>();
+    expectTypeOf<EndpointServerInput<typeof upload>['body']['files']['thumb']>().toEqualTypeOf<File | undefined>();
+  });
+
+  const base = { method: 'POST', path: '/u', auth: 'public', response: null } as const;
+  const bad =
+    (body: unknown, method: 'POST' | 'GET' = 'POST'): unknown =>
+    (): unknown =>
+      defineEndpoint({ ...base, method, body } as never);
+
+  it('refuses a malformed declaration', () => {
+    expect(bad({ kind: 'multipart' })).toThrow(/files map/);
+    expect(bad({ kind: 'multipart', files: null })).toThrow(/files map/);
+    expect(bad({ kind: 'multipart', files: {} })).toThrow(/at least one file/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 0, mediaTypes: ['image/png'] } } })).toThrow(/maxBytes/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1.5, mediaTypes: ['image/png'] } } })).toThrow(/maxBytes/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: [] } } })).toThrow(/mediaTypes/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: ['image/*'] } } })).toThrow(/exact/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: ['Image/PNG'] } } })).toThrow(/exact/);
+    expect(bad({ kind: 'multipart', files: { __proto__: { maxBytes: 1, mediaTypes: ['a/b'] } } })).toThrow();
+    expect(bad({ kind: 'multipart', files: { 'a b': { maxBytes: 1, mediaTypes: ['a/b'] } } })).toThrow(/part name/);
+    expect(bad({ kind: 'multipart', fields: z.object({ a: z.string() }), files: { a: { maxBytes: 1, mediaTypes: ['a/b'] } } })).toThrow(
+      /both a field and a file/,
+    );
+    expect(bad({ kind: 'multipart', fields: {}, files: { a: { maxBytes: 1, mediaTypes: ['a/b'] } } })).toThrow(/zod object/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: ['a/b'] } } }, 'GET')).toThrow(
+      /GET endpoint cannot declare a body/,
+    );
   });
 });

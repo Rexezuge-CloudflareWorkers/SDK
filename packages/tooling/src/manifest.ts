@@ -99,8 +99,27 @@ export interface ManifestWorker {
   readonly config?: string;
 }
 
+/**
+ * A Secrets Store secret whose value cannot be generated: the operator supplies it (a Telegram bot token, a vendor
+ * API key). `rexezuge init-secrets` creates it from the named environment variable when the store lacks it, and fails,
+ * naming the variable, when that variable is unset or empty. An existing secret is never replaced.
+ */
+export interface ManifestSecret {
+  readonly source: 'external';
+  /**
+   * The environment variable the value comes from: UPPER_SNAKE, and not a name the runner or the toolchain owns
+   * (`CLOUDFLARE_*`, `GITHUB_*`, `NODE_*`, `PATH`, ...). In CD it is read from the `EXTERNAL_SECRETS_JSON` map
+   * (this name to its value), which the workflow exposes to the `init-secrets` step only.
+   */
+  readonly env: string;
+}
+
 export interface ManifestFeatures {
   readonly d1?: ManifestD1;
+  /**
+  Secrets Store secrets by `secret_name`, for the ones `init-secrets` must not generate.
+  */
+  readonly secrets?: Readonly<Record<string, ManifestSecret>>;
   readonly kv?: ManifestKv;
   readonly workers?: readonly ManifestWorker[];
   readonly web?: ManifestWeb;

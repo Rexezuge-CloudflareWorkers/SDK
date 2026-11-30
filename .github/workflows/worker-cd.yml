@@ -20,6 +20,11 @@
 # Secrets (declared `required: false` so a caller may map them by name; `secrets: inherit` works only inside the SDK's
 # organization or enterprise, and a `plan` step fails fast naming an empty one):
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   needed to deploy.
+#   EXTERNAL_SECRETS_JSON                          optional; a JSON object mapping environment variable name to value, for the
+#                                                  secrets the manifest declares `features.secrets.<name>: { source: 'external',
+#                                                  env: '<VARIABLE>' }`. It is exposed to the `init-secrets` step only, which
+#                                                  reads just the declared names and uses a value only to create a secret that is
+#                                                  absent from the Secrets Store (the first deploy). Never printed.
 # Repository variables (read from the caller repository):
 #   WRANGLER_JSONC, WRANGLER_PATCH_JSON, WRANGLER_VARS_PATCH_JSON   optional wrangler config sources.
 #   CLOUDFLARE_PAGES_PROJECT_NAME                                    optional; used when the manifest sets no `features.web.pagesProject`;
@@ -31,6 +36,7 @@ on:
     secrets:
       CLOUDFLARE_API_TOKEN: { required: false }
       CLOUDFLARE_ACCOUNT_ID: { required: false }
+      EXTERNAL_SECRETS_JSON: { required: false }
     inputs:
       node-version:
         description: Node.js version for every job.
@@ -183,12 +189,16 @@ jobs:
 
       # A `secrets_store_secrets` binding fails the deploy unless the named secret already exists, and Cloudflare
       # will not generate a value. Create-if-absent: an existing value still seals every stored credential and is
-      # never replaced by a redeploy. A config that declares no such bindings is a no-op, not a failure.
+      # never replaced by a redeploy. A config that declares no such bindings is a no-op, not a failure. A secret the manifest
+      # declares as external is created from `EXTERNAL_SECRETS_JSON` when absent, and fails naming its variable when not supplied.
       - name: Initialize Cloudflare Secrets
         uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/retry-step@v1
         with:
           command: pnpm exec rexezuge init-secrets
           max_attempts: '3'
+        # The only step that sees the operator-supplied values: not the job env, so no other step or action can read them.
+        env:
+          EXTERNAL_SECRETS_JSON: ${{ secrets.EXTERNAL_SECRETS_JSON }}
 
       - name: Apply Database Migrations
         if: ${{ needs.plan.outputs.d1 == 'true' }}

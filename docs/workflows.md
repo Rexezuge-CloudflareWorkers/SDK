@@ -21,7 +21,7 @@ jobs:
     uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-ci.yml@v1
 ```
 
-`worker-ci.yml` reads no secret beyond the automatic `GITHUB_TOKEN`, so its caller has no `secrets:` block. The CD caller maps `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; see [Secrets](#secrets-and-cross-organization-callers).
+`worker-ci.yml` reads no secret beyond the automatic `GITHUB_TOKEN`, so its caller has no `secrets:` block. The CD caller maps `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the optional `EXTERNAL_SECRETS_JSON`; see [Secrets](#secrets-and-cross-organization-callers).
 
 `rexezuge sync --write` writes the callers (replacing a full copy of the same pipeline), `rexezuge doctor` fails a repo whose workflows are not callers (`workflows.callers`), and `create-worker` scaffolds them. The templates live in `packages/tooling/src/github/workflows/`; a test keeps them identical to what `sync` writes.
 
@@ -101,7 +101,7 @@ Triggered by the caller's `workflow_run` (the CI workflow, named exactly `Contin
 
 **The wrangler template** is the manifest's `features.workers[].template` (default `apps/api/wrangler.template.jsonc`, written to `wrangler.jsonc`); there is no workflow input for it.
 
-**Secrets (declared, `required: false`):** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; both are needed to deploy, and the first step of `plan` (`Verify Cloudflare Credentials`) fails the run, before checkout, naming the one that is empty. **Variables (optional):** `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON` (wrangler config sources; see tooling's `prepare-wrangler`) and `CLOUDFLARE_PAGES_PROJECT_NAME`.
+**Secrets (declared, `required: false`):** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`; both are needed to deploy, and the first step of `plan` (`Verify Cloudflare Credentials`) fails the run, before checkout, naming the one that is empty. **`EXTERNAL_SECRETS_JSON` (optional):** a JSON object from environment variable name to value, for the secrets the manifest declares as `features.secrets.<secret_name>: { "source": "external", "env": "<VARIABLE>" }` (a Telegram bot token, a vendor key: values that exist outside the account). Only the `Initialize Cloudflare Secrets` step sees it; `rexezuge init-secrets` reads just the declared names, creates a secret only when the Secrets Store lacks it (the first deploy), and fails naming the variable, never the value, when it is missing or empty. Later deploys need nothing. **Variables (optional):** `WRANGLER_JSONC`, `WRANGLER_PATCH_JSON`, `WRANGLER_VARS_PATCH_JSON` (wrangler config sources; see tooling's `prepare-wrangler`) and `CLOUDFLARE_PAGES_PROJECT_NAME`.
 
 **The Pages project** is, in order: the manifest's `features.web.pagesProject`, the `CLOUDFLARE_PAGES_PROJECT_NAME` variable, then `<manifest name>-web`. **KV:** `prepare-wrangler` adds and provisions only the bindings in the manifest's `features.kv.bindings`; a repo that declares none gets no KV binding or namespace.
 
@@ -150,6 +150,7 @@ jobs:
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      EXTERNAL_SECRETS_JSON: ${{ secrets.EXTERNAL_SECRETS_JSON }}
 ```
 
 **Least privilege.** Explicit mapping is the recommended form everywhere, including inside the organization. `secrets: inherit` hands the called workflow every organization, repository and environment secret the caller has; naming them gives it exactly the ones it declares, and a reader of the caller sees what leaves the repository.

@@ -25,6 +25,7 @@ import {
 import { sensitivePathMatcher } from '../securityHeaders.ts';
 import type { PathMatcher } from '../securityHeaders.ts';
 import { answerRejection } from './errorHandler.ts';
+import type { MultipartRegistry } from './multipart.ts';
 import { resolveFromEnv } from './types.ts';
 import type { FromEnv } from './types.ts';
 
@@ -113,7 +114,25 @@ interface HardeningOptions<E> {
 function discardBody(request: Request): void {
   const body = request.body;
   if (body === null || body.locked) return;
+  // `cancel()` rejects on an already-closed or errored stream (never throws synchronously): nothing is left to release.
   body.cancel().catch(() => {});
+}
+
+/**
+ * Cancel a reader the guard has already read from, tolerating a stream that is closed, errored or detached.
+ *
+ * It yields one timer tick first. Under Node's undici a `FormData` body is produced by a `pull()` that is still
+ * awaiting its next part when the guard stops reading; cancelling at that instant closes the stream under it, and
+ * its `enqueue` then throws "ReadableStream is already closed" as an unhandled rejection that no caller can catch.
+ * One tick lets the pending pull land first. workerd is unaffected and pays a sub-millisecond on a rejection only.
+ */
+async function releaseReader(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  try {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await reader.cancel();
+  } catch {
+    // Already closed, errored or released: the stream is as released as it will get.
+  }
 }
 
 /**
@@ -172,6 +191,12 @@ function capGuard(maxBytes: number): MiddlewareHandler {
       await next();
       return;
     }
+    // A body already locked or consumed upstream cannot be read here, and nothing downstream can read it either:
+    // there is no byte left for the cap to count (the declared length was checked above).
+    if (request.body.locked || request.bodyUsed) {
+      await next();
+      return;
+    }
     const reader = request.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -180,7 +205,7 @@ function capGuard(maxBytes: number): MiddlewareHandler {
       if (done) break;
       size += value.byteLength;
       if (size > maxBytes) {
-        await reader.cancel().catch(() => {});
+        await releaseReader(reader);
         return answerRejection(c, new PayloadTooLargeError());
       }
       chunks.push(value);
@@ -270,7 +295,7 @@ async function peekBody(request: Request): Promise<{ empty: boolean; request: Re
   let first = await reader.read();
   // A zero-length chunk is not data; skip to the first byte or the end.
   while (!first.done && first.value.byteLength === 0) first = await reader.read();
-  const release = (): void => void reader.cancel().catch(() => {});
+  const release = (): void => void releaseReader(reader);
   if (first.done) return { empty: true, request, release };
   const head = first.value;
   const replay = new ReadableStream<Uint8Array>({
@@ -287,7 +312,18 @@ async function peekBody(request: Request): Promise<{ empty: boolean; request: Re
   return { empty: false, request: new Request(request, { body: replay, duplex: 'half' } as RequestInit), release };
 }
 
-function contentTypeGuard(allowed?: readonly string[], allowEmptyBody?: readonly PathMatcher[]): MiddlewareHandler {
+const MULTIPART_ONLY: readonly string[] = ['multipart/form-data'];
+
+/**
+ * The content-type guard. `multipart` is the kit's own registry of the contract endpoints that declared a
+ * `multipart/form-data` body: on exactly those method + path pairs the guard accepts that type and no other, whatever
+ * `allowed` says, and every other route keeps `allowed`. It is wired by `createApiApp`; there is nothing to configure.
+ */
+function contentTypeGuard(
+  allowed?: readonly string[],
+  allowEmptyBody?: readonly PathMatcher[],
+  multipart?: MultipartRegistry,
+): MiddlewareHandler {
   const emptyOk = allowEmptyBody === undefined || allowEmptyBody.length === 0 ? null : sensitivePathMatcher(...allowEmptyBody);
   return async (c, next): Promise<Response | void> => {
     let request = c.req.raw;
@@ -310,7 +346,8 @@ function contentTypeGuard(allowed?: readonly string[], allowEmptyBody?: readonly
         c.req.raw = request;
       }
     }
-    const rejection = checkContentType(request, allowed);
+    const accepted = multipart?.admits(request.method, c.req.path) === true ? MULTIPART_ONLY : allowed;
+    const rejection = checkContentType(request, accepted);
     if (rejection) {
       release?.();
       return reject(c, request, rejection);

@@ -31,6 +31,7 @@ import type { HonoOpenAPIRouterType, RouterOptions } from 'chanfana';
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
+import { assertCorpPathsAreNotSensitive } from '../corp.ts';
 import { inlineScriptHashes, securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
 import type { SecurityHeadersOptions, SensitivePath } from '../securityHeaders.ts';
 import { d1Bookmarks } from './bookmarks.ts';
@@ -40,6 +41,7 @@ import { createErrorHandler, createNotFoundHandler, ERROR_OPTIONS_KEY } from './
 import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import { bodyLimitGuard, contentTypeGuard, describeMatchers, methodGuard, originGuard, unlessExcluded } from './hardening.ts';
 import type { HardeningOptions } from './hardening.ts';
+import { MultipartRegistry, REGISTRIES } from './multipart.ts';
 import { registerContract } from './contracts.ts';
 import type { ContractHandlers } from './contracts.ts';
 import { registerSecuritySchemes } from './securitySchemes.ts';
@@ -196,16 +198,19 @@ function logExcludedGuardPaths(hardening: HardeningOptions<never>): void {
 /**
  * Slots 1–5: identity of the request, headers, CORS, the guards, the session.
  */
-function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<E, V>>, options: ApiAppOptions<E, V>): void {
+function mountPlatform<E extends object, V extends object>(
+  hono: Hono<FamilyEnv<E, V>>,
+  options: ApiAppOptions<E, V>,
+  multipart: MultipartRegistry,
+): void {
   hono.use('*', requestContext<E, V>(options));
   hono.use('*', async (c, next) => {
     (c as unknown as Context).set(ERROR_OPTIONS_KEY, options.errors ?? {});
     await next();
   });
-  const headers = securityHeaders(
-    sensitivePathMatcher(...(options.sensitivePaths ?? ['/user/', '/api/'])),
-    options.securityHeaders,
-  ) as unknown as MiddlewareHandler;
+  const sensitive = options.sensitivePaths ?? ['/user/', '/api/'];
+  assertCorpPathsAreNotSensitive(options.securityHeaders?.crossOriginResourcePolicy, sensitive);
+  const headers = securityHeaders(sensitivePathMatcher(...sensitive), options.securityHeaders) as unknown as MiddlewareHandler;
   const docsUrl = options.docs === false ? null : (options.docs?.url ?? '/docs');
   hono.use('*', async (c, next) => {
     await headers(c, next);
@@ -228,7 +233,7 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
     hono.use(
       path,
       unlessExcluded(
-        contentTypeGuard(hardening.contentType?.allowed, hardening.contentType?.allowEmptyBody),
+        contentTypeGuard(hardening.contentType?.allowed, hardening.contentType?.allowEmptyBody, multipart),
         hardening.contentType?.exclude,
       ),
     );
@@ -253,7 +258,8 @@ function createApiApp<E extends object, V extends object = object>(options: ApiA
   hono.onError(createErrorHandler(options.errors));
   hono.notFound(createNotFoundHandler(options.errors));
 
-  mountPlatform(hono, options);
+  const multipart = new MultipartRegistry();
+  mountPlatform(hono, options, multipart);
 
   const rules = options.rateLimits ?? [];
   const ipRules = rules.filter((entry) => entry.key === 'ip');
@@ -265,6 +271,7 @@ function createApiApp<E extends object, V extends object = object>(options: ApiA
   mountHooks(hono, options.hooks?.afterAuth);
 
   const app = fromHono(hono, routerOptions(options.docs)) as ApiApp<E, V>;
+  REGISTRIES.set(app, multipart);
   registerSecuritySchemes(app, options.docs);
   options.routes?.(app, { hono, registerContract: (contract, handlers) => registerContract(app, contract, handlers) });
   return app;

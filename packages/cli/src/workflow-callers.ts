@@ -42,7 +42,8 @@ const SPECS: Record<CallerKind, CallerSpec> = {
     name: 'Continuous Deployment',
     on: "on:\n  workflow_run:\n    workflows: ['Continuous Integration']\n    types: [completed]\n    branches: [main]\n  repository_dispatch:\n    types: [upstream-sync]\n  workflow_dispatch:\n",
     permissions: ['contents: read'],
-    secrets: CLOUDFLARE_SECRETS,
+    // EXTERNAL_SECRETS_JSON: the operator-supplied values `init-secrets` creates a first-deploy secret from; empty when unused.
+    secrets: [...CLOUDFLARE_SECRETS, 'EXTERNAL_SECRETS_JSON'],
   },
   'version-update': {
     file: 'scheduled-version-update.yml',
