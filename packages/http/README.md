@@ -333,6 +333,7 @@ createApiApp<Env>({
 | A bigger body on one path                            | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                                                                       |
 | A body ceiling from a binding                        | `hardening.maxBodyBytes: (env) => Number(env.MAX_BODY_BYTES)` (or `(env) => ({ default, paths })`), resolved per request; invalid fails closed with a 500 |
 | A non-JSON endpoint (git smart-HTTP, XML)            | `hardening.contentType.allowByPath` (guarded, preferred); `hardening.origin.exclude` (logged at startup)                                                  |
+| An arbitrary-type upload plane (WebDAV `PUT`)        | `hardening.contentType.allowByPath: [{ match, allow: 'any' }]`: any or no type, body cap still applies                                                    |
 | A webhook handshake that is an empty POST            | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)                                                            |
 | A path a rate-limit rule must not charge             | `rateLimits[].exclude`                                                                                                                                    |
 | Your logger / redacting sink                         | `logger: (env, requestId) => createLogger(…, sink)`                                                                                                       |
@@ -455,6 +456,19 @@ A body with no `Content-Length` (or one next to `Transfer-Encoding`) is **counte
 | Overflow later, and the handler caught the error and answered something else (`500`, `502`, `200`) | the kit replaces that response with the `413` envelope, because the upload was truncated. A response already streaming to the client cannot be replaced; there the connection is cut |
 
 The only bytes held back are the 64 KiB lookahead (a constant, not a buffer that grows), so a handler starts after the first 64 KiB or the whole body has arrived, whichever is smaller. Cancelling uses the same tolerant release as every other guard, so nothing is reported as an unhandled rejection under Node/undici or workerd.
+
+### Any type, body still capped: `allow: 'any'`
+
+An upload plane that takes arbitrary media types (a WebDAV `PUT` of whatever the user stores) should not be `exclude`d from the content-type guard: say so with a rule.
+
+```ts
+hardening: {
+  maxBodyBytes: { default: 1_048_576, paths: [{ match: '/dav/*', maxBytes: 5 * 1024 ** 3 }] },
+  contentType: { allowByPath: [{ match: '/dav/*', allow: 'any' }] },
+}
+```
+
+On a matching path any `Content-Type`, or none, is accepted. Only the type check is skipped: the body cap (declared and streamed), the method guard and the origin guard all still run, the startup log names the path, and `'any'` is a literal you can grep for. It is not a wildcard: `'*/*'`, `'application/*'`, `['any']` and `'ANY'` still throw at construction. A registered multipart contract route on the same method and path still wins and takes the types the contract declared. Prefer this over `exclude`, which also skips the guard for anything under a JSON prefix by accident.
 
 ### Custom verbs, per-path limits and excludes (a WebDAV worker)
 

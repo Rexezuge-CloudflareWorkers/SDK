@@ -7,6 +7,8 @@
  *
  * ## Closed
  *
+ * - `allow: 'any'` is the explicit, greppable "any type, body still capped" rule. Wildcards inside type strings stay
+ *   forbidden; a multipart contract route still wins over an `'any'` rule.
  * - No wildcards: every `allow` entry is one concrete `type/subtype` (a `*` is a definition-time error), and the
  *   list cannot be empty, so a rule can narrow what a path takes but never open it to anything.
  * - The first matching rule wins. A rule applies on any path it matches, inside the global `paths` or not, and a path
@@ -26,10 +28,19 @@ interface ContentTypePathRule {
   */
   match: PathMatcher;
   /**
-  The only media types accepted there, e.g. `['application/x-git-upload-pack-request']`. No wildcards.
-  */
-  allow: readonly string[];
+   * The only media types accepted there, e.g. `['application/x-git-upload-pack-request']`. No wildcards.
+   *
+   * `'any'` is the one deliberate opt-in to "any content type, or none" (an arbitrary-type upload plane such as a
+   * WebDAV `PUT`): the content-type check is skipped on that path, and **only** that check. The body cap, the method
+   * guard and the origin guard still apply. It is a literal, greppable string, never a wildcard inside a type.
+   */
+  allow: readonly string[] | 'any';
 }
+
+/**
+The `allow` value that admits any content type (or none) on a path; the body cap still applies.
+*/
+const ANY_CONTENT_TYPE = 'any';
 
 /**
 A media type without parameters or wildcards: `application/x-git-upload-pack-request`.
@@ -48,8 +59,9 @@ function assertContentTypePathRules(rules: readonly ContentTypePathRule[]): void
       throw new TypeError('hardening.contentType.allowByPath: every rule needs a `match` (string, RegExp or predicate).');
     }
     const allow: unknown = rule.allow;
+    if (allow === ANY_CONTENT_TYPE) continue;
     if (!Array.isArray(allow) || allow.length === 0) {
-      throw new TypeError('hardening.contentType.allowByPath: every rule needs a non-empty `allow` list.');
+      throw new TypeError('hardening.contentType.allowByPath: every rule needs a non-empty `allow` list or \'any\'.');
     }
     for (const type of allow as unknown[]) {
       if (typeof type !== 'string' || !CONCRETE_MEDIA_TYPE.test(type)) {
@@ -88,5 +100,5 @@ function perPathContentTypeGuard(
   };
 }
 
-export { assertContentTypePathRules, perPathContentTypeGuard, ruleMatcher };
+export { ANY_CONTENT_TYPE, assertContentTypePathRules, perPathContentTypeGuard, ruleMatcher };
 export type { ContentTypePathRule };

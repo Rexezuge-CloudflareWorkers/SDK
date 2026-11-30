@@ -71,6 +71,7 @@ interface ContentTypePolicy {
    * Per-path allow-lists: `[{ match, allow: ['application/x-git-upload-pack-request'] }]`. On a matching path
    * **exactly** those types are accepted, and not `allowed`, so a non-JSON endpoint (git smart-HTTP) is guarded
    * rather than excluded; **prefer this over `exclude`**. Applies wherever `match` matches, inside `paths` or not.
+   * `allow: 'any'` admits any or no content type on that path (the body cap still applies).
    * No wildcards, no empty list (both throw at construction); the first matching rule wins, a path in both a rule and
    * `exclude` is still guarded by the rule, and a registered multipart contract route wins over a rule. Named
    * `allowByPath` because `paths` already says where the guard runs.
@@ -287,13 +288,15 @@ async function peekBody(request: Request): Promise<{ empty: boolean; request: Re
  * `allowed` says, and every other route keeps `allowed`. It is wired by `createApiApp`; there is nothing to configure.
  */
 function contentTypeGuard(
-  allowed?: readonly string[],
+  allowed?: readonly string[] | 'any',
   allowEmptyBody?: readonly PathMatcher[],
   multipart?: MultipartRegistry,
 ): MiddlewareHandler {
   const emptyOk = allowEmptyBody === undefined || allowEmptyBody.length === 0 ? null : sensitivePathMatcher(...allowEmptyBody);
   return async (c, next): Promise<Response | void> => {
     let request = c.req.raw;
+    // `'any'` (a `allowByPath` rule) skips the type check only, unless a multipart contract route claims the path.
+    if (allowed === 'any' && (multipart?.typesFor(request.method, c.req.path) ?? null) === null) return await next();
     let release: (() => void) | null = null;
     if (emptyOk?.(c.req.path) === true && isMutatingMethod(request.method)) {
       const declared = request.headers.get('content-length')?.trim();
@@ -314,7 +317,7 @@ function contentTypeGuard(
       }
     }
     const accepted = multipart?.typesFor(request.method, c.req.path) ?? allowed;
-    const rejection = checkContentType(request, accepted);
+    const rejection = checkContentType(request, accepted === 'any' ? undefined : accepted);
     if (rejection) {
       release?.();
       return reject(c, request, rejection);
