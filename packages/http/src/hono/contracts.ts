@@ -21,7 +21,8 @@
  * - The route is a `FamilyRoute`, so validation, result shaping and error
  *   mapping are the kit's `@final` `handle()`.
  * - **Fail-closed auth.** An `access`/`apiKey` endpoint answers `401` when no
- *   auth middleware set `AuthenticatedUserId`, so forgetting to mount
+ *   auth middleware set `AuthenticatedUserId` (an `apiKey` endpoint is also
+ *   satisfied by a key principal's `AuthenticatedKeyId`), so forgetting to mount
  *   `accessAuth` on a path does not publish an authenticated route.
  * - A trailing wildcard (`/:path*`, `/*`) registers as Hono's `:path{.+}` and arrives in `params`; a `{ kind: 'text' }`
  *   response documents `text/plain` (or its `mediaType`) and sends the handler's string with that content type.
@@ -122,7 +123,11 @@ function routeFromEndpoint<EP extends Endpoint, E extends object = object, V ext
     protected async handleRequest(input: ValidatedData<OpenAPIRouteSchema>, c: FamilyContext<E, V>): Promise<RouteResult<unknown>> {
       // Read loosely on purpose: the variable is typed as always present, and
       // this is the check that it really is.
-      if (authenticated && !(c.get('AuthenticatedUserId') as string | undefined)) throw new UnauthorizedError();
+      // An `apiKey` endpoint is also satisfied by a verified key with no user behind it (`AuthenticatedKeyId`, set only
+      // by `apiKeyAuth` after `verify` succeeded); an `access` endpoint always needs the user.
+      const principal =
+        (c.get('AuthenticatedUserId') as string | undefined) || (endpoint.auth === 'apiKey' ? c.get('AuthenticatedKeyId') : undefined);
+      if (authenticated && !principal) throw new UnauthorizedError();
       const validated = input as { params?: unknown; query?: unknown; body?: unknown };
       const slots: Record<string, unknown> = {};
       if (endpoint.params !== undefined) slots.params = validated.params;

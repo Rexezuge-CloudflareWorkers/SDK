@@ -320,6 +320,24 @@ createApiApp<Env>({
 | Which paths are `no-store`                           | `sensitivePaths: ['/generate-totp', '/user/', /^\/export\//, (path) => …]` (see below)                                                                    |
 | Diagnose a 5xx in your own log sink                  | `errors.reportUnhandled(error, { status, requestId, method, route })`                                                                                     |
 
+### `apiKeyAuth` for keys with no user (path keys)
+
+`verify` returns `{ userId, email }` for a key that stands for a person (published as `AuthenticatedUserId` /
+`AuthenticatedUserEmailAddress`, as before) or **`{ keyId, applicationId? }` for a key that does not**: a path key in a
+webhook URL, a service token. The second form publishes `AuthenticatedKeyId` (and `AuthenticatedApplicationId`) and
+**no user**, so nothing has to invent an owner for the key's actions. Read it with `authenticatedKeyId(c)`.
+
+```ts
+auth: { '/hook/*': apiKeyAuth<Env>({ verify: async (c) => (await keys.lookup(c)) ?? null /* { keyId: 'k_1', applicationId: 'app_9' } */ }) },
+```
+
+It stays fail-closed: `null`, a blank or oversized (over 256 characters) id, or any value that is neither shape is a
+`401` before the handler runs. An identity rate limit on that surface keys on `key:<keyId>` instead of the client
+address. **Contract caveat:** `registerContract`'s fail-closed check for `auth: 'apiKey'` is satisfied by
+`AuthenticatedUserId` _or_ `AuthenticatedKeyId`, and an `auth: 'access'` endpoint still needs the user; in a handler of a
+key-only surface `c.get('AuthenticatedUserId')` is `undefined` although `FamilyVariables` types it as always present, so
+read `authenticatedKeyId(c)` there.
+
 ### Per-path error shapes (`errors.shapes`)
 
 An OpenAI-compatible gateway must answer `{ error: { message, type, code } }` on `/v1/*` while the SPA's `/user/*` keeps

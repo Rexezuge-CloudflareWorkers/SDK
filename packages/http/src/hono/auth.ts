@@ -10,7 +10,9 @@
  *   app-specific, so verification is a **port**. The kit owns what happens
  *   around it: an absent principal is a 401, and the principal lands on the
  *   same two variables `accessAuth` sets, so downstream code (and the
- *   identity-keyed rate limiter) never asks which surface it is on.
+ *   identity-keyed rate limiter) never asks which surface it is on. A key that
+ *   stands for no user (a path key) returns a key principal instead and
+ *   publishes `AuthenticatedKeyId` only.
  *
  * Both **throw** on failure, so the rejection leaves through `app.onError` in
  * the family envelope with the security headers and request id attached.
@@ -92,34 +94,85 @@ function accessAuth<E extends object, V extends object = object>(
 }
 
 /**
-What an API credential authenticates as.
+What an API credential authenticates as when it stands for a **person**: an account id and an address.
 */
 interface ApiPrincipal {
   userId: string;
   email: string;
 }
 
+/**
+ * What an API credential authenticates as when it stands for a **key or an application**, with no user behind it
+ * (a path key in a webhook URL, a service token). Publishes `AuthenticatedKeyId` (and `AuthenticatedApplicationId`)
+ * and deliberately **not** `AuthenticatedUserId` / `AuthenticatedUserEmailAddress`: inventing a user for a key is how
+ * a key's actions end up attributed to someone who never acted.
+ */
+interface ApiKeyPrincipal {
+  /**
+  A stable, non-secret identifier of the verified key (its id or a digest prefix, never the key itself).
+  */
+  keyId: string;
+  /**
+  The application the key belongs to, when the key has one.
+  */
+  applicationId?: string;
+}
+
+/**
+ * The longest key / application id the kit publishes. An id is a lookup handle; anything longer is a verifier bug
+ * or the secret itself, and the identity rate limiter keys a bucket on it.
+ */
+const MAX_PRINCIPAL_ID_LENGTH = 256;
+
 interface ApiKeyAuthOptions<E extends object, V extends object> {
   /**
    * Verify the request's credential (PAT header, HMAC signature, path key).
    * `null` means "no valid credential" and answers 401; a thrown `ServiceError`
-   * (403, 429) answers itself.
+   * (403, 429) answers itself. Return an {@link ApiPrincipal} for a key that stands for a person, or an
+   * {@link ApiKeyPrincipal} for a key with no user (the principal-less mode): only `AuthenticatedKeyId` is
+   * published then. A blank or oversized id is a 401, never an anonymous pass.
    */
-  verify(c: Context<FamilyEnv<E, V>>): Promise<ApiPrincipal | null>;
+  verify(c: Context<FamilyEnv<E, V>>): Promise<ApiPrincipal | ApiKeyPrincipal | null>;
   /**
   The 401 message. Defaults to a fixed sentence that says nothing about why.
   */
   message?: string;
 }
 
+function isIdentifier(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value.length <= MAX_PRINCIPAL_ID_LENGTH;
+}
+
+/**
+ * Fail closed: the handler runs only after `verify` produced a well-formed principal. `null`, a principal with a
+ * blank id, or an object that is neither shape all answer 401 and publish nothing.
+ */
 function apiKeyAuth<E extends object, V extends object = object>(options: ApiKeyAuthOptions<E, V>): MiddlewareHandler<FamilyEnv<E, V>> {
   return async (c, next): Promise<void> => {
     const principal = await options.verify(c);
-    if (principal === null) throw new UnauthorizedError(options.message ?? 'A valid API credential is required.');
-    publish(c as unknown as Context<FamilyEnv<object, object>>, { id: principal.userId, email: principal.email }, principal.email);
+    const rejection = new UnauthorizedError(options.message ?? 'A valid API credential is required.');
+    if (principal === null || typeof principal !== 'object') throw rejection;
+    if ('keyId' in principal) {
+      if (!isIdentifier(principal.keyId) || (principal.applicationId !== undefined && !isIdentifier(principal.applicationId)))
+        throw rejection;
+      const loose = c as unknown as Context<FamilyEnv<object, object>>;
+      loose.set('AuthenticatedKeyId', principal.keyId);
+      if (principal.applicationId !== undefined) loose.set('AuthenticatedApplicationId', principal.applicationId);
+    } else {
+      if (!isIdentifier(principal.userId)) throw rejection;
+      publish(c as unknown as Context<FamilyEnv<object, object>>, { id: principal.userId, email: principal.email }, principal.email);
+    }
     await next();
   };
 }
 
-export { accessAuth, apiKeyAuth };
-export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiPrincipal, ResolvedUser };
+/**
+ * The verified key id of the request, or `null` when the surface was not a key surface (or authenticated a person).
+ * Read it in a handler instead of casting `c.get`.
+ */
+function authenticatedKeyId<E extends object, V extends object>(c: Context<FamilyEnv<E, V>>): string | null {
+  return (c as unknown as Context<FamilyEnv<object, object>>).get('AuthenticatedKeyId') ?? null;
+}
+
+export { accessAuth, apiKeyAuth, authenticatedKeyId, MAX_PRINCIPAL_ID_LENGTH };
+export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiKeyPrincipal, ApiPrincipal, ResolvedUser };

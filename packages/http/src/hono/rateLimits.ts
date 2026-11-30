@@ -10,7 +10,8 @@
  * - `key: 'ip'` runs **before** auth. It protects the auth step itself (a PAT
  *   lookup per request is a D1 spend an anonymous caller controls).
  * - `key: 'identity'` (the default) runs **after** auth, keyed on
- *   `AuthenticatedUserEmailAddress`. Installed before auth it would see no
+ *   `AuthenticatedUserEmailAddress` (or, on a principal-less key surface,
+ *   `AuthenticatedKeyId`). Installed before auth it would see no
  *   identity and put every operator behind one NAT in a shared bucket.
  */
 import type { Context, MiddlewareHandler } from 'hono';
@@ -88,7 +89,12 @@ function rateLimitRule<E extends object>(rule: RateLimitRule<E>): MiddlewareHand
     const native = rule.binding?.(c.env);
     if (!native) return fallback(c, next);
 
-    const identity = rule.key === 'ip' ? undefined : (c.get('AuthenticatedUserEmailAddress' as never) as string | undefined);
+    // A user's address, else a verified key's id (a principal-less key surface), else the client address.
+    const keyId = c.get('AuthenticatedKeyId' as never) as string | undefined;
+    const identity =
+      rule.key === 'ip'
+        ? undefined
+        : ((c.get('AuthenticatedUserEmailAddress' as never) as string | undefined) ?? (keyId === undefined ? undefined : `key:${keyId}`));
     const key = `${rule.keyPrefix}:${identity ?? `ip:${clientIp((name) => c.req.header(name))}`}`;
     let allowed = true;
     try {

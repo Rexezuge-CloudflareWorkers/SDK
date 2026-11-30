@@ -295,7 +295,10 @@ function rateLimit(opts: RateLimitOptions): RateLimitHandler {
       // degrades to `ip:…` and every operator behind one NAT shares a budget.
       let identity = 'anon';
       try {
-        identity = (c.get?.('AuthenticatedUserEmailAddress') as string | undefined) ?? `ip:${clientIp((name) => c.req.header(name))}`;
+        const keyId = c.get?.('AuthenticatedKeyId') as string | undefined;
+        identity =
+          (c.get?.('AuthenticatedUserEmailAddress') as string | undefined) ??
+          (keyId === undefined ? `ip:${clientIp((name) => c.req.header(name))}` : `key:${keyId}`);
       } catch {
         identity = `ip:${clientIp((name) => c.req.header(name))}`;
       }
