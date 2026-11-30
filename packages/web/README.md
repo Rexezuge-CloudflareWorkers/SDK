@@ -100,6 +100,8 @@ const item = await api.getItem({ params: { id } }); // typed from the endpoint; 
 
 A typed layer over `createApiClient` (same errors, credentials, envelope decoding and bookmarks). Pass `fetchFn` and any `createApiClient` option, or an existing `apiClient` to share its transport (combining both throws). Each call takes `{ signal, headers }` as a second argument, so `useResource((signal) => api.listItems({}, { signal }), [])` aborts correctly. `validateResponses` (off by default) parses through the response schema and fails as `BadGatewayError` without quoting the body.
 
+A `FormData` body (a contract endpoint with a `multipart` body, or `api.post(path, formData)`) is sent as is: not JSON-encoded, and any `Content-Type` header is dropped so the runtime writes the boundary itself.
+
 ## 4. i18n bootstrap: `@rexezuge/web/i18n`
 
 ```ts

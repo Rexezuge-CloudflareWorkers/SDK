@@ -132,6 +132,26 @@ both a Worker and a browser.
 | Types elsewhere                                       | `EndpointInput`, `EndpointOutput`, `EndpointServerInput`, `EndpointResult`                                                                                                                                      |
 | Build a URL yourself                                  | `buildPath(endpoint.path, params)`                                                                                                                                                                              |
 
+## Multipart bodies (uploads)
+
+`body` may declare `multipart/form-data` instead of a zod schema:
+
+```ts
+const uploadImage = defineEndpoint({
+  method: 'POST',
+  path: '/user/images',
+  auth: 'access',
+  body: {
+    kind: 'multipart',
+    fields: z.object({ title: z.string().min(1) }), // text parts (strings in, so use z.coerce for numbers)
+    files: { image: { maxBytes: 5 * 1024 ** 2, mediaTypes: ['image/png', 'image/jpeg', 'image/webp'] } }, // optional: true to allow absence
+  },
+  response: z.object({ id: z.string() }),
+});
+```
+
+The handler receives `body: { fields, files }` (`files.image` is a `File`), and the client takes `{ body: FormData }`. Closed, on the server (`registerContract`): an unknown or repeated part is `400`; a file over `maxBytes` is `413` (on top of the app's body cap, which you size for the route); a declared media type outside `mediaTypes` is `415`, and for PNG, JPEG, GIF, WebP, AVIF and PDF the leading bytes must match the declared type (any other type is checked by declaration only). The route is admitted by the content-type guard for its own method and path only, accepting `multipart/form-data` and nothing else, so no `contentType.exclude` is needed. `defineEndpoint` throws on a `GET`, no files, a non-positive `maxBytes`, a wildcard or capitalised media type, or a part name that is not a plain identifier. `400`, `413` and `415` are implied errors, and OpenAPI documents the body as `multipart/form-data`.
+
 ## Types
 
 | Type                     | Is                                                                                           |

@@ -176,3 +176,29 @@ describe('text responses and wildcard paths', () => {
     await expect(createContractClient(textContract, { fetchFn }).record({ params: { path: 'x' } })).rejects.toBeInstanceOf(NotFoundError);
   });
 });
+
+describe('createContractClient multipart', () => {
+  const uploads = defineContract({
+    upload: defineEndpoint({
+      method: 'POST',
+      path: '/user/images',
+      auth: 'access',
+      body: { kind: 'multipart', fields: z.object({ title: z.string() }), files: { image: { maxBytes: 10, mediaTypes: ['image/png'] } } },
+      response: z.object({ id: z.string() }),
+    }),
+  });
+
+  it('sends the FormData as is, without a Content-Type', async () => {
+    const fetchFn = fetchReturning({ id: 'a' });
+    const api = createContractClient(uploads, { fetchFn });
+    const form = new FormData();
+    form.append('title', 'cat');
+    form.append('image', new File(['x'], 'a.png', { type: 'image/png' }));
+
+    expect(await api.upload({ body: form })).toEqual({ id: 'a' });
+
+    const init = fetchFn.mock.calls[0]?.[1];
+    expect(init?.body).toBe(form);
+    expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
+  });
+});

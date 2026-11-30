@@ -95,8 +95,10 @@ type QueryParams = Record<string, QueryValue | readonly QueryValue[]>;
 interface ApiRequestInit {
   method?: string;
   /**
-  Serialized as JSON with a matching `Content-Type`.
-  */
+   * Serialized as JSON with a matching `Content-Type`, except a `FormData`, which is sent as is: the runtime
+   * writes `multipart/form-data` with its own boundary, and any `Content-Type` header is dropped (a hand-set one
+   * has no boundary and breaks the upload).
+   */
   body?: unknown;
   headers?: HeadersInit;
   signal?: AbortSignal | null;
@@ -421,7 +423,10 @@ function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {})
     if (!headers.has('Accept')) {
       headers.set('Accept', init.responseType === 'text' ? 'text/*' : 'application/json');
     }
-    if (hasBody && !headers.has('Content-Type')) {
+    const isForm = typeof FormData !== 'undefined' && init.body instanceof FormData;
+    if (isForm) {
+      headers.delete('Content-Type');
+    } else if (hasBody && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
     const bookmark = bookmarks?.get() ?? null;
@@ -433,7 +438,7 @@ function createApiClient(fetchFn: FetchFn, options: CreateApiClientOptions = {})
       requestInit.credentials = options.credentials;
     }
     if (hasBody) {
-      requestInit.body = JSON.stringify(init.body);
+      requestInit.body = isForm ? (init.body as FormData) : JSON.stringify(init.body);
     }
     if (init.signal !== undefined && init.signal !== null) {
       requestInit.signal = init.signal;
