@@ -319,7 +319,7 @@ function layouts(shape: LocaleShape): Array<'dir' | 'file' | 'module'> {
  * What a locale tag looks like (`en`, `pt-BR`, `zh-Hans-CN`): a 2-3 letter language, then subtags. Anything else in
  * the locales directory (`index.ts`, `__snapshots__`, `helpers`) is not a bundle and is never parsed as one.
  */
-const LOCALE_TAG = /^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*$/;
+const LOCALE_TAG = /^[A-Z]{2,3}(?:[-_][A-Z0-9]{2,8})*$/i;
 
 /**
  * Test files that live beside the bundles (`locales.test.ts`, `en.spec.ts`) are never bundles, stated as its own

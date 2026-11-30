@@ -71,7 +71,10 @@ describe('template coverage', () => {
   it('passes when the override carries every resource, whatever the values', () => {
     vi.spyOn(console, 'log').mockImplementation(vi.fn());
     // No d1/queue/kv here: those make prepare-wrangler call wrangler to provision them.
-    const offline = template.replace(/^\s*"d1_databases".*\n/m, '').replace(/^\s*"queues".*\n/m, '');
+    const offline = template
+      .split('\n')
+      .filter((line) => !line.includes('"d1_databases"') && !line.includes('"queues"'))
+      .join('\n');
     const override = offline.replace('"TEAM_DOMAIN": ""', '"TEAM_DOMAIN": "acme.cloudflareaccess.com"');
     repo({}, { 'apps/api/wrangler.template.jsonc': offline });
     vi.stubEnv('WRANGLER_JSONC', override);

@@ -86,8 +86,15 @@ function collect(config: unknown): Map<string, string[]> {
   };
 
   for (const [key, value] of Object.entries(config)) {
-    if (NOT_RESOURCES.has(key) || key === 'vars' || key === 'secrets') continue;
-    if (key === 'durable_objects' || key === 'queues' || key === 'migrations') continue;
+    if (
+      NOT_RESOURCES.has(key) ||
+      key === 'vars' ||
+      key === 'secrets' ||
+      key === 'durable_objects' ||
+      key === 'queues' ||
+      key === 'migrations'
+    )
+      continue;
     if (Array.isArray(value)) {
       put(`${key}[]`, strings((value as unknown[]).map(identity)));
     } else if (isObject(value) && typeof value['binding'] === 'string') {
