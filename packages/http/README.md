@@ -264,7 +264,15 @@ createApiApp<Env>({
   **input**, `null`, or a `Response` of its own: the value itself or a promise of it
   (`MaybePromise`), so a handler with nothing to await need not be `async`.
 - **Fail-closed auth:** an `access`/`apiKey` endpoint answers `401` when no auth
-  middleware set `AuthenticatedUserId` on its path.
+  middleware set `AuthenticatedUserId` on its path. An `apiKey` endpoint is also satisfied by a verified key with no
+  user (`AuthenticatedKeyId`, from `apiKeyAuth`'s key principal); an `access` endpoint always needs the user.
+- **`E` and `V` reach the handlers.** `registerContract(app, …)` infers them from `app`. Prefer the second argument of
+  `routes`, which is the same function already bound to `createApiApp<E, V>`'s own type arguments:
+  `routes: (_app, { registerContract }) => registerContract(contract, handlers)`. The bound form cannot lose them.
+  The inferred form can: when chanfana's router type cannot resolve its `hono` import (chanfana does not declare `hono`
+  as a dependency, so an install that does not hoist it, such as a low-memory or `hoist=false` pnpm install, gets that),
+  `app` is `any`, `E` and `V` fall to `object` and `c.env` loses its bindings. Hoist `hono`
+  (`public-hoist-pattern[]=hono`, or `packageExtensions` giving `chanfana` a `hono` peer) to fix the rest of the typing too.
 - **OpenAPI `security`:** an `access`/`apiKey` endpoint's `auth` emits `security` and `createApiApp` registers the
   matching `components.securitySchemes` (a `public` endpoint emits none). Defaults: `access` is `CloudflareAccess`, an
   `apiKey` scheme in the `Cf-Access-Jwt-Assertion` header (what `accessAuth` reads); `apiKey` is `ApiKey`, an HTTP

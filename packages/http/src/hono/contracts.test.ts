@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { z } from 'zod';
 import { defineContract, defineEndpoint } from '@rexezuge/contracts';
 import { NotFoundError } from '@rexezuge/errors';
@@ -309,5 +309,72 @@ describe('declared success status', () => {
     expect(Object.keys(document.paths['/user/things']?.post?.responses ?? {})).not.toContain('200');
     expect(Object.keys(schemaFromEndpoint(created.enqueue).responses ?? {})).toContain('202');
     expect(Object.keys(schemaFromEndpoint(created.note).responses ?? {})).toContain('201');
+  });
+});
+
+describe('registerContract: E and V reach the handlers', () => {
+  interface Bindings {
+    DB: string;
+  }
+  interface Variables {
+    Scope: number;
+  }
+  const contract = defineContract({
+    read: defineEndpoint({ method: 'GET', path: '/read', auth: 'public', response: z.object({ db: z.string(), scope: z.number() }) }),
+  });
+
+  it('infers the bindings and variables from an inline app argument', async () => {
+    const app = createApiApp<Bindings, Variables>({
+      logger: () => silent,
+      docs: false,
+      hooks: { afterAuth: [async (c, next) => (c.set('Scope', 7), next())] },
+      routes: (inline) =>
+        registerContract(inline, contract, {
+          read: (_input, c) => {
+            expectTypeOf(c.env).toEqualTypeOf<Bindings>();
+            expectTypeOf(c.get('Scope')).toEqualTypeOf<number>();
+            return { db: c.env.DB, scope: c.get('Scope') };
+          },
+        }),
+    });
+    expect(await (await app.request('/read', undefined, { DB: 'd1' })).json()).toEqual({ db: 'd1', scope: 7 });
+
+    // The app expression itself is the argument.
+    registerContract(createApiApp<Bindings, Variables>({ docs: false }), contract, {
+      read: (_input, c) => ({ db: c.env.DB, scope: c.get('Scope') }),
+    });
+  });
+
+  it('gives routes a registerContract bound to E and V, independent of what app infers to', async () => {
+    const app = createApiApp<Bindings, Variables>({
+      logger: () => silent,
+      docs: false,
+      hooks: { afterAuth: [async (c, next) => (c.set('Scope', 3), next())] },
+      routes: (_app, { registerContract: register }) =>
+        register(contract, {
+          read: (_input, c) => {
+            expectTypeOf(c.env).toEqualTypeOf<Bindings>();
+            expectTypeOf(c.get('Scope')).toEqualTypeOf<number>();
+            return { db: c.env.DB, scope: c.get('Scope') };
+          },
+        }),
+    });
+    expect(await (await app.request('/read', undefined, { DB: 'd2' })).json()).toEqual({ db: 'd2', scope: 3 });
+  });
+
+  it('still refuses a missing or an unknown handler through the bound form', () => {
+    expect(() =>
+      createApiApp<Bindings, Variables>({
+        docs: false,
+        routes: (_app, { registerContract: register }) => register(contract, {} as never),
+      }),
+    ).toThrow(/no handler for read/);
+    expect(() =>
+      createApiApp<Bindings, Variables>({
+        docs: false,
+        routes: (_app, { registerContract: register }) =>
+          register(contract, { read: () => ({ db: '', scope: 0 }), extra: () => ({}) } as never),
+      }),
+    ).toThrow(/extra is not in the contract/);
   });
 });

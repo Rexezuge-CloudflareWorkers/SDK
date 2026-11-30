@@ -26,6 +26,7 @@
  * same envelope) and `/docs` + `/openapi.json` (option).
  */
 import { fromHono } from 'chanfana';
+import type { Contract, ContractEndpoints } from '@rexezuge/contracts';
 import type { HonoOpenAPIRouterType, RouterOptions } from 'chanfana';
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
@@ -39,6 +40,8 @@ import { createErrorHandler, createNotFoundHandler, ERROR_OPTIONS_KEY } from './
 import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import { bodyLimitGuard, contentTypeGuard, describeMatchers, methodGuard, originGuard, unlessExcluded } from './hardening.ts';
 import type { HardeningOptions } from './hardening.ts';
+import { registerContract } from './contracts.ts';
+import type { ContractHandlers } from './contracts.ts';
 import { registerSecuritySchemes } from './securitySchemes.ts';
 import type { DocsSecurity } from './securitySchemes.ts';
 import { rateLimitRule } from './rateLimits.ts';
@@ -140,6 +143,14 @@ interface ApiAppOptions<E extends object, V extends object = object> extends Req
 
 interface RawRoutes<E extends object, V extends object = object> {
   hono: Hono<FamilyEnv<E, V>>;
+  /**
+   * `registerContract` already bound to this app: `routes: (app, { registerContract }) => registerContract(contract, handlers)`.
+   * Its `E` and `V` come from `createApiApp<E, V>`'s own type arguments, never from inferring them back out of
+   * `app`. Inference from `app` is what falls apart when chanfana's router type fails to resolve its `hono` import
+   * (an install where pnpm did not hoist `hono`): `app` is then `any`, `E` and `V` fall to `object`, and every
+   * handler's `c.env` loses its bindings. This one cannot.
+   */
+  registerContract<C extends ContractEndpoints>(contract: Contract<C>, handlers: ContractHandlers<C, E, V>): void;
 }
 
 type AppHook<E extends object, V extends object> =
@@ -255,7 +266,7 @@ function createApiApp<E extends object, V extends object = object>(options: ApiA
 
   const app = fromHono(hono, routerOptions(options.docs)) as ApiApp<E, V>;
   registerSecuritySchemes(app, options.docs);
-  options.routes?.(app, { hono });
+  options.routes?.(app, { hono, registerContract: (contract, handlers) => registerContract(app, contract, handlers) });
   return app;
 }
 
