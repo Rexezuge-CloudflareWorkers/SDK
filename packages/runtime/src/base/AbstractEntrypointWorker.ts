@@ -1,5 +1,7 @@
 import { dispatchCronToDurableObject } from '../cron/dispatchCronToDurableObject.ts';
 import type { DurableObjectNamespaceLike } from '../cron/dispatchCronToDurableObject.ts';
+import { assertCronInstanceName, CRON_TASKS_INSTANCE_NAME } from '../cron/cronContract.ts';
+import type { CronRunRequestBody } from '../cron/cronContract.ts';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
 
 /**
@@ -82,14 +84,17 @@ abstract class AbstractEntrypointWorker {
    *
    * The default implements the family pattern — `scheduled → CronTasksDurableObject
    * → TaskRegistry`: when {@link cronTasksNamespace} names a binding, the tick is
-   * forwarded to its `idFromName('global')` instance inside `ctx.waitUntil`;
+   * forwarded to its `idFromName(cronInstanceName(event))` instance (`'global'` by default) inside `ctx.waitUntil`;
    * otherwise it is a no-op, which is right for a worker with no cron trigger.
    * Overriding it keeps working exactly as before.
    */
   protected onScheduled(event: WorkerScheduledController, env: Env, ctx: WorkerExecutionContext): Promise<void> {
     const namespace = this.cronTasksNamespace(env);
     if (namespace !== null) {
-      ctx.waitUntil(dispatchCronToDurableObject(namespace, { cron: event.cron, scheduledTime: event.scheduledTime }));
+      const tick = { cron: event.cron, scheduledTime: event.scheduledTime };
+      // Validated here, so a bad name throws into `scheduled()`'s containment and is reported, not dispatched.
+      const instanceName = assertCronInstanceName(this.cronInstanceName(tick));
+      ctx.waitUntil(dispatchCronToDurableObject(namespace, tick, { instanceName }));
     }
     return Promise.resolve();
   }
@@ -100,6 +105,16 @@ abstract class AbstractEntrypointWorker {
    */
   protected cronTasksNamespace(_env: Env): DurableObjectNamespaceLike | null {
     return null;
+  }
+
+  /**
+   * The Durable Object instance a tick is forwarded to. The default is `'global'` (`CRON_TASKS_INSTANCE_NAME`): one
+   * object serialises every schedule. Return `` `cron:${tick.cron}` `` for one instance per schedule, so two
+   * schedules no longer share the `already_running` guard. The name must be 1 to 128 printable ASCII characters;
+   * anything else is refused (reported through {@link reportUnhandled}, nothing dispatched).
+   */
+  protected cronInstanceName(_tick: CronRunRequestBody): string {
+    return CRON_TASKS_INSTANCE_NAME;
   }
 }
 

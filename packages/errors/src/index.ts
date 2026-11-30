@@ -13,6 +13,7 @@ export { PreconditionFailedError } from './PreconditionFailedError.ts';
 export { PayloadTooLargeError } from './PayloadTooLargeError.ts';
 export { SubrequestBudgetExhaustedError } from './SubrequestBudgetExhaustedError.ts';
 export { UnsupportedMediaTypeError } from './UnsupportedMediaTypeError.ts';
+export { UpgradeRequiredError } from './UpgradeRequiredError.ts';
 export { RateLimitedError } from './RateLimitedError.ts';
 export { InternalServerError, DefaultInternalServerError } from './InternalServerError.ts';
 export { NotImplementedError } from './NotImplementedError.ts';

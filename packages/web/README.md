@@ -26,28 +26,28 @@ Class-based primitives over the `--color-*` tokens (`--color-accent`, `--color-s
 
 `styles.css` declares the tokens as Tailwind theme **defaults**, so your own `@theme` or `:root` values win whatever the import order. It carries its own `@source` for this package's `dist`, which replaces the line every repo had to add (and that, when forgotten, rendered the kit's markup unstyled with a green build). Its defaults are the warm-dark palette seven of the ten `globals.css` copies shared.
 
-| Export                                                     | Notes                                                                   |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `Button` / `LoadingButton`                                 | variants + sizes via `buttonClass`; loading state with spinner          |
-| `Badge`                                                    | `badgeClass` / `badgeVariantClass` status pills                         |
-| `Card`, `CardHeader`, `CardTitle`                          | layout shells                                                           |
-| `Input`, `Label`, `Select`, `Textarea`, `FocusInput`       | form controls, `fieldClass` shared styling                              |
-| `Pagination` (+ `pageWindow`, `pageCountFor`, `clampPage`) | windowed page navigation                                                |
-| `Spinner`                                                  | standalone busy indicator                                               |
-| `AppPage`                                                  | `wide` / `narrow` / `hero` page container                               |
-| `PageHeaderCard`                                           | the standard page-title header                                          |
-| `ContextBar`                                               | sticky sub-page bar; `home` is a node, so no router is imposed          |
-| `Unauthorized`                                             | the "not signed in" page                                                |
-| `NoticeBar`                                                | renders `useNotice`'s own `Notice`; errors assert, successes are polite |
-| `LanguageSelector`                                         | the 12-locale picker, off `LocaleUtil`'s shared table                   |
-| `ModalShell`                                               | portal dialog frame; a click inside never reaches the backdrop          |
-| `ConfirmDeleteModal`                                       | an always-armed destructive confirmation                                |
-| `TypeToConfirmModal`                                       | arms only on an exact name match                                        |
-| `RefreshButton`                                            | refresh control, `loading` blocks activation                            |
-| `ReadOnlyField`                                            | read-only value with an optional copy button                            |
-| `EmptyState` / `LoadingSpinner`                            | the shared page states                                                  |
-| `theme` (+ `buttonColors`, `inputStyle`, …)                | **`@deprecated`, removed in 2.0**; use the class helpers                |
-| `cn`, `configureClassMerge`                                | conditional class join; register `twMerge` for full merging             |
+| Export                                                     | Notes                                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Button` / `LoadingButton`                                 | variants + sizes via `buttonClass`; loading state with spinner                                           |
+| `Badge`                                                    | `badgeClass` / `badgeVariantClass` status pills                                                          |
+| `Card`, `CardHeader`, `CardTitle`                          | layout shells                                                                                            |
+| `Input`, `Label`, `Select`, `Textarea`, `FocusInput`       | form controls, `fieldClass` shared styling                                                               |
+| `Pagination` (+ `pageWindow`, `pageCountFor`, `clampPage`) | windowed page navigation                                                                                 |
+| `Spinner`                                                  | standalone busy indicator                                                                                |
+| `AppPage`                                                  | `wide` / `narrow` / `hero` page container                                                                |
+| `PageHeaderCard`                                           | the standard page-title header                                                                           |
+| `ContextBar`                                               | sticky sub-page bar; `home` is a node, so no router is imposed                                           |
+| `Unauthorized`                                             | the "not signed in" page                                                                                 |
+| `NoticeBar`                                                | renders `useNotice`'s own `Notice`; errors assert, successes are polite                                  |
+| `LanguageSelector`                                         | the 12-locale picker, off `LocaleUtil`'s shared table                                                    |
+| `ModalShell`                                               | portal dialog frame; a click inside never reaches the backdrop                                           |
+| `ConfirmDeleteModal`                                       | an always-armed destructive confirmation                                                                 |
+| `TypeToConfirmModal`                                       | arms only on an exact name match                                                                         |
+| `RefreshButton`                                            | refresh control, `loading` blocks activation                                                             |
+| `ReadOnlyField`                                            | read-only value with an optional copy button                                                             |
+| `EmptyState` / `LoadingSpinner`                            | the shared page states                                                                                   |
+| `theme` (+ `buttonColors`, `inputStyle`, …)                | **`@deprecated`, removed in 2.0**; use the class helpers                                                 |
+| `cn`, `configureClassMerge`                                | conditional class join; register `twMerge` for full merging (it then replaces the kit's subset entirely) |
 
 ```tsx
 import { Button, Card, CardHeader, CardTitle, useNotice } from '@rexezuge/web';
@@ -100,7 +100,7 @@ const item = await api.getItem({ params: { id } }); // typed from the endpoint; 
 
 A typed layer over `createApiClient` (same errors, credentials, envelope decoding and bookmarks). Pass `fetchFn` and any `createApiClient` option, or an existing `apiClient` to share its transport (combining both throws). Each call takes `{ signal, headers }` as a second argument, so `useResource((signal) => api.listItems({}, { signal }), [])` aborts correctly. `validateResponses` (off by default) parses through the response schema and fails as `BadGatewayError` without quoting the body.
 
-A `FormData` body (a contract endpoint with a `multipart` body, or `api.post(path, formData)`) is sent as is: not JSON-encoded, and any `Content-Type` header is dropped so the runtime writes the boundary itself.
+A `FormData` body (a contract endpoint with a `multipart` or `json-or-multipart` body, or `api.post(path, formData)`) is sent as is: not JSON-encoded, and any `Content-Type` header is dropped so the runtime writes the boundary itself. A `json-or-multipart` endpoint takes either: a `FormData` goes as multipart, anything else as JSON.
 
 ## 4. i18n bootstrap: `@rexezuge/web/i18n`
 

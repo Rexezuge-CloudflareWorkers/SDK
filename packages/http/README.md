@@ -187,6 +187,12 @@ the shared redactor (`createLogRedactor` from `@rexezuge/shared`, the core behin
 cycles and size are capped and nothing throws. There is no raw mode; to use your own sink pass `logger`
 (`(env) => createLogger('api', 'Owner/Repo', env)` from `@rexezuge/runtime`, redacting by default).
 
+**Strict mode for an API that relays user content.** `logger` also takes `{ redaction }` in place of a factory:
+`createApiApp({ logger: { redaction: { mode: 'strict' } } })` makes the default logger an allowlist. Every argument that is not a primitive becomes
+`'[redacted object]'`, an `Error` becomes `[Name]`, and strings still go through key/pattern redaction. `redaction` also takes extra `keys` and
+`patterns` in the default mode. Strict mode cannot be combined with `maxDepth`/`maxEntries`; the app throws at construction. For your own logger use
+`createLogger(…, env, { redaction: { mode: 'strict' } })` from `@rexezuge/runtime`.
+
 ### Content-Security-Policy for the HTML shell
 
 The default HTML policy is `script-src 'self'`: **no inline script** (it used to carry `'unsafe-inline'`; see the
@@ -326,7 +332,7 @@ createApiApp<Env>({
 | Uploads                                              | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes`                                                    |
 | A bigger body on one path                            | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                                                                       |
 | A body ceiling from a binding                        | `hardening.maxBodyBytes: (env) => Number(env.MAX_BODY_BYTES)` (or `(env) => ({ default, paths })`), resolved per request; invalid fails closed with a 500 |
-| A non-JSON plane under a guarded prefix              | `hardening.contentType.exclude` / `hardening.origin.exclude` (logged at startup)                                                                          |
+| A non-JSON endpoint (git smart-HTTP, XML)            | `hardening.contentType.allowByPath` (guarded, preferred); `hardening.origin.exclude` (logged at startup)                                                  |
 | A webhook handshake that is an empty POST            | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)                                                            |
 | A path a rate-limit rule must not charge             | `rateLimits[].exclude`                                                                                                                                    |
 | Your logger / redacting sink                         | `logger: (env, requestId) => createLogger(…, sink)`                                                                                                       |
@@ -405,7 +411,9 @@ The default stays `same-origin` (`default` only accepts that literal). A path is
 
 ### Multipart contract endpoints and empty query values
 
-A contract endpoint with `body: { kind: 'multipart', fields?, files }` (see `@rexezuge/contracts`) is parsed by `registerContract`: undeclared or repeated parts are `400`, each file is held to its `maxBytes` (`413`) and its allow-list of media types (`415`, with magic-byte checks for PNG, JPEG, GIF, WebP, AVIF and PDF; other types are declaration-only). `createApiApp` registers the route with its content-type guard, which then accepts `multipart/form-data` for that method and path only; no `contentType.exclude` is needed and every other route keeps its allow-list. The body is buffered by `formData()`, so give the path a `hardening.maxBodyBytes` ceiling that fits the files. A route registered by hand with `routeFromEndpoint` is not admitted automatically.
+A contract endpoint with `body: { kind: 'multipart', fields?, files }` (see `@rexezuge/contracts`) is parsed by `registerContract`: undeclared or repeated parts are `400`, each file is held to its `maxBytes` (`413`) and its allow-list of media types (exact or a `image/*`-style family, `415`, with magic-byte checks for PNG, JPEG, GIF, WebP, AVIF and PDF; other types are declaration-only). `createApiApp` registers the route with its content-type guard, which then accepts `multipart/form-data` for that method and path only; no `contentType.exclude` is needed and every other route keeps its allow-list. The body is buffered by `formData()`, so give the path a `hardening.maxBodyBytes` ceiling that fits the files. A route registered by hand with `routeFromEndpoint` is not admitted automatically.
+
+Indexed files (`files[n]`, with `maxCount` and `maxTotalBytes`) and `json-or-multipart` bodies (one route, `application/json` or `multipart/form-data` with the JSON in a `jsonField` part, validated by the same schema) follow the same rules; see `@rexezuge/contracts`. On a `json-or-multipart` route the content-type guard admits exactly those two types, and the multipart form is read before chanfana sees it, re-issued as the JSON document it carries.
 
 A contract endpoint also keeps an empty query value as `''` (`?q=` is `{ q: '' }`); chanfana alone turns it into `null`, which a string schema rejects.
 
@@ -416,6 +424,24 @@ Microsoft Graph validates a webhook with an empty `POST` declaring `Content-Type
 ### Rejected requests release their body
 
 A guard rejection (403 origin, 415 content type, 413 body size, 405 method) cancels the request body it will not read, and the streaming size cap cancels the reader it stops at, instead of the stream being left dangling. Under `vitest-pool-workers` (workerd) an abandoned body stream surfaces its teardown as an unhandled rejection after the correct envelope was answered; a consumer's `onUnhandledError` filter for 4xx `ServiceError`s can be removed once on this version. The body-size stream cap is now the kit's own (it no longer wraps Hono's `bodyLimit`).
+
+### Per-path content types: `allowByPath` (prefer it over `exclude`)
+
+A non-JSON endpoint under a guarded prefix used to be carved out with `contentType.exclude`, which leaves it with **no** content-type guard. Declare what it takes instead:
+
+```ts
+createApiApp({
+  hardening: {
+    contentType: {
+      allowByPath: [{ match: '/git/*', allow: ['application/x-git-upload-pack-request', 'application/x-git-receive-pack-request'] }],
+    },
+  },
+});
+```
+
+On a matching path **exactly** those types are accepted and the global `allowed` list is not (a JSON body on `/git/*` is a `415`); everywhere else nothing changes. `match` is the usual matcher (`string`, `RegExp`, predicate), a rule applies wherever it matches (inside `paths` or not), and the first matching rule wins. Wildcards (`application/*`, `*/*`), parameters and an empty list throw at construction, so a rule can narrow a path but never open it to anything. Rules are logged once at startup. It is named `allowByPath` because `contentType.paths` already says where the JSON guard runs.
+
+Precedence: a registered multipart contract route wins over a rule (on that method and path the guard takes the types the contract declared and ignores `allow`), and a path that is in both a rule and `exclude` is still guarded by the rule. `exclude` keeps working unchanged for what it always did, but reach for `allowByPath` first.
 
 ### Custom verbs, per-path limits and excludes (a WebDAV worker)
 

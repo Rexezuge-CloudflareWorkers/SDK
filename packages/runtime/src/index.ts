@@ -21,7 +21,7 @@ export { AbstractWorkflowWorker } from './base/AbstractWorkflowWorker.ts';
 export { BASE_WORKER_MESSAGES } from './base/baseWorkerError.ts';
 export type { BaseWorkerOperation } from './base/baseWorkerError.ts';
 export { consoleSink, createLogger, isLogLevel, resolveLogLevel, setLogLevel } from './logger.ts';
-export type { LogLevel, Logger, LogSink } from './logger.ts';
+export type { CreateLoggerOptions, LogLevel, Logger, LogSink } from './logger.ts';
 export { redactingSink } from './redactingSink.ts';
 export type { RedactingSinkOptions } from './redactingSink.ts';
 export {
@@ -46,6 +46,7 @@ export { AbstractScheduledTask, TaskRegistry } from './scheduled/index.ts';
 export { AbstractPruningTask, DEFAULT_PRUNE_BATCH_SIZE, DEFAULT_PRUNE_MAX_BATCHES } from './scheduled/AbstractPruningTask.ts';
 export type { PruningBudget, PruningDetails, PruningStopReason, PruningTarget } from './scheduled/AbstractPruningTask.ts';
 export {
+  assertCronInstanceName,
   CRON_TASKS_INSTANCE_NAME,
   CRON_TASKS_RUN_PATH,
   CRON_TASKS_RUN_URL,
@@ -53,6 +54,7 @@ export {
   CronTasksDurableObject,
   DEFAULT_MAX_RUN_AGE_MS,
   dispatchCronToDurableObject,
+  MAX_CRON_INSTANCE_NAME_LENGTH,
 } from './cron/index.ts';
 export type {
   CronDispatchOptions,

@@ -279,7 +279,9 @@ describe('multipart bodies', () => {
     expect(bad({ kind: 'multipart', files: { a: { maxBytes: 0, mediaTypes: ['image/png'] } } })).toThrow(/maxBytes/);
     expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1.5, mediaTypes: ['image/png'] } } })).toThrow(/maxBytes/);
     expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: [] } } })).toThrow(/mediaTypes/);
-    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: ['image/*'] } } })).toThrow(/exact/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: ['*/*'] } } })).toThrow(/bare any-type wildcard/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: ['application/*'] } } })).toThrow(/wildcard family/);
+    expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: ['image/p*'] } } })).toThrow(/exact/);
     expect(bad({ kind: 'multipart', files: { a: { maxBytes: 1, mediaTypes: ['Image/PNG'] } } })).toThrow(/exact/);
     expect(bad({ kind: 'multipart', files: { __proto__: { maxBytes: 1, mediaTypes: ['a/b'] } } })).toThrow();
     expect(bad({ kind: 'multipart', files: { 'a b': { maxBytes: 1, mediaTypes: ['a/b'] } } })).toThrow(/part name/);

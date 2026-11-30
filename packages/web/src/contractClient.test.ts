@@ -202,3 +202,50 @@ describe('createContractClient multipart', () => {
     expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
   });
 });
+
+describe('createContractClient json-or-multipart', () => {
+  const hooks = defineContract({
+    post: defineEndpoint({
+      method: 'POST',
+      path: '/hooks/:id',
+      auth: 'public',
+      params: z.object({ id: z.string() }),
+      body: {
+        kind: 'json-or-multipart',
+        json: z.object({ content: z.string() }),
+        multipart: {
+          jsonField: 'payload_json',
+          files: { files: { pattern: 'files[n]', maxCount: 3, maxBytes: 10, mediaTypes: ['image/*'], optional: true } },
+        },
+      },
+      response: z.object({ id: z.string() }),
+    }),
+  });
+
+  it('sends a JSON object as JSON with a JSON Content-Type', async () => {
+    const fetchFn = fetchReturning({ id: 'a' });
+    const api = createContractClient(hooks, { fetchFn });
+    expect(await api.post({ params: { id: '1' }, body: { content: 'hi' } })).toEqual({ id: 'a' });
+    const init = fetchFn.mock.calls[0]?.[1];
+    expect(init?.body).toBe('{"content":"hi"}');
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json');
+  });
+
+  it('sends FormData as is, with no Content-Type of its own', async () => {
+    const fetchFn = fetchReturning({ id: 'a' });
+    const api = createContractClient(hooks, { fetchFn });
+    const form = new FormData();
+    form.append('payload_json', '{"content":"hi"}');
+    form.append('files[0]', new File(['x'], 'a.png', { type: 'image/png' }));
+    await api.post({ params: { id: '1' }, body: form });
+    const init = fetchFn.mock.calls[0]?.[1];
+    expect(init?.body).toBe(form);
+    expect(new Headers(init?.headers).has('Content-Type')).toBe(false);
+  });
+
+  it('types the body as the JSON input or FormData', () => {
+    expectTypeOf<Parameters<ReturnType<typeof createContractClient<typeof hooks>>['post']>[0]['body']>().toEqualTypeOf<
+      FormData | { content: string }
+    >();
+  });
+});

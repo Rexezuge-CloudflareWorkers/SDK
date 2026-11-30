@@ -8,6 +8,7 @@
  */
 import type { Context, MiddlewareHandler } from 'hono';
 import { createLogRedactor } from '@rexezuge/shared';
+import type { LogRedactorOptions } from '@rexezuge/shared';
 import type { FamilyEnv, HttpLogger } from './types.ts';
 
 const REQUEST_ID_HEADER = 'X-Request-Id';
@@ -22,20 +23,30 @@ interface RequestContextOptions<E extends object> {
    * `logger: (env) => createLogger('api', 'Owner/Repo', env)`. Defaults to a
    * redacting console logger prefixed with the request id.
    */
-  logger?: (env: E, requestId: string) => HttpLogger;
+  logger?: ((env: E, requestId: string) => HttpLogger) | DefaultLoggerOptions;
+}
+
+/**
+ * Options for the default console logger, in place of a `logger` factory. `redaction` adds key names and patterns, or
+ * selects `{ mode: 'strict' }`, the allowlist for an API that relays user content: every object argument becomes
+ * `[redacted object]` and an `Error` becomes `[Name]`. The redaction itself is never optional.
+ */
+interface DefaultLoggerOptions {
+  redaction?: LogRedactorOptions;
 }
 
 /**
  * The shared log redactor (`@rexezuge/shared`): the same key and value-pattern rules as `@rexezuge/runtime`'s
  * `redactingSink`, so the default logger cannot put a token, cookie or credential in the log tail either.
  */
-const redactor = createLogRedactor();
+const defaultRedactor = createLogRedactor();
 
 /**
  * The default request logger: console, prefixed with the request id, every argument redacted. There is no raw mode
  * here; an app that wants its own sink passes `logger` (`createLogger(...)` from `@rexezuge/runtime` is the usual one).
  */
-function consoleLogger(requestId: string): HttpLogger {
+function consoleLogger(requestId: string, options: DefaultLoggerOptions = {}): HttpLogger {
+  const redactor = options.redaction === undefined ? defaultRedactor : createLogRedactor(options.redaction);
   const prefix = `[${requestId}]`;
   const emit =
     (write: (...args: unknown[]) => void) =>
@@ -50,12 +61,16 @@ function consoleLogger(requestId: string): HttpLogger {
 }
 
 function requestContext<E extends object, V extends object>(options: RequestContextOptions<E> = {}): MiddlewareHandler<FamilyEnv<E, V>> {
+  const factory = typeof options.logger === 'function' ? options.logger : undefined;
+  // Built once: the options are validated at construction (a bad strict combination throws here, not per request).
+  const redaction = typeof options.logger === 'object' ? options.logger.redaction : undefined;
+  if (redaction !== undefined) createLogRedactor(redaction);
   return async (context, next): Promise<void> => {
     // Narrowed to the kit's own variables: the caller's `V` cannot redeclare them.
     const c = context as unknown as Context<FamilyEnv<E>>;
     const id = options.requestId?.(c.req.raw) ?? crypto.randomUUID();
     c.set('requestId', id);
-    c.set('logger', options.logger?.(c.env, id) ?? consoleLogger(id));
+    c.set('logger', factory?.(c.env, id) ?? consoleLogger(id, redaction === undefined ? {} : { redaction }));
     await next();
     try {
       c.res.headers.set(REQUEST_ID_HEADER, id);
@@ -66,4 +81,4 @@ function requestContext<E extends object, V extends object>(options: RequestCont
 }
 
 export { consoleLogger, requestContext, REQUEST_ID_HEADER };
-export type { RequestContextOptions };
+export type { DefaultLoggerOptions, RequestContextOptions };

@@ -14,12 +14,19 @@
  *    style API keys and `name=value` pairs with a sensitive name are replaced, wherever the string sits
  *    (including the message of an `Error` and its stack).
  *
+ * A repo that relays user content can opt into **strict** mode (`{ mode: 'strict' }`), an allowlist: only
+ * primitives are logged (strings still through the pattern rules), an `Error` becomes `[Name]`, and every other
+ * non-primitive becomes `[redacted object]`. Nothing is walked, so nothing a user typed can sit under a key
+ * the key rules do not know. The default mode is unchanged.
+ *
  * A consumer can add key names and patterns; it can never remove a default. Depth, breadth, string length
  * and total node count are capped, cycles are cut, and any failure falls back to `[unloggable]`: the sink
  * never throws, because a logging call that can throw turns an observability path into an outage.
  */
 const REDACTED = '[REDACTED]';
 const UNLOGGABLE = '[unloggable]';
+const REDACTED_OBJECT = '[redacted object]';
+const SAFE_ERROR_NAME = /^[a-z_$][\w$]{0,63}$/i;
 
 /**
  * Key names (substring, case-insensitive) whose value is never logged. Frozen in code: options extend it.
@@ -59,6 +66,13 @@ interface LogRedactor {
 
 interface LogRedactorOptions {
   /**
+   * `'default'` walks and redacts objects by key and pattern. `'strict'` is an allowlist for repos that relay user
+   * content: every non-primitive argument becomes `[redacted object]`, an `Error` becomes `[Name]`, and strings
+   * (the message included) still go through the pattern rules. It cannot be combined with `maxDepth` or
+   * `maxEntries` (they only exist to walk objects), and an unknown mode throws.
+   */
+  mode?: 'default' | 'strict';
+  /**
    * Extra sensitive key names, added to the defaults. A string matches as a case-insensitive substring; a
    * `RegExp` is tested against the key as given. The defaults cannot be removed.
    */
@@ -94,6 +108,7 @@ function asGlobal(pattern: RegExp): RegExp {
  * mutates its input, and what they return is plain data safe to hand to any sink.
  */
 function createLogRedactor(options: LogRedactorOptions = {}): LogRedactor {
+  const strict = resolveStrict(options);
   const extraKeys = (options.keys ?? []).map((key) => (typeof key === 'string' ? key.toLowerCase() : key));
   const extraPatterns = (options.patterns ?? []).map((pattern) => asGlobal(pattern));
   const maxDepth = lowered(options.maxDepth, DEFAULT_MAX_DEPTH);
@@ -111,7 +126,38 @@ function createLogRedactor(options: LogRedactorOptions = {}): LogRedactor {
     return text;
   };
 
+  const strictArgument = (value: unknown): unknown => {
+    switch (typeof value) {
+      case 'string': {
+        return redactString(value);
+      }
+      case 'number':
+      case 'boolean':
+      case 'undefined': {
+        return value;
+      }
+      case 'bigint': {
+        return value.toString();
+      }
+      default: {
+        break;
+      }
+    }
+    if (value === null) return null;
+    if (typeof value === 'object' && value instanceof Error) return `[${SAFE_ERROR_NAME.test(value.name) ? value.name : 'Error'}]`;
+    return REDACTED_OBJECT;
+  };
+
   const redactArgs = (args: readonly unknown[]): unknown[] => {
+    if (strict) {
+      return args.map((argument) => {
+        try {
+          return strictArgument(argument);
+        } catch {
+          return REDACTED_OBJECT;
+        }
+      });
+    }
     const state = { nodes: 0 };
     return args.map((argument) => {
       try {
@@ -204,6 +250,21 @@ function createLogRedactor(options: LogRedactorOptions = {}): LogRedactor {
 }
 
 /**
+ * Whether the options select strict mode. An unknown mode, or strict combined with an object-walking option, throws:
+ * a typo must not silently fall back to the mode that logs objects.
+ */
+function resolveStrict(options: LogRedactorOptions): boolean {
+  const mode: unknown = options.mode ?? 'default';
+  if (mode !== 'default' && mode !== 'strict') {
+    throw new TypeError("LogRedactorOptions.mode must be 'default' or 'strict'.");
+  }
+  if (mode === 'strict' && (options.maxDepth !== undefined || options.maxEntries !== undefined)) {
+    throw new TypeError("LogRedactorOptions: mode 'strict' never walks objects, so it cannot be combined with maxDepth or maxEntries.");
+  }
+  return mode === 'strict';
+}
+
+/**
  * Test a user `RegExp` key with a clean `lastIndex`, so a stateful `g`/`y` flag cannot skip a match.
  */
 function asGlobalReset(pattern: RegExp): RegExp {
@@ -211,5 +272,5 @@ function asGlobalReset(pattern: RegExp): RegExp {
   return pattern;
 }
 
-export { createLogRedactor, REDACTED, UNLOGGABLE };
+export { createLogRedactor, REDACTED, REDACTED_OBJECT, UNLOGGABLE };
 export type { LogRedactor, LogRedactorOptions };

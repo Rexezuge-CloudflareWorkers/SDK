@@ -42,6 +42,7 @@ One class per row of `CATALOG`, so a status can never disagree with its code or 
 | `PreconditionFailedError`   | 412    | yes             |
 | `PayloadTooLargeError`      | 413    | yes             |
 | `UnsupportedMediaTypeError` | 415    | yes             |
+| `UpgradeRequiredError`      | 426    | yes             |
 | `RateLimitedError`          | 429    | yes             |
 | `InternalServerError`       | 500    | no              |
 | `NotImplementedError`       | 501    | no              |

@@ -9,6 +9,7 @@ import { RetryableError } from './OutcomeError.ts';
 import { INTERNAL_ERROR_TYPE, ServiceError } from './ServiceError.ts';
 import { SubrequestBudgetExhaustedError } from './SubrequestBudgetExhaustedError.ts';
 import { UnauthorizedError } from './UnauthorizedError.ts';
+import { UpgradeRequiredError } from './UpgradeRequiredError.ts';
 
 describe('CATALOG', () => {
   it('assigns each key a unique status and code', () => {
@@ -40,6 +41,21 @@ describe('CATALOG', () => {
 });
 
 describe('per-status errors', () => {
+  it('defines UpgradeRequiredError as a 426 with an exposed message and its wire envelope', () => {
+    const error = new UpgradeRequiredError();
+    expect(error.status).toBe(426);
+    expect(error.type).toBe('UpgradeRequired');
+    expect(error.message).toBe(CATALOG.UpgradeRequired.defaultMessage);
+    expect(error.expose).toBe(true);
+    expect(CATALOG.UpgradeRequired.code).toBe('UPGRADE_REQUIRED');
+    expect(error).toBeInstanceOf(ServiceError);
+    expect(new UpgradeRequiredError('use the new client').message).toBe('use the new client');
+    expect(error.toErrorResponse()).toEqual({
+      status: 426,
+      body: { Exception: { Type: 'UpgradeRequired', Message: CATALOG.UpgradeRequired.defaultMessage } },
+    });
+  });
+
   it('derives status, type, and default message from the catalog', () => {
     const error = new NotFoundError();
     expect(error.status).toBe(404);

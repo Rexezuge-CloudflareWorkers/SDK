@@ -34,6 +34,7 @@ export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiKeyPrincipal, A
 
 export { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
 export type { BodyLimitPolicy, ContentTypePolicy, HardeningOptions, OriginPolicy } from './hardening.ts';
+export type { ContentTypePathRule } from './contentTypePaths.ts';
 
 export { d1Bookmarks } from './bookmarks.ts';
 export type { BookmarkPort, BookmarkSession, BookmarkSource, D1BookmarkOptions } from './bookmarks.ts';
@@ -45,6 +46,6 @@ export { createErrorHandler, createNotFoundHandler, respondWithError } from './e
 export type { ErrorBoundaryOptions, ErrorShape, ShapedError, UnhandledContext } from './errorHandler.ts';
 
 export { consoleLogger, requestContext, REQUEST_ID_HEADER } from './requestContext.ts';
-export type { RequestContextOptions } from './requestContext.ts';
+export type { DefaultLoggerOptions, RequestContextOptions } from './requestContext.ts';
 
 export type { FamilyContext, FamilyEnv, FamilyMiddleware, FamilyVariables, FromEnv, HttpLogger } from './types.ts';

@@ -107,6 +107,16 @@ The contract is owned by the base (`fetch` / `onRequest` are `@final` and refuse
 The in-flight guard **expires** after `maxRunAgeMs()` (default `DEFAULT_MAX_RUN_AGE_MS`, 15 min) with an identity-safe `finally`, so a hung task cannot freeze the cron.
 Phases run in ascending order under `allSettled`; a failure does not stop later phases, and the run rejects with a `CronRunError` (count-only message, causes on `.failures`).
 
+**One instance per schedule.** The default instance is `'global'`: one object serialises every schedule. Override the `cronInstanceName(tick)` hook of `AbstractEntrypointWorker` (no `onScheduled` override needed) to choose the instance by tick:
+
+```ts
+protected override cronInstanceName(tick: CronRunRequestBody): string {
+  return `cron:${tick.cron}`; // one object, and one already_running guard, per schedule
+}
+```
+
+The name must be 1 to 128 printable ASCII characters (`assertCronInstanceName`, `MAX_CRON_INSTANCE_NAME_LENGTH`). Anything else is refused: the base reports it through `reportUnhandled` and dispatches nothing, and `dispatchCronToDurableObject({ instanceName })` answers `{ outcome: 'failed', httpStatus: null }`.
+
 A worker that schedules by hand calls `ctx.waitUntil(dispatchCronToDurableObject(env.CRON_TASKS, controller))` — it never rejects and returns `{ outcome, httpStatus }`.
 
 ## 5. `AbstractPruningTask`
@@ -149,13 +159,13 @@ class EmailEventsDispatcherWorker extends EmailEventsDispatcher<EmailQueueMessag
 
 Strict and flexible halves, per [`docs/design-charter.md`](../../docs/design-charter.md):
 
-| Class                    | Owned by the kit (`@final`)                         | Your hooks                                                                                              |
-| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `CronTasksDurableObject` | `fetch`, `onRequest`, expiry, phase order, envelope | `createRegistry`, `onRunStart` / `onRunComplete` / `onRunError`, `maxRunAgeMs`, `now`, `logger`         |
-| `AbstractPruningTask`    | `handle`, `handleScheduledTask`, the batch loop     | `retentionDays`, `createTarget`, `batchSize`, `maxBatches`, `budget`, `now`, `cutoffFor`                |
-| `EmailEventsDispatcher`  | `queue`, `onQueue`, ack/retry policy                | `workflowFor`, `paramsFor`, `instanceIdPrefix`, `isDuplicateInstanceError`, `logger`                    |
-| `AbstractScheduledTask`  | `handle` (run bookkeeping)                          | `handleScheduledTask`, `getTaskType`, `createRunRecorder`, `describeFailure`, `swallowErrors`, `logger` |
-| Worker bases             | `fetch` / `scheduled` / `queue` / `run`             | `onRequest` / `onScheduled` / `cronTasksNamespace` / `onQueue` / `onWorkflow`, `reportUnhandled`        |
+| Class                    | Owned by the kit (`@final`)                         | Your hooks                                                                                                            |
+| ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `CronTasksDurableObject` | `fetch`, `onRequest`, expiry, phase order, envelope | `createRegistry`, `onRunStart` / `onRunComplete` / `onRunError`, `maxRunAgeMs`, `now`, `logger`                       |
+| `AbstractPruningTask`    | `handle`, `handleScheduledTask`, the batch loop     | `retentionDays`, `createTarget`, `batchSize`, `maxBatches`, `budget`, `now`, `cutoffFor`                              |
+| `EmailEventsDispatcher`  | `queue`, `onQueue`, ack/retry policy                | `workflowFor`, `paramsFor`, `instanceIdPrefix`, `isDuplicateInstanceError`, `logger`                                  |
+| `AbstractScheduledTask`  | `handle` (run bookkeeping)                          | `handleScheduledTask`, `getTaskType`, `createRunRecorder`, `describeFailure`, `swallowErrors`, `logger`               |
+| Worker bases             | `fetch` / `scheduled` / `queue` / `run`             | `onRequest` / `onScheduled` / `cronTasksNamespace` / `cronInstanceName` / `onQueue` / `onWorkflow`, `reportUnhandled` |
 
 ## 7. Logger and KV cache
 
@@ -184,6 +194,8 @@ import { consoleSink, createLogger, redactingSink } from '@rexezuge/runtime';
 const sink = redactingSink(consoleSink, { keys: ['ticket', /^pin$/i], patterns: [/TCK-\d+/] });
 const logger = createLogger('Sync', 'my-repo', env, sink);
 ```
+
+**Strict mode for repos that relay user content.** `createLogger('Relay', 'my-repo', env, { redaction: { mode: 'strict' } })` (or `redactingSink(inner, { mode: 'strict' })`) is an allowlist: every non-primitive argument becomes `'[redacted object]'`, an `Error` becomes `[Name]`, and strings, the message included, still go through key/pattern redaction. The options form (`{ sink?, redaction? }`) always redacts, so a custom `sink` there only sees redacted arguments; strict cannot be combined with `maxDepth`/`maxEntries`.
 
 `consoleSink` is the raw, unredacted sink and stays exported only as an explicit opt-out (and as the thing `redactingSink` wraps). Passing it to `createLogger` sends tokens, cookies and credentials that reach a log call straight to the log tail; only do so behind your own redaction.
 
