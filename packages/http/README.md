@@ -187,6 +187,11 @@ the shared redactor (`createLogRedactor` from `@rexezuge/shared`, the core behin
 cycles and size are capped and nothing throws. There is no raw mode; to use your own sink pass `logger`
 (`(env) => createLogger('api', 'Owner/Repo', env)` from `@rexezuge/runtime`, redacting by default).
 
+**Level floor.** The default logger, in both the bare form and the `{ redaction }` form, honours `LOG_LEVEL` exactly like
+`createLogger`: `env.LOG_LEVEL`, then `process.env.LOG_LEVEL`, then `info`, and an unknown value is `info`. `createApiApp` is built once with no
+`env`, so the level is read from the request's `env` on each emit (the same `env` a `logger: (env, id) => ...` factory receives), not at
+construction. It does not see `@rexezuge/runtime`'s process-wide `setLogLevel`; an app that uses that passes `logger` with `createLogger`.
+
 **Strict mode for an API that relays user content.** `logger` also takes `{ redaction }` in place of a factory:
 `createApiApp({ logger: { redaction: { mode: 'strict' } } })` makes the default logger an allowlist. Every argument that is not a primitive becomes
 `'[redacted object]'`, an `Error` becomes `[Name]`, and strings still go through key/pattern redaction. `redaction` also takes extra `keys` and
