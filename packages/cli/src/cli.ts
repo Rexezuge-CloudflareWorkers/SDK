@@ -21,7 +21,7 @@ Commands:
   doctor [--json] [--strict]               conformance report and score
   manifest [--json]                        the validated manifest and the CI/CD plan derived from it
   sync [--write] [--json]                  apply doctor's auto-fixes (dry run by default)
-  prepare-wrangler                         materialize wrangler.jsonc and provision resources
+  prepare-wrangler [--check]               materialize wrangler.jsonc, check template coverage, provision resources
   init-secrets                             create declared Secrets Store entries
   migrations verify|lock [--dir <d>]       check or record the migrations lock
   migrations add-identity [--dry-run]      write the next @rexezuge/identity migration

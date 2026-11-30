@@ -204,7 +204,7 @@ describe('rexezuge command line', () => {
     const root = makeRepo({ 'package.json': '{}' });
     const cwd = process.cwd();
     const seen: string[] = [];
-    const prepare = vi.fn(() => seen.push(process.cwd()));
+    const prepare = vi.fn((_options?: { check?: boolean }) => seen.push(process.cwd()));
     const init = vi.fn(() => {
       seen.push(process.cwd());
       return Promise.resolve();
@@ -212,6 +212,10 @@ describe('rexezuge command line', () => {
     const loaders = { prepareWrangler: () => Promise.resolve(prepare), initSecrets: () => Promise.resolve(init) };
     try {
       expect((await invoke(['prepare-wrangler', '--cwd', root], { loaders })).code).toBe(0);
+      expect(prepare).toHaveBeenLastCalledWith({ check: false });
+      expect((await invoke(['prepare-wrangler', '--check', '--cwd', root], { loaders })).code).toBe(0);
+      expect(prepare).toHaveBeenLastCalledWith({ check: true });
+      seen.pop();
       expect((await invoke(['init-secrets', '--cwd', root], { loaders })).code).toBe(0);
       expect(seen.map((dir) => path.basename(dir))).toEqual([path.basename(root), path.basename(root)]);
       const failing = { ...loaders, initSecrets: () => Promise.resolve(() => Promise.reject(new Error('no wrangler.jsonc'))) };
