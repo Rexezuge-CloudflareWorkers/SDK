@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { AlertTriangle, Check, Copy } from 'lucide-react';
 import { Button } from './Button.tsx';
 import { Input, Label } from './Input.tsx';
@@ -55,6 +56,12 @@ interface TypeToConfirmModalProps {
   The prompt over the input. Name the thing: `Type "prod" to confirm`.
   */
   promptLabel: string;
+  /**
+   * What the action costs, rendered above the confirmation input (a summary of what is lost: "3 volumes and 120 GB of
+   * data"). Text, or any node; it is yours to localize and style. Omitted, nothing is rendered there. It does not
+   * affect arming: only the typed name does.
+   */
+  cost?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
   loading?: boolean;
@@ -68,6 +75,7 @@ function TypeToConfirmModal({
   cancelLabel,
   copyLabel,
   promptLabel,
+  cost,
   onConfirm,
   onCancel,
   loading = false,
@@ -106,6 +114,11 @@ function TypeToConfirmModal({
             )}
           </button>
         </div>
+        {cost === undefined || cost === null || cost === false ? null : (
+          <div data-testid="type-to-confirm-cost" className="mb-4 text-sm text-[var(--color-text-secondary)] text-center">
+            {cost}
+          </div>
+        )}
         <div className="space-y-1.5 mb-6">
           <Label htmlFor="danger-confirm-input">{promptLabel}</Label>
           <Input

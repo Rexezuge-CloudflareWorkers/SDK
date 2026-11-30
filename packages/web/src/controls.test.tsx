@@ -117,6 +117,24 @@ describe('TypeToConfirmModal', () => {
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
   });
 
+  it('renders an optional cost slot above the confirmation input, without affecting arming', () => {
+    render(<TypeToConfirmModal {...props} cost={<strong>3 volumes and 120 GB</strong>} onConfirm={() => {}} onCancel={() => {}} />);
+    const cost = screen.getByText('3 volumes and 120 GB');
+    const input = screen.getByRole('textbox');
+    // The cost precedes the input in the document.
+    expect(cost.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'prod' } });
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+  });
+
+  it('renders no cost wrapper when the slot is omitted or empty', () => {
+    const { rerender } = render(<TypeToConfirmModal {...props} onConfirm={() => {}} onCancel={() => {}} />);
+    expect(screen.queryByTestId('type-to-confirm-cost')).toBeNull();
+    rerender(<TypeToConfirmModal {...props} cost={null} onConfirm={() => {}} onCancel={() => {}} />);
+    expect(screen.queryByTestId('type-to-confirm-cost')).toBeNull();
+  });
+
   it('trims the input, since that is invisible to the operator', () => {
     render(<TypeToConfirmModal {...props} onConfirm={() => {}} onCancel={() => {}} />);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '  prod  ' } });
