@@ -13,10 +13,10 @@ async function gzip(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-function request(body: BodyInit | null, encoding?: string): Request {
+function request(body: BodyInit | Uint8Array | null, encoding?: string): Request {
   return new Request('http://localhost/x', {
     method: 'POST',
-    body,
+    body: body as BodyInit | null,
     headers: encoding === undefined ? {} : { 'Content-Encoding': encoding },
     duplex: 'half',
   } as RequestInit);
@@ -176,5 +176,41 @@ describe('readRequestBody', () => {
 
   it.each([0, -1, 1.5, Number.NaN, '5'])('refuses maxBytes %s', async (maxBytes) => {
     expect(await rejection(readRequestBody(request('x'), { maxBytes: maxBytes as number }))).toBeInstanceOf(TypeError);
+  });
+
+  it('releases the source when a gzip stream is cancelled mid-way', async () => {
+    const noise = new Uint8Array(256 * 1024);
+    for (let offset = 0; offset < noise.length; offset += 65_536) crypto.getRandomValues(noise.subarray(offset, offset + 65_536));
+    const packed = await gzip(noise); // incompressible, so the source is still being read when we cancel
+    let cancelled = false;
+    let index = 0;
+    const source = new ReadableStream<Uint8Array>(
+      {
+        pull(controller): void {
+          const part = packed.slice(index, index + 1024);
+          index += 1024;
+          if (part.byteLength === 0) controller.close();
+          else controller.enqueue(part);
+        },
+        cancel(): void {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const reader = (await requestBodyStream(request(source, 'gzip'), { maxBytes: 10 * 1024 * 1024 })).getReader();
+    await reader.read();
+    await reader.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(cancelled).toBe(true);
+  });
+
+  it('passes a plain source failure of an identity body through', async () => {
+    const failing = new ReadableStream<Uint8Array>({
+      pull(controller): void {
+        controller.error(new TypeError('network reset'));
+      },
+    });
+    expect(await rejection(readRequestBody(request(failing), { maxBytes: 100 }))).toBeInstanceOf(TypeError);
   });
 });

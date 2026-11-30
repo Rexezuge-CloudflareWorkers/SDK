@@ -6,8 +6,8 @@ import type { ApiAppOptions } from './createApiApp.ts';
 
 const silent = { debug: (): void => {}, info: (): void => {}, warn: (): void => {}, error: (): void => {} };
 
-function app(contentType: NonNullable<ApiAppOptions['hardening']>['contentType'], maxBodyBytes = 64): ReturnType<typeof createApiApp> {
-  return createApiApp({
+function app(contentType: NonNullable<ApiAppOptions<object>['hardening']>['contentType'], maxBodyBytes = 64): ReturnType<typeof createApiApp<object>> {
+  return createApiApp<object>({
     logger: () => silent,
     docs: false,
     hardening: { maxBodyBytes, contentType: { paths: ['/dav/*', '/api/*'], ...contentType }, origin: { allowMissingOrigin: true } },
@@ -63,7 +63,7 @@ describe("hardening.contentType.allowByPath: allow 'any'", () => {
         response: z.object({ ok: z.boolean() }),
       }),
     });
-    const a = createApiApp({
+    const a = createApiApp<object>({
       logger: () => silent,
       docs: false,
       hardening: { contentType: { allowByPath: rules }, origin: { allowMissingOrigin: true } },

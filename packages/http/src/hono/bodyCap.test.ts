@@ -47,8 +47,8 @@ function post(path: string, body: ReadableStream<Uint8Array>): Request {
   } as RequestInit);
 }
 
-function build(maxBytes: number, routes: ApiAppOptions['routes'], extra: ApiAppOptions = {}): ReturnType<typeof createApiApp> {
-  return createApiApp({
+function build(maxBytes: number, routes: ApiAppOptions<object>['routes'], extra: ApiAppOptions<object> = {}): ReturnType<typeof createApiApp<object>> {
+  return createApiApp<object>({
     logger: () => silent,
     docs: false,
     hardening: { maxBodyBytes: maxBytes, contentType: { allowByPath: [{ match: '/up/*', allow: ['application/octet-stream'] }] } },
@@ -182,5 +182,18 @@ describe('the body cap streams', () => {
     } as RequestInit);
     expect((await app.fetch(request)).status).toBe(413);
     expect(src.state.pulls).toBe(0);
+  });
+
+  it('propagates a handler cancel of the counted body to the source', async () => {
+    const src = source(40);
+    const app = build(2 * 1024 * 1024, (a) =>
+      a.post('/up/file', async (c) => {
+        await c.req.raw.body?.cancel();
+        return c.json({ ok: true });
+      }),
+    );
+    expect((await app.request(post('/up/file', src.body))).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(src.state.cancelled).toBe(true);
   });
 });

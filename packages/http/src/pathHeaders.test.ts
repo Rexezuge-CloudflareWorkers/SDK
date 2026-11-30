@@ -7,8 +7,8 @@ import type { SecurityHeaderPathRule } from './pathHeaders.ts';
 const silent = { debug: (): void => {}, info: (): void => {}, warn: (): void => {}, error: (): void => {} };
 const SHARE_CSP = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-function app(paths: readonly SecurityHeaderPathRule[], extra: ApiAppOptions = {}): ReturnType<typeof createApiApp> {
-  return createApiApp({
+function app(paths: readonly SecurityHeaderPathRule[], extra: ApiAppOptions<object> = {}): ReturnType<typeof createApiApp<object>> {
+  return createApiApp<object>({
     logger: () => silent,
     docs: false,
     securityHeaders: { paths },
