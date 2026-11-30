@@ -42,6 +42,18 @@
  * config is missing, because a step reporting "Secret initialization complete"
  * having created nothing is worse than a named error.
  *
+ * ### Secrets the operator supplies
+ *
+ * Some secrets have no generator because the value exists outside the account (a Telegram bot token). The manifest
+ * declares them: `features.secrets: { "telegram-bot-token": { "source": "external", "env": "TG_BOT_TOKEN" } }`. When
+ * the store lacks the secret, its value is read from that environment variable and created like any other; when the
+ * variable is unset or empty the step fails naming the **variable** (never its value). In CD the value comes from
+ * the `EXTERNAL_SECRETS_JSON` map (variable name to value) that `worker-cd.yml` hands to this step only: only the
+ * declared names are ever read from it, nothing in it is exported into the environment, and neither it nor the declared
+ * variables reach the `wrangler` child processes. The value travels on stdin and is never printed, logged or put in an
+ * error message (a malformed map is reported without quoting it). An existing secret is untouched, so the variable is
+ * only needed on the first deploy.
+ *
  * A config that declares **no** `secrets_store_secrets` entries is a different
  * case: the repo simply has no Secrets Store bindings, which is normal — a fresh
  * `create-worker` scaffold is one. CD runs this step unconditionally, so treating
@@ -57,6 +69,7 @@ import { isEntrypoint } from './lib/entrypoint.ts';
 import { fail } from './lib/github-actions.ts';
 import { isEmptySecretsStoreListing, parseWranglerNames } from './lib/wrangler-table.ts';
 import { loadManifest } from '../manifest.ts';
+import type { ManifestSecret } from '../manifest.ts';
 import { configPath, withWranglerPaths, type WranglerConfig } from './wrangler-config/types.ts';
 
 /**
@@ -129,6 +142,60 @@ function canProvisionSecret(secretName: string): boolean {
 }
 
 /**
+The pass-through of externally supplied values: a JSON map from environment variable name to value.
+*/
+const EXTERNAL_SECRETS_ENV = 'EXTERNAL_SECRETS_JSON';
+
+/**
+ * The environment the `wrangler` children get: ours, minus the external-secret carriers, so a value meant for this
+ * script cannot leak into a subprocess that never needs it.
+ */
+function childEnvironment(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env[EXTERNAL_SECRETS_ENV];
+  for (const secret of Object.values(declaredSecrets)) delete env[secret.env];
+  return env;
+}
+
+/**
+The manifest's external secrets for the run in progress (read once by `main`).
+*/
+let declaredSecrets: Readonly<Record<string, ManifestSecret>> = {};
+
+/**
+ * Read the `EXTERNAL_SECRETS_JSON` map. Absent or empty is "none supplied"; anything that is not a JSON object of
+ * strings fails with a static message, because the parser's own message quotes the input.
+ */
+function readExternalMap(raw: string | undefined): Readonly<Record<string, string>> {
+  if (raw === undefined || raw.trim() === '') return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${EXTERNAL_SECRETS_ENV} is not valid JSON; expected an object mapping variable names to values.`);
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${EXTERNAL_SECRETS_ENV} must be a JSON object mapping variable names to values.`);
+  }
+  return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+}
+
+/**
+ * The value of an external secret: its declared variable in the environment, else its entry in the
+ * `EXTERNAL_SECRETS_JSON` map. Throws, naming the variable only, when neither holds a non-empty value.
+ */
+function externalValue(secretName: string, secret: ManifestSecret, map: Readonly<Record<string, string>>): string {
+  const direct = process.env[secret.env];
+  if (direct !== undefined && direct !== '') return direct;
+  const mapped = Object.hasOwn(map, secret.env) ? map[secret.env] : undefined;
+  if (mapped !== undefined && mapped !== '') return mapped;
+  throw new Error(
+    `External secret "${secretName}" is not in the Secrets Store and ${secret.env} is not set or is empty. ` +
+      `Set ${secret.env} (in CD: add "${secret.env}" to the ${EXTERNAL_SECRETS_ENV} repository secret) for the first deploy.`,
+  );
+}
+
+/**
  * Runs a wrangler subcommand, optionally feeding `input` on stdin.
  *
  * Arguments are passed as an argv array rather than interpolated into a shell
@@ -138,6 +205,7 @@ function wrangler(args: readonly string[], input?: string): string {
   try {
     // eslint-disable-next-line sonarjs/no-os-command-from-path
     return execFileSync('pnpm', ['exec', 'wrangler', ...args], {
+      env: childEnvironment(),
       encoding: 'utf8',
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       ...(input !== undefined && { input }),
@@ -172,6 +240,10 @@ One secret to create, as the plan names it.
 interface PlannedSecret {
   storeId: string;
   secretName: string;
+  /**
+  Present for an operator-supplied secret: where its value comes from.
+  */
+  external?: ManifestSecret;
 }
 
 /**
@@ -193,10 +265,14 @@ function planSecrets(config: WranglerConfig): PlannedSecret[] {
           'store_id is normally filled in by scripts/prepare-wrangler-config.ts.',
       );
     }
-    if (!canProvisionSecret(secretName)) {
-      throw new Error(`No generator for secret "${secretName}" (binding "${label}").`);
+    const external = Object.hasOwn(declaredSecrets, secretName) ? declaredSecrets[secretName] : undefined;
+    if (external === undefined && !canProvisionSecret(secretName)) {
+      throw new Error(
+        `No generator for secret "${secretName}" (binding "${label}"). If the operator supplies its value, declare it ` +
+          `in the manifest: features.secrets.${secretName} = { "source": "external", "env": "<VARIABLE>" }.`,
+      );
     }
-    plan.push({ storeId, secretName });
+    plan.push({ storeId, secretName, ...(external !== undefined && { external }) });
   }
   return plan;
 }
@@ -241,7 +317,9 @@ function createSecret(storeId: string, secretName: string, secretValue: string):
 export async function main(): Promise<void> {
   console.log('Initializing Cloudflare secrets...');
   // One pass per manifest worker (`features.workers`), or the one default config.
-  const workers = loadManifest(process.cwd())?.features?.workers ?? [{}];
+  const features = loadManifest(process.cwd())?.features;
+  declaredSecrets = features?.secrets ?? {};
+  const workers = features?.workers ?? [{}];
   let planned = 0;
   for (const worker of workers) planned += await withWranglerPaths(worker, initializeOne);
   if (planned === 0) {
@@ -262,8 +340,9 @@ async function initializeOne(): Promise<number> {
   const plan = planSecrets(config);
 
   const listedByStore = new Map<string, Set<string> | undefined>();
+  const externalMap = plan.some((entry) => entry.external !== undefined) ? readExternalMap(process.env[EXTERNAL_SECRETS_ENV]) : {};
 
-  for (const { storeId, secretName } of plan) {
+  for (const { storeId, secretName, external } of plan) {
     if (!listedByStore.has(storeId)) {
       listedByStore.set(storeId, listSecretNames(storeId));
     }
@@ -277,7 +356,11 @@ async function initializeOne(): Promise<number> {
       console.log(`Secret ${secretName} already exists; leaving it untouched.`);
       continue;
     }
-    createSecret(storeId, secretName, await generatorFor(secretName)());
+    createSecret(
+      storeId,
+      secretName,
+      external === undefined ? await generatorFor(secretName)() : externalValue(secretName, external, externalMap),
+    );
     existing.add(secretName);
   }
   return plan.length;

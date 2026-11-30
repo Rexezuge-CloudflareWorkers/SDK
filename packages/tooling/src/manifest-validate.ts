@@ -132,11 +132,37 @@ function checkWorkers(c: Check, value: unknown): void {
   });
 }
 
+const SECRET_NAME_RE = /^[a-z0-9][\w-]{0,127}$/i;
+const SECRET_ENV_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+/**
+Names the runner, the toolchain or the kit itself own: an external secret may not be mapped onto one.
+*/
+const RESERVED_ENV = /^(?:CLOUDFLARE_|GITHUB_|RUNNER_|NODE_|NPM_|PNPM_|LD_|WRANGLER_|EXTERNAL_SECRETS_JSON$|PATH$|HOME$|SHELL$|CI$)/;
+
+function checkSecrets(c: Check, value: unknown): void {
+  const secrets = c.obj('features.secrets', value);
+  if (!secrets) return;
+  const envs = new Set<string>();
+  for (const [name, entry] of Object.entries(secrets)) {
+    const at = `features.secrets.${name}`;
+    if (!SECRET_NAME_RE.test(name)) c.fail(at, 'the secret name must be letters, digits, hyphens or underscores');
+    const secret = c.obj(at, entry);
+    if (!secret) continue;
+    c.keys(at, secret, ['source', 'env']);
+    if (secret.source !== 'external') c.fail(`${at}.source`, "must be 'external'");
+    if (!c.str(`${at}.env`, secret.env, SECRET_ENV_RE, 'an UPPER_SNAKE environment variable name')) continue;
+    if (RESERVED_ENV.test(secret.env)) c.fail(`${at}.env`, `${secret.env} is reserved by the runner or the kit`);
+    if (envs.has(secret.env)) c.fail(`${at}.env`, `${secret.env} is already the source of another secret`);
+    envs.add(secret.env);
+  }
+}
+
 function checkFeatures(c: Check, value: unknown): void {
   const features = c.obj('features', value);
   if (!features) return;
   c.keys('features', features, [
     'd1',
+    'secrets',
     'kv',
     'workers',
     'web',
@@ -162,6 +188,7 @@ function checkFeatures(c: Check, value: unknown): void {
       if (d1.migrationsDir !== undefined) c.str('features.d1.migrationsDir', d1.migrationsDir);
     }
   }
+  if (features.secrets !== undefined) checkSecrets(c, features.secrets);
   if (features.kv !== undefined) checkKv(c, features.kv);
   if (features.workers !== undefined) checkWorkers(c, features.workers);
   if (features.web !== undefined) {

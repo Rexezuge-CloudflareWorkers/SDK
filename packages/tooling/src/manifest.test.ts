@@ -37,6 +37,21 @@ describe('validateManifest', () => {
     expect(workers([{ template: 'a.jsonc' }, { template: 'b.jsonc' }])).toEqual([expect.stringContaining('written by another worker')]);
   });
 
+  it('validates features.secrets', () => {
+    const secrets = (value: unknown): string[] => errorsOf({ ...MINIMAL, features: { secrets: value } });
+    const tg = { source: 'external', env: 'TG_BOT_TOKEN' };
+    expect(secrets({ 'telegram-bot-token': tg })).toEqual([]);
+    expect(secrets({ 'telegram-bot-token': { ...tg, source: 'generated' } })).toEqual([expect.stringContaining("must be 'external'")]);
+    expect(secrets({ 'telegram-bot-token': { source: 'external' } })).toEqual([expect.stringContaining('.env')]);
+    expect(secrets({ 'telegram-bot-token': { ...tg, extra: 1 } })).toEqual([expect.stringContaining('unknown key')]);
+    expect(secrets({ 'bad name': tg })).toEqual([expect.stringContaining('secret name')]);
+    expect(secrets({ a: { ...tg, env: 'lower' } })).toEqual([expect.stringContaining('UPPER_SNAKE')]);
+    for (const reserved of ['CLOUDFLARE_API_TOKEN', 'GITHUB_TOKEN', 'NODE_OPTIONS', 'PATH', 'EXTERNAL_SECRETS_JSON']) {
+      expect(secrets({ a: { ...tg, env: reserved } })).toEqual([expect.stringContaining('reserved')]);
+    }
+    expect(secrets({ a: tg, b: tg })).toEqual([expect.stringContaining('already the source')]);
+  });
+
   it('accepts the minimal manifest and a full one', () => {
     expect(validateManifest(MINIMAL).ok).toBe(true);
     const full = {
