@@ -436,7 +436,7 @@ plus the pure rule functions (`checkGodFiles`, `verifyMigrations`, `verifySpaShe
 
 | Script                       | What it does                                                                                   | Usage                                                                          |
 | ---------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `check-god-files.ts`         | 300-line warn / 400-line critical guard, warn-only by default, with an allowlist               | `--root <dir>` `--allowlist <file>` `--soft 300` `--hard 400` `--fail-on-hard` |
+| `check-god-files.ts`         | 300-line warn / 400-line critical guard, warn-only by default, with an allowlist               | `--root <dir>` `--allowlist <file>` `--soft 300` `--hard 400` `--fail-on-hard` `--ratchet` / `--update` |
 | `ensure-spa-shell-stub.ts`   | writes the empty `spa-shell.ts` stub when absent; never overwrites                             | `[repo-root]`                                                                  |
 | `verify-spa-shell.ts`        | rejects a missing, stubbed, or half-refreshed SPA shell                                        | `[repo-root]`                                                                  |
 | `validate-locales.ts`        | two-way key parity, empty values, `{{placeholder}}` parity, base-locale bundle                 | `[locales-dir]`                                                                |
@@ -460,6 +460,17 @@ Durable-DAV's own notes record ten files just over 300 with a hard limit that ha
 never fired. `scripts/god-files.allowlist.json` (a JSON array of repo-relative
 paths, or `dir/` prefixes) records the known offenders so the report names only
 what is new.
+
+The allowlist is a **ratchet**: an entry may also be `{ "file": "src/big.ts", "lines": 412 }`,
+the most lines that file may have. A counted file that grows past its record **fails the
+run** (also in warn-only mode); one that shrank is reported `SHRUNK`, and one now under the
+soft limit `REMOVABLE`. A plain path has no record yet (`UNRATCHETED`, never failing), so a
+repo migrates by running `--ratchet` once, which records the current size of every plain
+entry. `--ratchet` (alias `--update`) rewrites the file so it only ever goes **down**: it
+records a missing count, lowers a shrunk one, drops a file under the soft limit or gone, and
+never raises a count or adds an entry (raising is a hand-edited, reviewed diff). Directory
+prefixes pass through unratcheted. The rules are in `god-files-ratchet.ts`; `rexezuge doctor`
+does not read the allowlist, so it needs no change.
 
 **`verify-migrations.ts` / `migrations-lock.ts`** exist because D1 records which
 migrations it applied but not what they contained, so editing an applied migration

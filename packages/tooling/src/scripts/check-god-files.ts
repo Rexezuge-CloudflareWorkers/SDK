@@ -52,6 +52,11 @@ import { fail } from './lib/github-actions.ts';
 import { isEntrypoint } from './lib/entrypoint.ts';
 import { isSet, parseFlags, splitPositional, valueOf } from './lib/cli-args.ts';
 import { loadManifest } from '../manifest.ts';
+import { entryPath, evaluateRatchet, ratchetLines, readAllowlistEntries, updateAllowlist } from './god-files-ratchet.ts';
+import type { AllowlistEntry, RatchetReport } from './god-files-ratchet.ts';
+
+export type { AllowlistEntry, RatchetReport } from './god-files-ratchet.ts';
+export { readAllowlistEntries, writeAllowlistEntries } from './god-files-ratchet.ts';
 
 /**
  * A file past a size the guard reports on.
@@ -98,6 +103,15 @@ export interface GodFileReport {
   The message to print, either way.
   */
   readonly reported: string;
+  /**
+   * The allowlist ratchet: counted entries that grew (these fail the run), shrank or became removable, plain entries
+   * awaiting a first count, and stale ones. See `god-files-ratchet.ts`.
+   */
+  readonly ratchet: RatchetReport;
+  /**
+  The size of every scanned file, for `--ratchet` to write from.
+  */
+  readonly measured: ReadonlyMap<string, number>;
 }
 
 /**
@@ -110,10 +124,10 @@ export interface GodFileOptions {
   readonly root: string;
   /**
    * Repo-relative paths (or directory prefixes ending in `/`) exempt from the
-   * report. Defaults to `god-files.allowlist.json` beside the caller's script
-   * when that file exists — see `readAllowlist`.
+   * report, as plain strings or `{ file, lines }` records. A record is a ceiling: the file may shrink but not grow
+   * past it (the run fails). See `readAllowlistEntries` and `god-files-ratchet.ts`.
    */
-  readonly allowlist?: readonly string[];
+  readonly allowlist?: readonly AllowlistEntry[];
   /**
   Soft limit, past which a file is reported as `warn`.
   */
@@ -244,14 +258,17 @@ export function walk(root: string): string[] {
 export function checkGodFiles(options: GodFileOptions): GodFileReport {
   const soft = options.soft ?? SOFT_LIMIT;
   const hard = options.hard ?? HARD_LIMIT;
-  const allowlist = options.allowlist ?? [];
+  const entries = options.allowlist ?? [];
+  const allowlist = entries.map(entryPath);
 
   const scanned = walk(options.root).filter((rel) => !shouldSkip(rel));
   const findings: GodFileFinding[] = [];
   const allowlisted: GodFileFinding[] = [];
 
+  const measured = new Map<string, number>();
   for (const rel of scanned) {
     const lines = readFileSync(path.join(options.root, rel), 'utf8').split('\n').length;
+    measured.set(rel, lines);
     if (lines <= soft) continue;
     const finding: GodFileFinding = { file: rel, lines, level: lines > hard ? 'critical' : 'warn' };
     if (isAllowlisted(rel, allowlist)) {
@@ -265,13 +282,18 @@ export function checkGodFiles(options: GodFileOptions): GodFileReport {
   allowlisted.sort((left, right) => right.lines - left.lines);
 
   const critical = findings.filter((finding) => finding.level === 'critical');
-  const passed = options.failOnHard !== true || critical.length === 0;
+  const ratchet = evaluateRatchet(entries, measured, soft);
+  const hardPassed = options.failOnHard !== true || critical.length === 0;
+  const passed = hardPassed && ratchet.grown.length === 0;
 
-  const reported = passed
-    ? `God-file check passed (${scanned.length} files, ${findings.length} over soft limit ${soft}, ${allowlisted.length} allowlisted).`
-    : `God-file check failed: ${critical.length} file(s) exceed ${hard} LOC. Split them, or add them to the allowlist in the same commit that grows them.`;
+  let reported = `God-file check passed (${scanned.length} files, ${findings.length} over soft limit ${soft}, ${allowlisted.length} allowlisted).`;
+  if (!hardPassed) {
+    reported = `God-file check failed: ${critical.length} file(s) exceed ${hard} LOC. Split them, or add them to the allowlist in the same commit that grows them.`;
+  } else if (ratchet.grown.length > 0) {
+    reported = `God-file check failed: ${ratchet.grown.length} allowlisted file(s) grew past their recorded size. Split them; the record only goes down.`;
+  }
 
-  return { findings, allowlisted, scanned: scanned.length, passed, reported };
+  return { findings, allowlisted, scanned: scanned.length, passed, reported, ratchet, measured };
 }
 
 /**
@@ -286,22 +308,7 @@ export function checkGodFiles(options: GodFileOptions): GodFileReport {
  * is empty" silently un-reports every known offender.
  */
 export function readAllowlist(file: string): string[] {
-  let raw: string;
-  try {
-    raw = readFileSync(file, 'utf8');
-  } catch {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (error: unknown) {
-    throw new Error(`${file} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
-  }
-  if (!Array.isArray(parsed) || parsed.some((entry) => typeof entry !== 'string')) {
-    throw new Error(`${file} must be a JSON array of repo-relative path strings.`);
-  }
-  return parsed as string[];
+  return readAllowlistEntries(file).map(entryPath);
 }
 
 /**
@@ -323,23 +330,32 @@ export function checkGodFilesCli(argv: readonly string[] = process.argv.slice(2)
   const { positional, rest } = splitPositional(argv, ['root', 'allowlist']);
   const flags = parseFlags(rest, {
     value: ['root', 'allowlist'],
-    boolean: ['fail-on-hard'],
+    boolean: ['fail-on-hard', 'ratchet', 'update'],
   });
   const root = valueOf(flags, 'root') ?? positional[0] ?? '.';
   const allowlistPath = valueOf(flags, 'allowlist') ?? path.join(root, 'scripts/god-files.allowlist.json');
+  const limits = loadManifest(root)?.quality?.godFiles;
   const report = checkGodFiles({
     root,
-    allowlist: readAllowlist(allowlistPath),
+    allowlist: readAllowlistEntries(allowlistPath),
     // A manifest may only lower the family limits (the validator refuses more).
-    ...loadManifest(root)?.quality?.godFiles,
+    ...limits,
     failOnHard: isSet(flags, 'fail-on-hard'),
   });
+  const ratcheting = isSet(flags, 'ratchet') || isSet(flags, 'update');
+  if (ratcheting && updateAllowlist(allowlistPath, report.measured, limits?.soft ?? SOFT_LIMIT)) {
+    console.log(`Allowlist ratcheted: ${allowlistPath}`);
+  }
   console.log(report.reported);
   for (const finding of report.findings) {
     console.log(`${finding.level === 'critical' ? 'CRITICAL' : 'WARN'} ${finding.lines} ${finding.file}`);
   }
   for (const finding of report.allowlisted) {
     console.log(`ALLOWLISTED ${finding.lines} ${finding.file}`);
+  }
+  // After a write the lowering notes are resolved; only a grown file (which a write never raises) is still news.
+  for (const line of ratchetLines(ratcheting ? { ...report.ratchet, shrunk: [], removable: [], stale: [], unratcheted: [] } : report.ratchet)) {
+    console.log(line);
   }
   if (!report.passed) {
     fail(`God-file check failed: run with --root ${root} to see the report.`);

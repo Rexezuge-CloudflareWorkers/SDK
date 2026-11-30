@@ -178,6 +178,32 @@ describe('rexezuge command line', () => {
     expect((await invoke(['god-files', 'extra', '--cwd', root])).code).toBe(1);
   });
 
+  it('god-files --ratchet migrates a plain allowlist, then fails a listed file that grows', async () => {
+    const lines = (count: number): string => Array.from({ length: count }, (_, index) => `const a${index} = ${index};`).join('\n');
+    const root = makeRepo({ 'src/big.ts': lines(350), 'src/shrunk.ts': lines(320) });
+    writeFileSync(path.join(root, 'allow.json'), JSON.stringify(['src/big.ts', 'src/shrunk.ts']));
+    const migrated = await invoke(['god-files', '--ratchet', '--allowlist', 'allow.json', '--cwd', root]);
+    expect(migrated.code).toBe(0);
+    expect(migrated.out).toContain('Allowlist ratcheted');
+    const file = path.join(root, 'allow.json');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toStrictEqual([
+      { file: 'src/big.ts', lines: 350 },
+      { file: 'src/shrunk.ts', lines: 320 },
+    ]);
+    // Grow one, shrink the other under the soft limit.
+    writeFileSync(path.join(root, 'src/big.ts'), lines(360));
+    writeFileSync(path.join(root, 'src/shrunk.ts'), lines(10));
+    const grown = await invoke(['god-files', '--allowlist', 'allow.json', '--cwd', root]);
+    expect(grown.code).toBe(1);
+    expect(grown.out).toContain('GROWN 360 > 350 src/big.ts');
+    expect(grown.out).toContain('REMOVABLE src/shrunk.ts');
+    // `--update` drops the removable entry but never raises the grown file's record.
+    const updated = await invoke(['god-files', '--update', '--allowlist', 'allow.json', '--json', '--cwd', root]);
+    expect(updated.code).toBe(1);
+    expect(JSON.parse(updated.out).ratchet.updated).toBe(true);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toStrictEqual([{ file: 'src/big.ts', lines: 350 }]);
+  });
+
   it('locales validate checks bundle parity and reports as JSON', async () => {
     const root = makeRepo({
       'apps/web/src/locales/en/translation.json': JSON.stringify({ a: 'One', b: 'Two {{x}}' }),
