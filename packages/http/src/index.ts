@@ -51,9 +51,11 @@ import {
 export { clientIp, MAX_BUCKETS, rateLimit } from './rateLimit.ts';
 export type { RateLimitContext, RateLimitHandler, RateLimitOptions } from './rateLimit.ts';
 
+export { assertCorpPathsAreNotSensitive } from './corp.ts';
+export type { CrossOriginResourcePolicyOptions, CrossOriginResourcePolicyValue } from './corp.ts';
+
 export {
   applySecurityHeaders,
-  assertCorpPathsAreNotSensitive,
   buildContentSecurityPolicy,
   inlineScriptHashes,
   securityHeaders,
@@ -66,14 +68,7 @@ export {
 } from './securityHeaders.ts';
 export { ERROR_DOCUMENT_TYPES, ErrorDocument, errorDocument, escapeXml } from './errorDocument.ts';
 export type { ErrorDocumentType } from './errorDocument.ts';
-export type {
-  CrossOriginResourcePolicyOptions,
-  CrossOriginResourcePolicyValue,
-  HeaderContext,
-  PathMatcher,
-  SecurityHeadersOptions,
-  SensitivePath,
-} from './securityHeaders.ts';
+export type { HeaderContext, PathMatcher, SecurityHeadersOptions, SensitivePath } from './securityHeaders.ts';
 
 export { AccessAuthError, authenticateAccess, identityFromBinding, verifyAccessJwt } from './accessAuth.ts';
 export type { AccessAuthOptions, AccessBinding, AccessIdentity, AccessJwtVerifier } from './accessAuth.ts';

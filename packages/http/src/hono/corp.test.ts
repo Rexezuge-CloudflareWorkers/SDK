@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApiApp } from './createApiApp.ts';
-import { applySecurityHeaders, assertCorpPathsAreNotSensitive, securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
+import { assertCorpPathsAreNotSensitive } from '../corp.ts';
+import { applySecurityHeaders, securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
 import type { HeaderContext, SecurityHeadersOptions } from '../securityHeaders.ts';
 
 const silent = { debug: (): void => {}, info: (): void => {}, warn: (): void => {}, error: (): void => {} };

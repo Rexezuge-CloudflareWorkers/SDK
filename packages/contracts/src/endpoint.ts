@@ -35,6 +35,8 @@
 import type * as z from 'zod';
 import { pathParamNames } from './path.ts';
 import type { PathParamNames, PathValue } from './path.ts';
+import { checkMultipart, freezeMultipart, isMultipartBody } from './multipart.ts';
+import type { MultipartBody, MultipartInput } from './multipart.ts';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -66,39 +68,6 @@ interface TextResponse {
   The media type, any `text/*`. Defaults to `text/plain`.
   */
   readonly mediaType?: `text/${string}`;
-}
-
-/**
- * One file part of a {@link MultipartBody}. Both limits are closed: a part over `maxBytes` is `413`, a part whose
- * media type is not listed is `415`.
- */
-interface MultipartFile {
-  /**
-  The most bytes this part may carry (a positive safe integer). Enforced on top of the app's body cap.
-  */
-  readonly maxBytes: number;
-  /**
-   * The accepted media types, exact and lower-case (`'image/png'`; no wildcards, no parameters). The part's declared
-   * type must be listed. For `image/png`, `image/jpeg`, `image/gif` and `image/webp` the leading bytes must also match
-   * that format's signature (a script labelled `image/png` is refused); any other type is checked by its declaration only.
-   */
-  readonly mediaTypes: readonly string[];
-  /**
-  Absent is a `400`. Defaults to required.
-  */
-  readonly optional?: boolean;
-}
-
-/**
- * A `multipart/form-data` body: text `fields` (validated by a zod object, whose inputs are strings) and named `files`.
- * The server refuses every part it does not declare (`400`), a repeated part (`400`) and a request whose
- * `Content-Type` is not `multipart/form-data` (`415`). The route is admitted by the content-type guard on its own
- * method and path only. The client passes a `FormData` through untouched.
- */
-interface MultipartBody {
-  readonly kind: 'multipart';
-  readonly fields?: z.ZodObject;
-  readonly files: Readonly<Record<string, MultipartFile>>;
 }
 
 /**
@@ -216,15 +185,6 @@ type EndpointServerInput<E extends EndpointDefinition> = Simplify<
 >;
 
 /**
-What a handler receives for a {@link MultipartBody}: the validated text `fields`, and each declared file (`undefined`
-only for an `optional` one that was not sent).
-*/
-type MultipartInput<M extends MultipartBody> = {
-  fields: M extends { fields: infer F extends z.ZodType } ? z.output<F> : Record<never, never>;
-  files: { [K in keyof M['files']]: M['files'][K] extends { optional: true } ? File | undefined : File };
-};
-
-/**
 What the client resolves to: the response schema's output, or `null` for a 204.
 */
 type EndpointOutput<E extends EndpointDefinition> = E extends { response: TextResponse }
@@ -267,41 +227,6 @@ The media type of a text response.
 */
 function textMediaType(response: TextResponse): string {
   return response.mediaType ?? 'text/plain';
-}
-
-/**
-Whether a body declaration is the multipart form (a zod schema has no `kind`).
-*/
-function isMultipartBody(body: EndpointDefinition['body']): body is MultipartBody {
-  return typeof body === 'object' && body !== null && (body as { kind?: unknown }).kind === 'multipart';
-}
-
-const PART_NAME = /^\w[\w.-]{0,63}$/;
-const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/;
-
-function checkMultipart(definition: EndpointDefinition, body: MultipartBody): void {
-  if (typeof body.files !== 'object' || body.files === null) fail(definition, 'multipart body needs a files map');
-  const fileNames = Object.keys(body.files);
-  if (fileNames.length === 0) fail(definition, 'multipart body must declare at least one file');
-  const fieldShape = body.fields === undefined ? undefined : (body.fields as { shape?: unknown }).shape;
-  if (body.fields !== undefined && (typeof fieldShape !== 'object' || fieldShape === null)) {
-    fail(definition, 'multipart fields must be a zod object schema');
-  }
-  const fieldNames = typeof fieldShape === 'object' && fieldShape !== null ? Object.keys(fieldShape) : [];
-  for (const name of [...fileNames, ...fieldNames]) {
-    if (!PART_NAME.test(name) || name === '__proto__') fail(definition, `multipart part name "${name}" must match ${String(PART_NAME)}`);
-  }
-  for (const name of fileNames) {
-    if (fieldNames.includes(name)) fail(definition, `multipart part "${name}" is both a field and a file`);
-    const file = body.files[name];
-    if (!Number.isSafeInteger(file.maxBytes) || file.maxBytes <= 0) fail(definition, `multipart file "${name}" needs a positive maxBytes`);
-    if (!Array.isArray(file.mediaTypes) || file.mediaTypes.length === 0) fail(definition, `multipart file "${name}" needs mediaTypes`);
-    for (const type of file.mediaTypes) {
-      if (typeof type !== 'string' || !MEDIA_TYPE.test(type)) {
-        fail(definition, `multipart file "${name}" mediaType must be an exact lower-case type/subtype, not ${String(type)}`);
-      }
-    }
-  }
 }
 
 /**
@@ -373,7 +298,7 @@ function defineEndpoint<const D extends EndpointDefinition>(definition: D & Requ
     fail(definition, `text response mediaType ${textMediaType(definition.response)} must be text/*`);
   }
   if (definition.method === 'GET' && definition.body !== undefined) fail(definition, 'a GET endpoint cannot declare a body');
-  if (isMultipartBody(definition.body)) checkMultipart(definition, definition.body);
+  if (isMultipartBody(definition.body)) checkMultipart(definition.body, (problem) => fail(definition, problem));
   let names: string[];
   try {
     names = pathParamNames(definition.path);
@@ -396,26 +321,13 @@ function defineEndpoint<const D extends EndpointDefinition>(definition: D & Requ
 }
 
 /**
-A frozen deep copy, so the limits cannot be patched after the backend registered the route.
-*/
-function freezeMultipart(body: MultipartBody): MultipartBody {
-  const files = Object.fromEntries(
-    Object.entries(body.files).map(([name, file]) => [
-      name,
-      Object.freeze({ ...file, mediaTypes: Object.freeze(file.mediaTypes.map((type) => type.toLowerCase())) }),
-    ]),
-  );
-  return Object.freeze({ ...body, files: Object.freeze(files) });
-}
-
-/**
 Whether `value` came from `defineEndpoint`.
 */
 function isEndpoint(value: unknown): value is Endpoint {
   return typeof value === 'object' && value !== null && DEFINED.has(value);
 }
 
-export { defineEndpoint, isEndpoint, isMultipartBody, isTextResponse, textMediaType };
+export { defineEndpoint, isEndpoint, isTextResponse, textMediaType };
 export type {
   AuthSurface,
   Endpoint,
@@ -427,9 +339,6 @@ export type {
   EndpointResult,
   EndpointServerInput,
   HttpMethod,
-  MultipartBody,
-  MultipartFile,
-  MultipartInput,
   SuccessStatus,
   TextResponse,
 };
