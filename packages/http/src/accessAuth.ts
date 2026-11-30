@@ -229,7 +229,9 @@ async function authenticateAccess(request: Request, binding: AccessBinding | und
  */
 async function identityFromBinding(binding: AccessBinding | undefined): Promise<string | null> {
   const logRejected = (error: unknown): void => {
-    console.debug('[accessAuth] the ACCESS binding getIdentity() rejected; treating it as no identity:', error);
+    // The class name only: a binding rejection can carry the identity token it was asked to read.
+    const name = error instanceof Error ? error.name : typeof error;
+    console.debug(`[accessAuth] the ACCESS binding getIdentity() rejected (${name}); treating it as no identity.`);
   };
   const identity = await binding?.getIdentity().catch(logRejected);
   if (identity?.emailVerified === false || identity?.email_verified === false) return null;

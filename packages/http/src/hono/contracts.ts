@@ -21,7 +21,8 @@
  * - The route is a `FamilyRoute`, so validation, result shaping and error
  *   mapping are the kit's `@final` `handle()`.
  * - **Fail-closed auth.** An `access`/`apiKey` endpoint answers `401` when no
- *   auth middleware set `AuthenticatedUserId`, so forgetting to mount
+ *   auth middleware set `AuthenticatedUserId` (an `apiKey` endpoint is also
+ *   satisfied by a key principal's `AuthenticatedKeyId`), so forgetting to mount
  *   `accessAuth` on a path does not publish an authenticated route.
  * - A trailing wildcard (`/:path*`, `/*`) registers as Hono's `:path{.+}` and arrives in `params`; a `{ kind: 'text' }`
  *   response documents `text/plain` (or its `mediaType`) and sends the handler's string with that content type.
@@ -80,11 +81,12 @@ function schemaFromEndpoint(endpoint: Endpoint, security: SecurityNames = DEFAUL
   if (endpoint.body !== undefined) request.body = contentJson(endpoint.body);
 
   const description = endpoint.summary ?? 'OK';
+  const code = String(endpoint.successStatus);
   let success: Record<string, ResponseConfig>;
-  if (endpoint.response === null) success = { '204': { description: 'No Content' } };
+  if (endpoint.response === null) success = { [code]: { description: 'No Content' } };
   else if (isTextResponse(endpoint.response)) {
-    success = { '200': { description, content: { [textMediaType(endpoint.response)]: { schema: { type: 'string' } } } } };
-  } else success = { '200': { description, ...contentJson(endpoint.response) } };
+    success = { [code]: { description, content: { [textMediaType(endpoint.response)]: { schema: { type: 'string' } } } } };
+  } else success = { [code]: { description, ...contentJson(endpoint.response) } };
   const errors = Object.assign(
     {},
     ...endpoint.errorResponses.map(({ status, description }) =>
@@ -121,7 +123,11 @@ function routeFromEndpoint<EP extends Endpoint, E extends object = object, V ext
     protected async handleRequest(input: ValidatedData<OpenAPIRouteSchema>, c: FamilyContext<E, V>): Promise<RouteResult<unknown>> {
       // Read loosely on purpose: the variable is typed as always present, and
       // this is the check that it really is.
-      if (authenticated && !(c.get('AuthenticatedUserId') as string | undefined)) throw new UnauthorizedError();
+      // An `apiKey` endpoint is also satisfied by a verified key with no user behind it (`AuthenticatedKeyId`, set only
+      // by `apiKeyAuth` after `verify` succeeded); an `access` endpoint always needs the user.
+      const principal =
+        (c.get('AuthenticatedUserId') as string | undefined) || (endpoint.auth === 'apiKey' ? c.get('AuthenticatedKeyId') : undefined);
+      if (authenticated && !principal) throw new UnauthorizedError();
       const validated = input as { params?: unknown; query?: unknown; body?: unknown };
       const slots: Record<string, unknown> = {};
       if (endpoint.params !== undefined) slots.params = validated.params;
@@ -133,7 +139,14 @@ function routeFromEndpoint<EP extends Endpoint, E extends object = object, V ext
       if (endpoint.response === null && !(result instanceof Response)) return null;
       // A text endpoint sends the string as its media type, not as a JSON string.
       if (isTextResponse(endpoint.response) && typeof result === 'string') {
-        return new Response(result, { headers: { 'Content-Type': `${textMediaType(endpoint.response)}; charset=UTF-8` } });
+        return new Response(result, {
+          status: endpoint.successStatus,
+          headers: { 'Content-Type': `${textMediaType(endpoint.response)}; charset=UTF-8` },
+        });
+      }
+      // `FamilyRoute` answers a JSON body with 200; a declared 201/202/203 is the contract's to apply.
+      if (endpoint.successStatus !== 200 && result !== null && !(result instanceof Response) && !isTextResponse(endpoint.response)) {
+        return Response.json(result, { status: endpoint.successStatus });
       }
       return result;
     }

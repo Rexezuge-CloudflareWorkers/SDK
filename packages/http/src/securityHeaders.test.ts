@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { applySecurityHeaders, securityHeaders, sensitivePaths } from './securityHeaders.ts';
+import {
+  applySecurityHeaders,
+  buildContentSecurityPolicy,
+  CONTENT_SECURITY_POLICY,
+  inlineScriptHashes,
+  securityHeaders,
+  sensitivePaths,
+} from './securityHeaders.ts';
 import type { HeaderContext } from './securityHeaders.ts';
 
 interface TestContext extends HeaderContext {
@@ -119,5 +126,63 @@ describe('securityHeaders middleware', () => {
     } as unknown as HeaderContext;
 
     await expect(securityHeaders(sensitivePaths('/user'))(broken, async () => {})).resolves.toBeUndefined();
+  });
+});
+
+describe('content security policy', () => {
+  const HASH = "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='";
+
+  it('defaults to script-src self with no inline script', () => {
+    expect(CONTENT_SECURITY_POLICY).toContain("script-src 'self';");
+    expect(CONTENT_SECURITY_POLICY).not.toMatch(/script-src[^;]*unsafe-inline/);
+    expect(CONTENT_SECURITY_POLICY).toContain("style-src 'self' 'unsafe-inline'");
+  });
+
+  it('adds validated hashes (quotes optional) and a nonce, nothing else', () => {
+    const policy = buildContentSecurityPolicy({ scriptHashes: [HASH, HASH.slice(1, -1)] }, 'abc==');
+    expect(policy).toContain(`script-src 'self' ${HASH} ${HASH} 'nonce-abc==';`);
+  });
+
+  it.each(["'unsafe-inline'", "'unsafe-eval'", 'https://cdn.example.com', "'strict-dynamic'", "'sha1-abc'", ''])(
+    'refuses %s as a script source',
+    (source) => {
+      expect(() => buildContentSecurityPolicy({ scriptHashes: [source] })).toThrow(TypeError);
+      expect(() => securityHeaders(sensitivePaths('/user'), { scriptHashes: [source] })).toThrow(TypeError);
+    },
+  );
+
+  it('strictStyles drops unsafe-inline from style-src', () => {
+    expect(buildContentSecurityPolicy({ strictStyles: true })).toContain("style-src 'self';");
+  });
+
+  it('hashes every inline script and skips external and empty ones', async () => {
+    const hashes = await inlineScriptHashes(
+      `<script src="/a.js"></script><script></script><script type="module">alert(1)</script><script>alert(1)</script><SCRIPT >b()</SCRIPT>`,
+    );
+    expect(hashes).toHaveLength(2);
+    expect(hashes[0]).toMatch(/^'sha256-[A-Za-z0-9+/]+=*'$/);
+    expect(await inlineScriptHashes('<p>none</p>')).toEqual([]);
+  });
+
+  it('recognises end tags the browser accepts, including attributes and whitespace', async () => {
+    const plain = await inlineScriptHashes('<script>a()</script>');
+    expect(await inlineScriptHashes('<script>a()</script\t\n bar>')).toEqual(plain);
+    expect(await inlineScriptHashes('<script>a()</script >')).toEqual(plain);
+  });
+
+  it('the middleware mints a fresh nonce per request, publishes it and applies it to HTML only', async () => {
+    const middleware = securityHeaders(sensitivePaths('/user'), { scriptNonce: true });
+    const run = async (contentType: string): Promise<{ csp: string | undefined; nonce: unknown }> => {
+      const c = context('https://x.test/', contentType);
+      const published: Record<string, unknown> = {};
+      c.set = (key, value) => void (published[key] = value);
+      await middleware(c, async () => {});
+      return { csp: c.applied['Content-Security-Policy'], nonce: published['cspNonce'] };
+    };
+    const a = await run('text/html');
+    const b = await run('text/html');
+    expect(a.csp).toContain(`'nonce-${String(a.nonce)}'`);
+    expect(a.nonce).not.toBe(b.nonce);
+    expect((await run('application/json')).csp).toBeUndefined();
   });
 });

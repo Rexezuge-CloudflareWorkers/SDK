@@ -19,10 +19,12 @@ export function spaShellCommand(args: readonly string[], io: Io): number {
     else io.out(result.created ? `created stub at ${file}` : `${file} already present, left untouched`);
     return 0;
   }
-  const { problems } = verifySpaShell({ root: cwd });
-  if (json) io.out(JSON.stringify({ ok: problems.length === 0, problems }, null, 2));
-  else if (problems.length === 0) io.out('SPA shell check passed.');
-  else {
+  const { problems, warnings } = verifySpaShell({ root: cwd });
+  if (json) io.out(JSON.stringify({ ok: problems.length === 0, problems, warnings }, null, 2));
+  else if (problems.length === 0) {
+    io.out('SPA shell check passed.');
+    for (const warning of warnings) io.out(`warning: ${warning}`);
+  } else {
     io.err('SPA shell check failed:');
     for (const problem of problems) io.err(`  - ${problem}`);
   }

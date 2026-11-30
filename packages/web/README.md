@@ -95,7 +95,7 @@ import { createContractClient } from '@rexezuge/web';
 import { itemsContract } from '@my-repo/contracts';
 
 export const api = createContractClient(itemsContract, { validateResponses: import.meta.env.DEV });
-const item = await api.getItem({ params: { id } }); // typed from the endpoint; a 204 endpoint resolves null
+const item = await api.getItem({ params: { id } }); // typed from the endpoint; a 204 endpoint resolves null, and a declared 201/202 resolves its body
 ```
 
 A typed layer over `createApiClient` (same errors, credentials, envelope decoding and bookmarks). Pass `fetchFn` and any `createApiClient` option, or an existing `apiClient` to share its transport (combining both throws). Each call takes `{ signal, headers }` as a second argument, so `useResource((signal) => api.listItems({}, { signal }), [])` aborts correctly. `validateResponses` (off by default) parses through the response schema and fails as `BadGatewayError` without quoting the body.

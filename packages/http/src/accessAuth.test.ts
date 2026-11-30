@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AccessAuthError, authenticateAccess, verifyAccessJwt } from './accessAuth.ts';
 import type { AccessBinding, AccessJwtVerifier } from './accessAuth.ts';
 
@@ -97,6 +97,19 @@ describe('authenticateAccess', () => {
       },
     };
     await expect(authenticateAccess(request(), binding, {})).rejects.toThrow(AccessAuthError);
+  });
+
+  it('logs only the class name of a rejected binding, never its message', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const binding: AccessBinding = {
+      getIdentity: async () => {
+        throw new TypeError('Bearer leaked-token');
+      },
+    };
+    await expect(authenticateAccess(request(), binding, {})).rejects.toThrow(AccessAuthError);
+    expect(JSON.stringify(debug.mock.calls)).toContain('TypeError');
+    expect(JSON.stringify(debug.mock.calls)).not.toContain('leaked-token');
+    debug.mockRestore();
   });
 
   it('ignores the spoofable Cf-Access-Authenticated-User-Email request header', async () => {

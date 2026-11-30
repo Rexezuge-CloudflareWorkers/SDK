@@ -28,9 +28,29 @@ The Swagger UI asset directory chanfana 3.4's `getSwaggerUI` loads from.
 const SWAGGER_UI_ASSET_SOURCE = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14/';
 
 /**
- * The strict HTML policy, plus the Swagger UI directory for scripts and styles.
- * `'unsafe-inline'` was already in the base policy: chanfana's page boots Swagger
- * UI from one inline script.
+ * The docs page policy: the strict one, plus the Swagger UI directory for scripts and styles, plus the
+ * `'sha256-…'` of each inline script the page itself carries (chanfana boots Swagger UI from one). Hashing
+ * the page the kit is about to send means `script-src` never needs `'unsafe-inline'`, here either.
+ */
+function docsContentSecurityPolicy(scriptHashes: readonly string[]): string {
+  return [
+    "default-src 'self'",
+    "img-src 'self' data:",
+    `style-src 'self' 'unsafe-inline' ${SWAGGER_UI_ASSET_SOURCE}`,
+    `script-src 'self' ${[...scriptHashes, SWAGGER_UI_ASSET_SOURCE].join(' ')}`,
+    "object-src 'none'",
+    "form-action 'self'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    'upgrade-insecure-requests',
+  ].join('; ');
+}
+
+/**
+ * The pre-1.19 docs policy, kept as a constant for anyone who imported it. **`createApiApp` no longer sends
+ * it**: it carried `script-src 'unsafe-inline'`; the page now gets {@link docsContentSecurityPolicy}.
+ *
+ * @deprecated Use the header `createApiApp` sets. Removed in 2.0.
  */
 const DOCS_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -54,4 +74,4 @@ function isDocsPath(pathname: string, docsUrl: string): boolean {
   return normalize(pathname) === normalize(docsUrl);
 }
 
-export { DOCS_CONTENT_SECURITY_POLICY, isDocsPath, SWAGGER_UI_ASSET_SOURCE };
+export { DOCS_CONTENT_SECURITY_POLICY, docsContentSecurityPolicy, isDocsPath, SWAGGER_UI_ASSET_SOURCE };

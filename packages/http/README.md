@@ -174,10 +174,43 @@ is a static message with `type`, `status`, `requestId`, `method`, the route patt
 for a `ServiceError`, its catalog `errorCode` — never the caught value, its message or its stack. An app that ships to a log sink it controls gets the raw error of
 every 5xx through `errors.reportUnhandled(error, { status, requestId, method, route })` (the open door; a sink that throws is swallowed).
 An unmatched path is the `404 NotFound` envelope. `/docs` and `/openapi.json` are
-served unless `docs: false`. The docs page, and only that path, gets
-`DOCS_CONTENT_SECURITY_POLICY`: the strict HTML policy plus the exact Swagger UI
-asset directory chanfana loads (`cdn.jsdelivr.net/npm/swagger-ui-dist@<version>/`).
+served unless `docs: false`. The docs page, and only that path, gets the strict HTML policy plus the exact
+Swagger UI asset directory chanfana loads (`cdn.jsdelivr.net/npm/swagger-ui-dist@<version>/`), with the page's one inline boot
+script admitted by its `'sha256-…'` hash (computed from the page about to be sent), not by `'unsafe-inline'`.
 That policy is closed. There is no option to widen the CSP for your own pages.
+
+### The default request logger redacts
+
+When `logger` is not given, `c.get('logger')` is a console logger prefixed with the request id whose every argument goes through
+the shared redactor (`createLogRedactor` from `@rexezuge/shared`, the core behind `@rexezuge/runtime`'s `redactingSink`): sensitive keys
+(`authorization`, `cookie`, `token`, `secret`, ...) and value patterns (`Bearer`, JWTs, AWS key ids, `sk-` keys) become `[REDACTED]`,
+cycles and size are capped and nothing throws. There is no raw mode; to use your own sink pass `logger`
+(`(env) => createLogger('api', 'Owner/Repo', env)` from `@rexezuge/runtime`, redacting by default).
+
+### Content-Security-Policy for the HTML shell
+
+The default HTML policy is `script-src 'self'`: **no inline script** (it used to carry `'unsafe-inline'`; see the
+changeset's behaviour changes). A Vite shell whose only script is `<script type="module" src="/assets/…">` needs nothing.
+A shell that does carry an inline script has two ways in, both through `createApiApp({ securityHeaders })` (or the
+`securityHeaders(isSensitive, options)` middleware):
+
+```ts
+import { inlineScriptHashes } from '@rexezuge/http';
+
+createApiApp<Env>({
+  // 1. A static inline script: hash the built shell once.
+  securityHeaders: { scriptHashes: await inlineScriptHashes(SPA_HTML) },
+  // 2. A dynamic one: a fresh 128-bit nonce per request, published as c.get('cspNonce') for your handler to stamp on <script nonce>.
+  // securityHeaders: { scriptNonce: true },
+});
+```
+
+Only `sha256/384/512` hashes are accepted (anything else throws at construction), and there is no option, here or anywhere,
+that re-enables `'unsafe-inline'`, `'unsafe-eval'`, a host or `'strict-dynamic'` for scripts. `style-src` keeps
+`'unsafe-inline'`: inline style cannot execute code, injected CSS has no outbound channel under `default-src 'self'`, and
+the SPA stack (Tailwind, component libraries that inject `<style>`) breaks without it. An app known to ship its CSS as
+files opts into `securityHeaders: { strictStyles: true }` for `style-src 'self'`. `rexezuge spa-shell verify` warns when
+the built shell carries an inline script.
 
 `FamilyVariables` is the typed context: `AuthenticatedUserEmailAddress`,
 `AuthenticatedUserId`, `requestId`, `logger`. Add your own with the second type
@@ -213,8 +246,10 @@ once when it is registered.
 ### Contracts: `registerContract` / `routeFromEndpoint`
 
 An endpoint from `@rexezuge/contracts` becomes a `FamilyRoute` whose chanfana
-schema is derived from it: request `params`/`query`/`body`, `200` with the
-response schema (or `204` for `response: null`), and every documented error as
+schema is derived from it: request `params`/`query`/`body`, the declared success
+status (`200` by default; `status: 201 | 202 | 203` is answered and documented, and
+the handler's JSON/text body is sent with it) with the response schema (or `204`
+for `response: null`, which never has a body), and every documented error as
 the `{Exception}` envelope via `errorResponses`. The SPA calls the same object
 through `@rexezuge/web`'s `createContractClient`.
 
@@ -237,7 +272,15 @@ createApiApp<Env>({
   **input**, `null`, or a `Response` of its own: the value itself or a promise of it
   (`MaybePromise`), so a handler with nothing to await need not be `async`.
 - **Fail-closed auth:** an `access`/`apiKey` endpoint answers `401` when no auth
-  middleware set `AuthenticatedUserId` on its path.
+  middleware set `AuthenticatedUserId` on its path. An `apiKey` endpoint is also satisfied by a verified key with no
+  user (`AuthenticatedKeyId`, from `apiKeyAuth`'s key principal); an `access` endpoint always needs the user.
+- **`E` and `V` reach the handlers.** `registerContract(app, …)` infers them from `app`. Prefer the second argument of
+  `routes`, which is the same function already bound to `createApiApp<E, V>`'s own type arguments:
+  `routes: (_app, { registerContract }) => registerContract(contract, handlers)`. The bound form cannot lose them.
+  The inferred form can: when chanfana's router type cannot resolve its `hono` import (chanfana does not declare `hono`
+  as a dependency, so an install that does not hoist it, such as a low-memory or `hoist=false` pnpm install, gets that),
+  `app` is `any`, `E` and `V` fall to `object` and `c.env` loses its bindings. Hoist `hono`
+  (`public-hoist-pattern[]=hono`, or `packageExtensions` giving `chanfana` a `hono` peer) to fix the rest of the typing too.
 - **OpenAPI `security`:** an `access`/`apiKey` endpoint's `auth` emits `security` and `createApiApp` registers the
   matching `components.securitySchemes` (a `public` endpoint emits none). Defaults: `access` is `CloudflareAccess`, an
   `apiKey` scheme in the `Cf-Access-Jwt-Assertion` header (what `accessAuth` reads); `apiKey` is `ApiKey`, an HTTP
@@ -270,26 +313,56 @@ createApiApp<Env>({
 
 ## Extending
 
-| You want                                   | Door                                                                                                   |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| Your own routes                            | `routes(app)`, or register on the returned app; `FamilyRoute.handleRequest`                            |
-| Custom verbs (PROPFIND, MKCOL, LOCK, …)    | `routes(app, { hono })`: raw Hono routes at the same slot (see below)                                  |
-| Routes from a shared contract              | `registerContract(app, contract, handlers)`; `schemaFromEndpoint` for a hand-written `FamilyRoute`     |
-| Middleware before / after authentication   | `hooks.beforeAuth` / `hooks.afterAuth` (a handler, or `{ path, handler }`)                             |
-| Another authenticated surface              | `auth: { '/partner/*': apiKeyAuth({ verify }) }`                                                       |
-| Your PAT / HMAC / path-key scheme          | `apiKeyAuth({ verify })` — return a principal or `null`; throw a `ServiceError` for 403                |
-| Map a verified address to your account     | `accessAuth({ resolveUserId })`                                                                        |
-| Extra trusted origins (Pages, custom host) | `hardening.origin.allowedOrigins` (a list, or `(env) => list`)                                         |
-| Uploads                                    | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes` |
-| A bigger body on one path                  | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                    |
-| A non-JSON plane under a guarded prefix    | `hardening.contentType.exclude` / `hardening.origin.exclude` (logged at startup)                       |
-| A webhook handshake that is an empty POST  | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)         |
-| A path a rate-limit rule must not charge   | `rateLimits[].exclude`                                                                                 |
-| Your logger / redacting sink               | `logger: (env, requestId) => createLogger(…, sink)`                                                    |
-| A protocol dialect (Subsonic, WebDAV)      | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                |
-| More context variables                     | the `V` type parameter                                                                                 |
-| Which paths are `no-store`                 | `sensitivePaths: ['/generate-totp', '/user/', /^\/export\//, (path) => …]` (see below)                 |
-| Diagnose a 5xx in your own log sink        | `errors.reportUnhandled(error, { status, requestId, method, route })`                                  |
+| You want                                             | Door                                                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your own routes                                      | `routes(app)`, or register on the returned app; `FamilyRoute.handleRequest`                                                                               |
+| Custom verbs (PROPFIND, MKCOL, LOCK, …)              | `routes(app, { hono })`: raw Hono routes at the same slot (see below)                                                                                     |
+| Routes from a shared contract                        | `registerContract(app, contract, handlers)`; `schemaFromEndpoint` for a hand-written `FamilyRoute`                                                        |
+| Middleware before / after authentication             | `hooks.beforeAuth` / `hooks.afterAuth` (a handler, or `{ path, handler }`)                                                                                |
+| Another authenticated surface                        | `auth: { '/partner/*': apiKeyAuth({ verify }) }`                                                                                                          |
+| Your PAT / HMAC / path-key scheme                    | `apiKeyAuth({ verify })` — return a principal or `null`; throw a `ServiceError` for 403                                                                   |
+| Map a verified address to your account               | `accessAuth({ resolveUserId })`                                                                                                                           |
+| Extra trusted origins (Pages, custom host)           | `hardening.origin.allowedOrigins` (a list, or `(env) => list`)                                                                                            |
+| Uploads                                              | `hardening.contentType.allowed: ['application/json', 'multipart/form-data']`, `hardening.maxBodyBytes`                                                    |
+| A bigger body on one path                            | `hardening.maxBodyBytes: { default, paths: [{ match, maxBytes }] }`                                                                                       |
+| A body ceiling from a binding                        | `hardening.maxBodyBytes: (env) => Number(env.MAX_BODY_BYTES)` (or `(env) => ({ default, paths })`), resolved per request; invalid fails closed with a 500 |
+| A non-JSON plane under a guarded prefix              | `hardening.contentType.exclude` / `hardening.origin.exclude` (logged at startup)                                                                          |
+| A webhook handshake that is an empty POST            | `hardening.contentType.allowEmptyBody` (logged at startup; non-empty bodies are still checked)                                                            |
+| A path a rate-limit rule must not charge             | `rateLimits[].exclude`                                                                                                                                    |
+| Your logger / redacting sink                         | `logger: (env, requestId) => createLogger(…, sink)`                                                                                                       |
+| A protocol dialect (Subsonic, WebDAV)                | `errors.toResponse` app-wide, or `FamilyRoute.errorMapping()` per route                                                                                   |
+| A per-path error body (an OpenAI-compatible `/v1/*`) | `errors.shapes: [{ match: '/v1/*', toBody: (e) => ({ error: { message: e.message, type: e.type, code: e.code } }) }]`                                     |
+| More context variables                               | the `V` type parameter                                                                                                                                    |
+| Which paths are `no-store`                           | `sensitivePaths: ['/generate-totp', '/user/', /^\/export\//, (path) => …]` (see below)                                                                    |
+| Diagnose a 5xx in your own log sink                  | `errors.reportUnhandled(error, { status, requestId, method, route })`                                                                                     |
+
+### `apiKeyAuth` for keys with no user (path keys)
+
+`verify` returns `{ userId, email }` for a key that stands for a person (published as `AuthenticatedUserId` /
+`AuthenticatedUserEmailAddress`, as before) or **`{ keyId, applicationId? }` for a key that does not**: a path key in a
+webhook URL, a service token. The second form publishes `AuthenticatedKeyId` (and `AuthenticatedApplicationId`) and
+**no user**, so nothing has to invent an owner for the key's actions. Read it with `authenticatedKeyId(c)`.
+
+```ts
+auth: { '/hook/*': apiKeyAuth<Env>({ verify: async (c) => (await keys.lookup(c)) ?? null /* { keyId: 'k_1', applicationId: 'app_9' } */ }) },
+```
+
+It stays fail-closed: `null`, a blank or oversized (over 256 characters) id, or any value that is neither shape is a
+`401` before the handler runs. An identity rate limit on that surface keys on `key:<keyId>` instead of the client
+address. **Contract caveat:** `registerContract`'s fail-closed check for `auth: 'apiKey'` is satisfied by
+`AuthenticatedUserId` _or_ `AuthenticatedKeyId`, and an `auth: 'access'` endpoint still needs the user; in a handler of a
+key-only surface `c.get('AuthenticatedUserId')` is `undefined` although `FamilyVariables` types it as always present, so
+read `authenticatedKeyId(c)` there.
+
+### Per-path error shapes (`errors.shapes`)
+
+An OpenAI-compatible gateway must answer `{ error: { message, type, code } }` on `/v1/*` while the SPA's `/user/*` keeps
+`{ Exception }`. `errors.shapes` shapes **only the body**, per path, for the error boundary and for every rejection the
+kit answers directly: the 404, auth, the method / body-size / content-type / origin guards and both rate-limit 429s.
+`toBody` receives `{ status, type, code, message }` (never the raw error); `message` is the exposed 4xx message or the generic
+masked 5xx one. The status, `Allow` / `Retry-After`, redaction and logging are not reachable from a shape. The first
+matching shape wins, a surface-wide `toResponse` wins over a shape, and a `toBody` that throws or returns something
+unserializable falls back to the default envelope.
 
 ### Empty-body handshakes (`allowEmptyBody`)
 
@@ -338,7 +411,9 @@ in 2.0; the kit codemod rewrites imports from `@rexezuge/http` (and only those).
 
 ## Test seams
 
-The limiter's buckets are module-global. Suites reset and inspect them through the
+Rate-limit buckets are **per limiter**, that is, per app instance: each `rateLimit(...)` (and each
+`createApiApp` rule) owns its own bucket map, so two apps in one isolate never share a count. Only the
+_registry_ the test seams walk is module-global. Suites reset and inspect every limiter's buckets through the
 `/testing` subpath, kept off the production barrel:
 
 ```ts

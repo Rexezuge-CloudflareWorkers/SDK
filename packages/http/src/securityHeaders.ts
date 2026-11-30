@@ -24,17 +24,17 @@ The slice of a Hono context this middleware reads.
 */
 interface HeaderContext {
   header(name: string, value: string): void;
+  /**
+  Optional: where the per-request CSP nonce is published (`cspNonce`). Hono's `Context` has it.
+  */
+  set?(key: string, value: unknown): void;
   res: { headers: Headers };
   req: { url: string };
 }
 
 /**
- * Baseline headers for API JSON responses and the SPA shell.
- *
- * The SPA ships inline scripts and styles from the Vite build, so CSP allows
- * 'unsafe-inline' for both, bounded by `same-origin` and `frame-ancestors`.
- * Without it the shell breaks; hashes or nonces are a future tightening once the
- * build emits stable hashes.
+ * Baseline headers for API JSON responses and the SPA shell. The HTML policy is
+ * built by {@link buildContentSecurityPolicy}.
  */
 const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
@@ -48,14 +48,107 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 } as const;
 
 /**
- * CSP for the HTML shell.
+ * The CSP source expressions an app may add to `script-src` for its own inline scripts.
+ *
+ * Strict by construction: a hash source (`'sha256-…'`, 256/384/512) is the only form accepted. There is no
+ * option that adds `'unsafe-inline'`, `'unsafe-eval'`, `'strict-dynamic'`, a host or a scheme to `script-src`,
+ * because each of those turns one injected string into script execution. A nonce is not listed here: it is
+ * minted per request by the kit (see {@link SecurityHeadersOptions.scriptNonce}), never supplied.
+ */
+const SCRIPT_HASH_SOURCE = /^'?(sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2})'?$/;
+
+interface SecurityHeadersOptions {
+  /**
+   * Hashes of the inline `<script>` bodies the HTML shell carries, as `'sha256-…'` (quotes optional) from
+   * {@link inlineScriptHashes}. Added to `script-src`. Anything that is not a sha256/384/512 hash throws at
+   * construction, so a typo cannot silently become a looser policy.
+   */
+  scriptHashes?: readonly string[];
+  /**
+   * Mint a per-request nonce and add `'nonce-…'` to `script-src` of an HTML response. The nonce is published
+   * on the context as `cspNonce` before the handler runs, for the handler to stamp onto its `<script nonce>`.
+   * Off by default. It is 128 bits from `crypto.getRandomValues`, fresh for every request.
+   */
+  scriptNonce?: boolean;
+  /**
+   * Tighten `style-src` to `'self'`, dropping `'unsafe-inline'`. Off by default, because a CSS-in-JS or
+   * component library that injects `<style>` elements breaks without it. Turn it on once the SPA is known to
+   * ship its CSS as files.
+   */
+  strictStyles?: boolean;
+}
+
+/**
+ * The validated hash sources, quoted for the header. Throws on anything that is not a hash.
+ */
+function normalizeScriptHashes(hashes: readonly string[] | undefined): string[] {
+  return (hashes ?? []).map((hash) => {
+    const match = SCRIPT_HASH_SOURCE.exec(hash.trim());
+    if (match?.[1] === undefined) {
+      throw new TypeError(
+        "scriptHashes accepts only 'sha256-…' / 'sha384-…' / 'sha512-…' sources; script-src never admits anything looser.",
+      );
+    }
+    return `'${match[1]}'`;
+  });
+}
+
+/**
+ * Build the CSP for an HTML response.
+ *
+ * `script-src` is `'self'` plus the validated hashes and the request's nonce. **Never `'unsafe-inline'`**, and
+ * no option can add it. `style-src` keeps `'unsafe-inline'` unless `strictStyles`: inline *style* cannot run
+ * code, and the SPA stack (Tailwind runtime classes, React/Radix-style libraries that inject `<style>`) breaks
+ * without it; what a style-only injection can do is bounded by `default-src 'self'`, `img-src 'self' data:` and
+ * `form-action 'self'`, which leave no channel to carry data out.
+ */
+function buildContentSecurityPolicy(options: SecurityHeadersOptions = {}, nonce?: string): string {
+  const scripts = ["'self'", ...normalizeScriptHashes(options.scriptHashes), ...(nonce === undefined ? [] : [`'nonce-${nonce}'`])];
+  return [
+    "default-src 'self'",
+    "img-src 'self' data:",
+    options.strictStyles === true ? "style-src 'self'" : "style-src 'self' 'unsafe-inline'",
+    `script-src ${scripts.join(' ')}`,
+    "object-src 'none'",
+    "form-action 'self'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    'upgrade-insecure-requests',
+  ].join('; ');
+}
+
+/**
+ * The default CSP for the HTML shell: `script-src 'self'`, no inline script.
  *
  * Separate from {@link SECURITY_HEADERS} because it applies only to an HTML
  * response — sending it on JSON is noise at best and a source of confusing
  * violation reports at worst.
  */
-const CONTENT_SECURITY_POLICY =
-  "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'; upgrade-insecure-requests";
+const CONTENT_SECURITY_POLICY = buildContentSecurityPolicy();
+
+/**
+ * `'sha256-…'` sources for every inline `<script>` body in `html` (a `<script src>` is skipped). Feed it the
+ * built SPA shell once, at module load, and pass the result as `scriptHashes`:
+ * `securityHeaders: { scriptHashes: await inlineScriptHashes(SPA_HTML) }`.
+ */
+async function inlineScriptHashes(html: string): Promise<string[]> {
+  const hashes = new Set<string>();
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)) {
+    const attributes = match[1] ?? '';
+    const body = match[2] ?? '';
+    if (/\bsrc\s*=/i.test(attributes) || body.length === 0) continue;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)));
+    hashes.add(`'sha256-${btoa(String.fromCodePoint(...digest))}'`);
+  }
+  return [...hashes];
+}
+
+/**
+ * A fresh CSP nonce: 128 random bits, base64.
+ */
+function mintNonce(): string {
+  return btoa(String.fromCodePoint(...crypto.getRandomValues(new Uint8Array(16))));
+}
 
 /**
 HSTS. Only sent over HTTPS — sending it over plain HTTP risks local pinning.
@@ -68,14 +161,19 @@ const STRICT_TRANSPORT_SECURITY = 'max-age=31536000; includeSubDomains';
  * Each step is independently guarded: a header must never fail a request, and
  * one unparseable URL should not cost the other headers.
  */
-function applySecurityHeaders(c: HeaderContext, isSensitive: (pathname: string) => boolean): void {
+function applySecurityHeaders(
+  c: HeaderContext,
+  isSensitive: (pathname: string) => boolean,
+  options: SecurityHeadersOptions = {},
+  nonce?: string,
+): void {
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
     c.header(key, value);
   }
 
   const contentType = c.res.headers.get('content-type') ?? '';
   if (contentType.includes('text/html')) {
-    c.header('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+    c.header('Content-Security-Policy', buildContentSecurityPolicy(options, nonce));
   }
 
   let pathname: string | undefined;
@@ -104,11 +202,20 @@ function applySecurityHeaders(c: HeaderContext, isSensitive: (pathname: string) 
  * cannot accidentally ship a predicate that returns `true` for everything
  * (caching a credential response) or `false` for everything (the no-op above).
  */
-function securityHeaders(isSensitive: (pathname: string) => boolean): (c: HeaderContext, next: () => Promise<void>) => Promise<void> {
+function securityHeaders(
+  isSensitive: (pathname: string) => boolean,
+  options: SecurityHeadersOptions = {},
+): (c: HeaderContext, next: () => Promise<void>) => Promise<void> {
+  normalizeScriptHashes(options.scriptHashes); // fail at construction, not on the first HTML response
   return async (c: HeaderContext, next: () => Promise<void>): Promise<void> => {
+    let nonce: string | undefined;
+    if (options.scriptNonce === true) {
+      nonce = mintNonce();
+      c.set?.('cspNonce', nonce);
+    }
     await next();
     try {
-      applySecurityHeaders(c, isSensitive);
+      applySecurityHeaders(c, isSensitive, options, nonce);
     } catch {
       // Headers must never fail the request.
     }
@@ -175,6 +282,8 @@ function sensitivePathMatcher(...entries: readonly PathMatcher[]): (pathname: st
 
 export {
   applySecurityHeaders,
+  buildContentSecurityPolicy,
+  inlineScriptHashes,
   securityHeaders,
   sensitivePaths,
   sensitivePathMatcher,
@@ -183,4 +292,4 @@ export {
   SECURITY_HEADERS,
   STRICT_TRANSPORT_SECURITY,
 };
-export type { HeaderContext, PathMatcher, SensitivePath };
+export type { HeaderContext, PathMatcher, SecurityHeadersOptions, SensitivePath };

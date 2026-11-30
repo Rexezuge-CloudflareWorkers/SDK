@@ -80,3 +80,7 @@ export { assertFinalMembers } from './FinalMembers.ts';
 
 // OAuth2 PKCE and state.
 export { generateCodeVerifier, generateState, getCodeChallenge, getStateHash } from './OAuth2Pkce.ts';
+
+// Log redaction: the pure core behind runtime's `redactingSink` and http's default logger.
+export { createLogRedactor, REDACTED, UNLOGGABLE } from './LogRedactor.ts';
+export type { LogRedactor, LogRedactorOptions } from './LogRedactor.ts';

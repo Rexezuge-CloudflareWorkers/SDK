@@ -29,8 +29,8 @@ export type { ContractHandlers, EndpointHandler, EndpointRoute } from './contrac
 export { DEFAULT_SECURITY_SCHEMES } from './securitySchemes.ts';
 export type { DocsSecurity, SecurityScheme, SurfaceSchemes } from './securitySchemes.ts';
 
-export { accessAuth, apiKeyAuth } from './auth.ts';
-export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiPrincipal, ResolvedUser } from './auth.ts';
+export { accessAuth, apiKeyAuth, authenticatedKeyId } from './auth.ts';
+export type { AccessAuthMiddlewareOptions, ApiKeyAuthOptions, ApiKeyPrincipal, ApiPrincipal, ResolvedUser } from './auth.ts';
 
 export { bodyLimitGuard, contentTypeGuard, methodGuard, originGuard } from './hardening.ts';
 export type { BodyLimitPolicy, ContentTypePolicy, HardeningOptions, OriginPolicy } from './hardening.ts';
@@ -42,7 +42,7 @@ export { rateLimitRule } from './rateLimits.ts';
 export type { NativeRateLimiter, RateLimitRule } from './rateLimits.ts';
 
 export { createErrorHandler, createNotFoundHandler, respondWithError } from './errorHandler.ts';
-export type { ErrorBoundaryOptions, UnhandledContext } from './errorHandler.ts';
+export type { ErrorBoundaryOptions, ErrorShape, ShapedError, UnhandledContext } from './errorHandler.ts';
 
 export { consoleLogger, requestContext, REQUEST_ID_HEADER } from './requestContext.ts';
 export type { RequestContextOptions } from './requestContext.ts';

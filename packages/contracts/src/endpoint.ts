@@ -69,6 +69,12 @@ interface TextResponse {
 }
 
 /**
+ * The success statuses an endpoint may declare. `204` is the only one without a body; `205` and `206` are
+ * absent because they change how the client treats the document, which a JSON contract does not model.
+ */
+type SuccessStatus = 200 | 201 | 202 | 203 | 204;
+
+/**
  * What you write. `response: null` declares a `204 No Content` endpoint, and
  * the client resolves it to `null`; `response: { kind: 'text' }` a text body (see {@link TextResponse}).
  */
@@ -86,6 +92,12 @@ interface EndpointDefinition {
   query?: z.ZodObject;
   body?: z.ZodType;
   response: z.ZodType | TextResponse | null;
+  /**
+   * The success status. Defaults to `200`, or `204` for `response: null`. `201` (created), `202` (accepted) and
+   * `203` carry the response body; `204` means **no body** and is the only status `response: null` may take, and
+   * the only one it must. The adapter answers it, OpenAPI documents it and the client accepts it.
+   */
+  status?: SuccessStatus;
   errors?: EndpointErrors;
 }
 
@@ -113,6 +125,10 @@ type Endpoint<D extends EndpointDefinition = EndpointDefinition> = Readonly<D> &
   Every error status the endpoint documents: implied ones first, then yours.
   */
   readonly errorResponses: readonly EndpointError[];
+  /**
+  The success status, resolved: what `status` declared, else `204` for a null response, else `200`.
+  */
+  readonly successStatus: SuccessStatus;
 };
 
 /**
@@ -178,6 +194,16 @@ type EndpointResult<E extends EndpointDefinition> = E extends { response: TextRe
 
 const METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const AUTH_SURFACES: readonly AuthSurface[] = ['access', 'apiKey', 'public'];
+const SUCCESS_STATUSES: readonly SuccessStatus[] = [200, 201, 202, 203, 204];
+
+function resolveSuccessStatus(definition: EndpointDefinition): SuccessStatus {
+  const { status, response } = definition;
+  if (status === undefined) return response === null ? 204 : 200;
+  if (!SUCCESS_STATUSES.includes(status)) fail(definition, `status must be one of ${SUCCESS_STATUSES.join(', ')}`);
+  if (response === null && status !== 204) fail(definition, `a null response is 204 No Content, not ${status}`);
+  if (response !== null && status === 204) fail(definition, 'status 204 has no body: declare response: null (or pick another status)');
+  return status;
+}
 
 /**
 Whether a response declaration is the text form (a zod schema has no `kind`).
@@ -274,6 +300,7 @@ function defineEndpoint<const D extends EndpointDefinition>(definition: D & Requ
     ...(definition.tags !== undefined && { tags: Object.freeze([...definition.tags]) }),
     pathParams: Object.freeze(names),
     errorResponses: Object.freeze(normalizeErrors(definition)),
+    successStatus: resolveSuccessStatus(definition),
   };
   Object.freeze(endpoint);
   DEFINED.add(endpoint);
@@ -299,5 +326,6 @@ export type {
   EndpointResult,
   EndpointServerInput,
   HttpMethod,
+  SuccessStatus,
   TextResponse,
 };

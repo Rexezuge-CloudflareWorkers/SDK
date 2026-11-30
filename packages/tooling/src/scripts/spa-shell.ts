@@ -34,6 +34,11 @@ interface SpaShellPaths {
 
 interface VerifyResult {
   problems: string[];
+  /**
+   * Not failures: facts worth a line. Today, inline `<script>` bodies in the shell, which the default
+   * `script-src 'self'` CSP blocks unless their hashes are passed (`inlineScriptHashes` from `@rexezuge/http`).
+   */
+  warnings: string[];
 }
 
 const DEFAULT_SHELL = 'apps/api/src/generated/spa-shell.ts';
@@ -126,9 +131,18 @@ function readEmbeddedHtml(shell: string, problems: string[]): string | null {
 function verifySpaShell(options: SpaShellPaths): VerifyResult {
   const { shell, distIndex, distAssets } = resolvePaths(options);
   const problems: string[] = [];
+  const warnings: string[] = [];
   const html = readEmbeddedHtml(shell, problems);
   if (html === null) {
-    return { problems };
+    return { problems, warnings };
+  }
+  const inline = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi)].filter(
+    (match) => !/\bsrc\s*=/i.test(match[1] ?? '') && (match[2] ?? '').length > 0,
+  );
+  if (inline.length > 0) {
+    warnings.push(
+      `The shell carries ${inline.length} inline <script> block(s). The default CSP (script-src 'self') blocks them: pass securityHeaders: { scriptHashes: await inlineScriptHashes(SPA_HTML) } to createApiApp.`,
+    );
   }
   const referenced = [...html.matchAll(/(?:src|href)="\/assets\/([^"]+)"/g)].map((match) => match[1]);
   if (referenced.length === 0) {
@@ -144,7 +158,7 @@ function verifySpaShell(options: SpaShellPaths): VerifyResult {
   } else if (readFileSync(distIndex, 'utf8') !== html) {
     problems.push(`${shell} does not match ${distIndex} — run the build.`);
   }
-  return { problems };
+  return { problems, warnings };
 }
 
 const CLI_SHAPES = 'verify|ensure';
@@ -168,7 +182,8 @@ function spaShellCli(argv: readonly string[] = process.argv.slice(2)): number {
     }
     return 0;
   }
-  const { problems } = verifySpaShell(options);
+  const { problems, warnings } = verifySpaShell(options);
+  for (const warning of warnings) console.warn(`warning: ${warning}`);
   if (problems.length > 0) {
     console.error('SPA shell check failed:');
     for (const problem of problems) console.error(`  - ${problem}`);

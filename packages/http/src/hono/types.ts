@@ -50,6 +50,19 @@ interface FamilyVariables {
   The request-scoped logger.
   */
   logger: HttpLogger;
+  /**
+   * The verified key's id, set by `apiKeyAuth` when `verify` returned a key principal (no user behind the key).
+   * Absent on a user surface. Never the key itself.
+   */
+  AuthenticatedKeyId?: string;
+  /**
+  The application the verified key belongs to, when the verifier named one.
+  */
+  AuthenticatedApplicationId?: string;
+  /**
+  The per-request CSP script nonce, present only when `securityHeaders.scriptNonce` is on.
+  */
+  cspNonce?: string;
 }
 
 /**

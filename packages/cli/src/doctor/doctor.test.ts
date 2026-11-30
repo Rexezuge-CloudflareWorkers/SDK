@@ -191,3 +191,63 @@ describe('doctor', () => {
     expect((await runDoctor(root)).findings.length).toBeGreaterThan(0);
   });
 });
+
+describe('doctor: legacy binding names', () => {
+  const files = (features: object, extensions?: object): Record<string, string> => ({
+    ...conformantFiles(),
+    '.rexezuge.jsonc': JSON.stringify({ name: 'demo', scope: '@demo', features, ...(extensions && { extensions }) }),
+  });
+  const legacyD1 = { d1: { binding: 'AccessBridgeDB', database: 'demo', legacyName: true, reason: 'deployed under this name' } };
+
+  it('passes a repo whose bindings are all UPPER_SNAKE', async () => {
+    const report = await runDoctor(
+      (() => {
+        const root = makeRepo(conformantFiles());
+        linkIn(root, 'CLAUDE.md', 'AGENTS.md');
+        return root;
+      })(),
+    );
+    expect(report.findings.find((finding) => finding.id === 'manifest.legacy-bindings')?.status).toBe('pass');
+  });
+
+  it('reports a legacy D1 or KV binding as a WARN with its reason, and keeps the manifest valid', async () => {
+    const root = makeRepo(
+      files({ ...legacyD1, kv: { bindings: ['AccessBridgeKV'], legacyBindings: { AccessBridgeKV: 'predates the rule' } } }),
+    );
+    linkIn(root, 'CLAUDE.md', 'AGENTS.md');
+    const report = await runDoctor(root);
+    const finding = report.findings.find((entry) => entry.id === 'manifest.legacy-bindings');
+    expect(finding).toMatchObject({ status: 'fail', severity: 'warn' });
+    expect(finding?.details).toEqual([
+      'features.d1.binding AccessBridgeDB: deployed under this name',
+      'features.kv.bindings AccessBridgeKV: predates the rule',
+    ]);
+    expect(report.findings.find((entry) => entry.id === 'manifest.valid')?.status).toBe('pass');
+    expect(report.errors).toBe(0);
+    expect(report.warnings).toBe(1);
+  });
+
+  it('is silenced by a disable that carries a reason, and the ERROR gate is never involved', async () => {
+    const root = makeRepo(
+      files(legacyD1, {
+        doctor: { disable: [{ id: 'manifest.legacy-bindings', reason: 'a rename is a prod outage; revisit at the next window' }] },
+      }),
+    );
+    linkIn(root, 'CLAUDE.md', 'AGENTS.md');
+    const report = await runDoctor(root);
+    expect(report.findings.find((entry) => entry.id === 'manifest.legacy-bindings')).toMatchObject({
+      status: 'disabled',
+      reason: 'a rename is a prod outage; revisit at the next window',
+    });
+    expect(report.score).toBe(100);
+    const blank = makeRepo(files(legacyD1, { doctor: { disable: [{ id: 'manifest.legacy-bindings', reason: ' ' }] } }));
+    linkIn(blank, 'CLAUDE.md', 'AGENTS.md');
+    expect((await runDoctor(blank)).findings.find((entry) => entry.id === 'doctor.config')?.status).toBe('fail');
+  });
+
+  it('skips a manifest with no features', async () => {
+    const root = makeRepo({ ...conformantFiles(), '.rexezuge.jsonc': JSON.stringify({ name: 'demo', scope: '@demo' }) });
+    linkIn(root, 'CLAUDE.md', 'AGENTS.md');
+    expect((await runDoctor(root)).findings.find((entry) => entry.id === 'manifest.legacy-bindings')?.status).toBe('skipped');
+  });
+});

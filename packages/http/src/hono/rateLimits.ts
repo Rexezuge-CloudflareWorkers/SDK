@@ -10,14 +10,17 @@
  * - `key: 'ip'` runs **before** auth. It protects the auth step itself (a PAT
  *   lookup per request is a D1 spend an anonymous caller controls).
  * - `key: 'identity'` (the default) runs **after** auth, keyed on
- *   `AuthenticatedUserEmailAddress`. Installed before auth it would see no
+ *   `AuthenticatedUserEmailAddress` (or, on a principal-less key surface,
+ *   `AuthenticatedKeyId`). Installed before auth it would see no
  *   identity and put every operator behind one NAT in a shared bucket.
  */
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
+import { RateLimitedError } from '@rexezuge/errors';
 import { clientIp, rateLimit } from '../rateLimit.ts';
 import { sensitivePathMatcher } from '../securityHeaders.ts';
 import type { PathMatcher } from '../securityHeaders.ts';
 import type { RateLimitContext } from '../rateLimit.ts';
+import { answerRejection } from './errorHandler.ts';
 
 /**
 The native `ratelimits` binding, structurally (Cloudflare's `RateLimit`).
@@ -58,8 +61,14 @@ interface RateLimitRule<E> {
   binding?: (env: E) => NativeRateLimiter | undefined;
 }
 
-function throttledBody(retryAfter: number): { Exception: { Type: string; Message: string } } {
-  return { Exception: { Type: 'RateLimited', Message: `Too many requests. Retry after ${retryAfter}s.` } };
+/**
+ * The 429, answered through the error boundary like every other rejection, so the app's per-path error shapes
+ * and header hook apply to it. The wording and `Retry-After` are unchanged.
+ */
+function throttledResponse(c: Context, retryAfter: number): Response {
+  const response = answerRejection(c, new RateLimitedError(`Too many requests. Retry after ${retryAfter}s.`));
+  response.headers.set('Retry-After', String(retryAfter));
+  return response;
 }
 
 /**
@@ -67,7 +76,12 @@ function throttledBody(retryAfter: number): { Exception: { Type: string; Message
  * in-isolate limiter: a broken limiter must not become an outage.
  */
 function rateLimitRule<E extends object>(rule: RateLimitRule<E>): MiddlewareHandler<{ Bindings: E }> {
-  const fallback = rateLimit({ windowMs: rule.windowMs, max: rule.max, keyPrefix: rule.keyPrefix });
+  const fallback = rateLimit({
+    windowMs: rule.windowMs,
+    max: rule.max,
+    keyPrefix: rule.keyPrefix,
+    onThrottled: (retryAfter, c) => throttledResponse(c as unknown as Context, retryAfter),
+  });
   const retryAfter = Math.max(1, Math.ceil(rule.windowMs / 1000));
   const excluded = rule.exclude === undefined || rule.exclude.length === 0 ? null : sensitivePathMatcher(...rule.exclude);
   return async (c, next): Promise<Response | void> => {
@@ -75,7 +89,12 @@ function rateLimitRule<E extends object>(rule: RateLimitRule<E>): MiddlewareHand
     const native = rule.binding?.(c.env);
     if (!native) return fallback(c, next);
 
-    const identity = rule.key === 'ip' ? undefined : (c.get('AuthenticatedUserEmailAddress' as never) as string | undefined);
+    // A user's address, else a verified key's id (a principal-less key surface), else the client address.
+    const keyId = c.get('AuthenticatedKeyId' as never) as string | undefined;
+    const identity =
+      rule.key === 'ip'
+        ? undefined
+        : ((c.get('AuthenticatedUserEmailAddress' as never) as string | undefined) ?? (keyId === undefined ? undefined : `key:${keyId}`));
     const key = `${rule.keyPrefix}:${identity ?? `ip:${clientIp((name) => c.req.header(name))}`}`;
     let allowed = true;
     try {
@@ -83,7 +102,7 @@ function rateLimitRule<E extends object>(rule: RateLimitRule<E>): MiddlewareHand
     } catch {
       allowed = true;
     }
-    if (!allowed) return c.json(throttledBody(retryAfter), 429, { 'Retry-After': String(retryAfter) });
+    if (!allowed) return throttledResponse(c, retryAfter);
     await next();
   };
 }

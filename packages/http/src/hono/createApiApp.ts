@@ -26,19 +26,22 @@
  * same envelope) and `/docs` + `/openapi.json` (option).
  */
 import { fromHono } from 'chanfana';
+import type { Contract, ContractEndpoints } from '@rexezuge/contracts';
 import type { HonoOpenAPIRouterType, RouterOptions } from 'chanfana';
 import { Hono } from 'hono';
 import type { Context, MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
-import { securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
-import type { SensitivePath } from '../securityHeaders.ts';
+import { inlineScriptHashes, securityHeaders, sensitivePathMatcher } from '../securityHeaders.ts';
+import type { SecurityHeadersOptions, SensitivePath } from '../securityHeaders.ts';
 import { d1Bookmarks } from './bookmarks.ts';
-import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath } from './docs.ts';
+import { docsContentSecurityPolicy, isDocsPath } from './docs.ts';
 import type { D1BookmarkOptions } from './bookmarks.ts';
 import { createErrorHandler, createNotFoundHandler, ERROR_OPTIONS_KEY } from './errorHandler.ts';
 import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import { bodyLimitGuard, contentTypeGuard, describeMatchers, methodGuard, originGuard, unlessExcluded } from './hardening.ts';
 import type { HardeningOptions } from './hardening.ts';
+import { registerContract } from './contracts.ts';
+import type { ContractHandlers } from './contracts.ts';
 import { registerSecuritySchemes } from './securitySchemes.ts';
 import type { DocsSecurity } from './securitySchemes.ts';
 import { rateLimitRule } from './rateLimits.ts';
@@ -85,6 +88,12 @@ interface ApiAppOptions<E extends object, V extends object = object> extends Req
    * `/user/*`.
    */
   sensitivePaths?: readonly SensitivePath[];
+  /**
+   * The HTML Content-Security-Policy knobs. The default is `script-src 'self'`: **no inline script**. A shell that
+   * carries one passes its hash (`scriptHashes: await inlineScriptHashes(html)`) or asks for a per-request
+   * `scriptNonce` (published as `c.get('cspNonce')`). Neither can re-enable `'unsafe-inline'`.
+   */
+  securityHeaders?: SecurityHeadersOptions;
   /**
   Hono `cors()` options. Off unless given. `X-Request-Id` is always exposed.
   */
@@ -134,6 +143,14 @@ interface ApiAppOptions<E extends object, V extends object = object> extends Req
 
 interface RawRoutes<E extends object, V extends object = object> {
   hono: Hono<FamilyEnv<E, V>>;
+  /**
+   * `registerContract` already bound to this app: `routes: (app, { registerContract }) => registerContract(contract, handlers)`.
+   * Its `E` and `V` come from `createApiApp<E, V>`'s own type arguments, never from inferring them back out of
+   * `app`. Inference from `app` is what falls apart when chanfana's router type fails to resolve its `hono` import
+   * (an install where pnpm did not hoist `hono`): `app` is then `any`, `E` and `V` fall to `object`, and every
+   * handler's `c.env` loses its bindings. This one cannot.
+   */
+  registerContract<C extends ContractEndpoints>(contract: Contract<C>, handlers: ContractHandlers<C, E, V>): void;
 }
 
 type AppHook<E extends object, V extends object> =
@@ -185,14 +202,18 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
     (c as unknown as Context).set(ERROR_OPTIONS_KEY, options.errors ?? {});
     await next();
   });
-  const headers = securityHeaders(sensitivePathMatcher(...(options.sensitivePaths ?? ['/user/', '/api/']))) as unknown as MiddlewareHandler;
+  const headers = securityHeaders(
+    sensitivePathMatcher(...(options.sensitivePaths ?? ['/user/', '/api/'])),
+    options.securityHeaders,
+  ) as unknown as MiddlewareHandler;
   const docsUrl = options.docs === false ? null : (options.docs?.url ?? '/docs');
   hono.use('*', async (c, next) => {
     await headers(c, next);
     // Closed: the docs page (and only it) gets the policy that admits the
     // Swagger UI assets. Every other HTML response keeps the strict one.
     if (docsUrl !== null && isDocsPath(c.req.path, docsUrl) && (c.res.headers.get('content-type') ?? '').includes('text/html')) {
-      c.header('Content-Security-Policy', DOCS_CONTENT_SECURITY_POLICY);
+      // Hashed from the page about to be sent, so the one inline boot script runs without 'unsafe-inline'.
+      c.header('Content-Security-Policy', docsContentSecurityPolicy(await inlineScriptHashes(await c.res.clone().text())));
     }
   });
   if (options.cors) {
@@ -202,7 +223,7 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
 
   const hardening = options.hardening ?? {};
   hono.use('*', methodGuard(hardening.methods));
-  hono.use('*', bodyLimitGuard(hardening.maxBodyBytes));
+  hono.use('*', bodyLimitGuard<E>(hardening.maxBodyBytes));
   for (const path of hardening.contentType?.paths ?? DEFAULT_CONTENT_TYPE_PATHS) {
     hono.use(
       path,
@@ -230,7 +251,7 @@ function mountPlatform<E extends object, V extends object>(hono: Hono<FamilyEnv<
 function createApiApp<E extends object, V extends object = object>(options: ApiAppOptions<E, V> = {}): ApiApp<E, V> {
   const hono = new Hono<FamilyEnv<E, V>>();
   hono.onError(createErrorHandler(options.errors));
-  hono.notFound(createNotFoundHandler());
+  hono.notFound(createNotFoundHandler(options.errors));
 
   mountPlatform(hono, options);
 
@@ -245,7 +266,7 @@ function createApiApp<E extends object, V extends object = object>(options: ApiA
 
   const app = fromHono(hono, routerOptions(options.docs)) as ApiApp<E, V>;
   registerSecuritySchemes(app, options.docs);
-  options.routes?.(app, { hono });
+  options.routes?.(app, { hono, registerContract: (contract, handlers) => registerContract(app, contract, handlers) });
   return app;
 }
 
