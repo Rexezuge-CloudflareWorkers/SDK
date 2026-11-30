@@ -12,8 +12,18 @@ export { defineContract } from './contract.ts';
 export type { Contract, ContractEndpoints } from './contract.ts';
 
 export { defineEndpoint, isEndpoint, isTextResponse, textMediaType } from './endpoint.ts';
-export { isMultipartBody } from './multipart.ts';
-export type { MultipartBody, MultipartFile, MultipartInput } from './multipart.ts';
+export { isFilePattern, isJsonOrMultipartBody, isMultipartBody, patternPrefix } from './multipart.ts';
+export { MAX_PATTERN_COUNT, WILDCARD_FAMILIES } from './multipartCheck.ts';
+export type {
+  FilesInput,
+  JsonOrMultipartBody,
+  JsonOrMultipartInput,
+  MultipartBody,
+  MultipartFile,
+  MultipartFilePattern,
+  MultipartFileSpec,
+  MultipartInput,
+} from './multipart.ts';
 export type {
   AuthSurface,
   Endpoint,

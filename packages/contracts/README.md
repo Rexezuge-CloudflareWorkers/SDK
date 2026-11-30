@@ -150,7 +150,33 @@ const uploadImage = defineEndpoint({
 });
 ```
 
-The handler receives `body: { fields, files }` (`files.image` is a `File`), and the client takes `{ body: FormData }`. Closed, on the server (`registerContract`): an unknown or repeated part is `400`; a file over `maxBytes` is `413` (on top of the app's body cap, which you size for the route); a declared media type outside `mediaTypes` is `415`, and for PNG, JPEG, GIF, WebP, AVIF and PDF the leading bytes must match the declared type (any other type is checked by declaration only). The route is admitted by the content-type guard for its own method and path only, accepting `multipart/form-data` and nothing else, so no `contentType.exclude` is needed. `defineEndpoint` throws on a `GET`, no files, a non-positive `maxBytes`, a wildcard or capitalised media type, or a part name that is not a plain identifier. `400`, `413` and `415` are implied errors, and OpenAPI documents the body as `multipart/form-data`.
+The handler receives `body: { fields, files }` (`files.image` is a `File`), and the client takes `{ body: FormData }`. Closed, on the server (`registerContract`): an unknown or repeated part is `400`; a file over `maxBytes` is `413` (on top of the app's body cap, which you size for the route); a declared media type outside `mediaTypes` is `415` (see wildcard families below), and for PNG, JPEG, GIF, WebP, AVIF and PDF the leading bytes must match the declared type (any other type is checked by declaration only). The route is admitted by the content-type guard for its own method and path only, accepting `multipart/form-data` and nothing else, so no `contentType.exclude` is needed. `defineEndpoint` throws on a `GET`, no files, a non-positive `maxBytes`, a bare `*/*`, a wildcard outside `image/*`, `video/*`, `audio/*`, `text/*`, a capitalised media type, or a part name that is not a plain identifier. `400`, `413` and `415` are implied errors, and OpenAPI documents the body as `multipart/form-data`.
+
+### Wildcard media types
+
+A file's `mediaTypes` may name a family: `image/*`, `video/*`, `audio/*` or `text/*`, next to exact types. Exact types keep their magic-byte sniffing. Under a wildcard a declared type the kit can sniff (PNG, JPEG, GIF, WebP, AVIF, PDF) must still match its bytes, and a type outside the family (or an empty or malformed one) is `415`. Other types inside the family are checked by declaration only: a client can label anything `image/svg+xml`, so list exact types, not `image/*`, for files you will serve back. A bare `*/*` and any other family throw at definition time.
+
+### Indexed files (`files[n]`)
+
+```ts
+files: {
+  attachments: { pattern: 'files[n]', maxCount: 10, maxBytes: 8_000_000, maxTotalBytes: 20_000_000, mediaTypes: ['image/*'], optional: true },
+}
+```
+
+matches `files[0]` to `files[maxCount - 1]` (`maxCount` is 1 to 100) and the handler gets `files.attachments: File[]` in index order (empty only when `optional`). It is strictly bounded: an index is decimal with no leading zero and below `maxCount`, a repeated index or any other part name is `400`, a file over `maxBytes` or the files together over `maxTotalBytes` (default `maxBytes * maxCount`, and it may only lower it) is `413`, and every file is checked against `mediaTypes` (`415`). The pattern's name (`files`) may not clash with another file or a field.
+
+### JSON or multipart (the Discord webhook shape)
+
+```ts
+body: {
+  kind: 'json-or-multipart',
+  json: z.object({ content: z.string().max(2000) }),
+  multipart: { jsonField: 'payload_json', files: { files: { pattern: 'files[n]', maxCount: 10, maxBytes: 8_000_000, mediaTypes: ['image/*'], optional: true } } },
+}
+```
+
+One route takes `application/json` or `multipart/form-data`. The multipart form carries the same JSON document in its `jsonField` part, and the **same zod schema** validates both, so the handler gets `body: { json, files }` either way (`files` are `[]` / `undefined` in the JSON form, which is why every file must be `optional`). The content-type guard admits exactly `application/json` and `multipart/form-data` on that route (`415` for anything else), OpenAPI documents both, and the client takes `{ body: input | FormData }`: a `FormData` is sent as is, anything else as JSON. A missing, repeated or non-JSON `jsonField` part is `400`. There are no extra text fields next to `jsonField`: put them in the JSON.
 
 ## Types
 

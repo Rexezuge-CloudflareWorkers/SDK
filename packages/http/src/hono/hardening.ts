@@ -322,8 +322,6 @@ async function peekBody(request: Request): Promise<{ empty: boolean; request: Re
   return { empty: false, request: new Request(request, { body: replay, duplex: 'half' } as RequestInit), release };
 }
 
-const MULTIPART_ONLY: readonly string[] = ['multipart/form-data'];
-
 /**
  * The content-type guard. `multipart` is the kit's own registry of the contract endpoints that declared a
  * `multipart/form-data` body: on exactly those method + path pairs the guard accepts that type and no other, whatever
@@ -356,7 +354,7 @@ function contentTypeGuard(
         c.req.raw = request;
       }
     }
-    const accepted = multipart?.admits(request.method, c.req.path) === true ? MULTIPART_ONLY : allowed;
+    const accepted = multipart?.typesFor(request.method, c.req.path) ?? allowed;
     const rejection = checkContentType(request, accepted);
     if (rejection) {
       release?.();
