@@ -63,6 +63,32 @@ describe('createContractClient', () => {
     expect(init?.body).toBe('{"name":"B"}');
   });
 
+  it('accepts a declared 201 / 202 success and still validates the body', async () => {
+    const created = defineContract({
+      create: defineEndpoint({
+        method: 'POST',
+        path: '/user/items',
+        auth: 'access',
+        body: z.object({ name: z.string() }),
+        response: Item,
+        status: 201,
+      }),
+      enqueue: defineEndpoint({ method: 'POST', path: '/user/jobs', auth: 'access', response: z.object({ id: z.string() }), status: 202 }),
+    });
+    const item = await createContractClient(created, {
+      fetchFn: fetchReturning({ id: 'a', name: 'A' }, 201),
+      validateResponses: true,
+    }).create({
+      body: { name: 'A' },
+    });
+    expect(item).toEqual({ id: 'a', name: 'A' });
+    expectTypeOf(item).toEqualTypeOf<{ id: string; name: string }>();
+    await expect(createContractClient(created, { fetchFn: fetchReturning({ id: 'j' }, 202) }).enqueue()).resolves.toEqual({ id: 'j' });
+    await expect(
+      createContractClient(created, { fetchFn: fetchReturning({ nope: 1 }, 201), validateResponses: true }).create({ body: { name: 'A' } }),
+    ).rejects.toBeInstanceOf(BadGatewayError);
+  });
+
   it('fails exactly as createApiClient does', async () => {
     const api = createContractClient(contract, {
       fetchFn: fetchReturning({ Exception: { Type: 'NotFound', Message: 'No such item' } }, 404),

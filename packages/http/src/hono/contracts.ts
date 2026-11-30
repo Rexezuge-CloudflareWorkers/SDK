@@ -80,11 +80,12 @@ function schemaFromEndpoint(endpoint: Endpoint, security: SecurityNames = DEFAUL
   if (endpoint.body !== undefined) request.body = contentJson(endpoint.body);
 
   const description = endpoint.summary ?? 'OK';
+  const code = String(endpoint.successStatus);
   let success: Record<string, ResponseConfig>;
-  if (endpoint.response === null) success = { '204': { description: 'No Content' } };
+  if (endpoint.response === null) success = { [code]: { description: 'No Content' } };
   else if (isTextResponse(endpoint.response)) {
-    success = { '200': { description, content: { [textMediaType(endpoint.response)]: { schema: { type: 'string' } } } } };
-  } else success = { '200': { description, ...contentJson(endpoint.response) } };
+    success = { [code]: { description, content: { [textMediaType(endpoint.response)]: { schema: { type: 'string' } } } } };
+  } else success = { [code]: { description, ...contentJson(endpoint.response) } };
   const errors = Object.assign(
     {},
     ...endpoint.errorResponses.map(({ status, description }) =>
@@ -133,7 +134,14 @@ function routeFromEndpoint<EP extends Endpoint, E extends object = object, V ext
       if (endpoint.response === null && !(result instanceof Response)) return null;
       // A text endpoint sends the string as its media type, not as a JSON string.
       if (isTextResponse(endpoint.response) && typeof result === 'string') {
-        return new Response(result, { headers: { 'Content-Type': `${textMediaType(endpoint.response)}; charset=UTF-8` } });
+        return new Response(result, {
+          status: endpoint.successStatus,
+          headers: { 'Content-Type': `${textMediaType(endpoint.response)}; charset=UTF-8` },
+        });
+      }
+      // `FamilyRoute` answers a JSON body with 200; a declared 201/202/203 is the contract's to apply.
+      if (endpoint.successStatus !== 200 && result !== null && !(result instanceof Response) && !isTextResponse(endpoint.response)) {
+        return Response.json(result, { status: endpoint.successStatus });
       }
       return result;
     }

@@ -193,3 +193,37 @@ describe('text responses', () => {
     ).toThrow(/text\/\*/);
   });
 });
+
+describe('success status', () => {
+  it('defaults to 200, or 204 for a null response', () => {
+    expect(getItem.successStatus).toBe(200);
+    expect(defineEndpoint({ method: 'POST', path: '/ping', auth: 'public', response: null }).successStatus).toBe(204);
+  });
+
+  it.each([201, 202, 203] as const)('declares %i with a body', (status) => {
+    const endpoint = defineEndpoint({
+      method: 'POST',
+      path: '/items',
+      auth: 'access',
+      body: z.object({ n: z.string() }),
+      response: Item,
+      status,
+    });
+    expect(endpoint.successStatus).toBe(status);
+    expectTypeOf<EndpointOutput<typeof endpoint>>().toEqualTypeOf<z.output<typeof Item>>();
+  });
+
+  it('accepts an explicit 204 only with a null response', () => {
+    expect(defineEndpoint({ method: 'DELETE', path: '/x', auth: 'public', response: null, status: 204 }).successStatus).toBe(204);
+    expect(() => defineEndpoint({ method: 'GET', path: '/x', auth: 'public', response: Item, status: 204 })).toThrow(/no body/);
+  });
+
+  it('refuses a null response with a body status and any status outside the list', () => {
+    expect(() => defineEndpoint({ method: 'POST', path: '/x', auth: 'public', response: null, status: 202 })).toThrow(/204 No Content/);
+    for (const status of [205, 206, 301, 404, 0, 200.5]) {
+      expect(() => defineEndpoint({ method: 'POST', path: '/x', auth: 'public', response: Item, status } as never)).toThrow(
+        /status must be/,
+      );
+    }
+  });
+});

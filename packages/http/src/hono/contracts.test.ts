@@ -235,3 +235,79 @@ describe('catch-all and text endpoints', () => {
     expect(await response.text()).toBe('# hi');
   });
 });
+
+describe('declared success status', () => {
+  const created = defineContract({
+    create: defineEndpoint({
+      method: 'POST',
+      path: '/user/things',
+      auth: 'apiKey',
+      body: z.object({ name: z.string() }),
+      response: Item,
+      status: 201,
+    }),
+    enqueue: defineEndpoint({ method: 'POST', path: '/user/jobs', auth: 'apiKey', response: z.object({ id: z.string() }), status: 202 }),
+    note: defineEndpoint({ method: 'POST', path: '/user/notes', auth: 'apiKey', response: { kind: 'text' }, status: 201 }),
+    drop: defineEndpoint({
+      method: 'DELETE',
+      path: '/user/things/:id',
+      auth: 'apiKey',
+      params: z.object({ id: z.string() }),
+      response: null,
+    }),
+  });
+  const build = (): ReturnType<typeof createApiApp<Env>> =>
+    createApiApp<Env>({
+      logger: () => silent,
+      docs: { info: { title: 't', version: '1' } },
+      auth: { '/user/*': keyAuth },
+      routes: (app) =>
+        registerContract(app, created, {
+          create: ({ body }) => ({ id: 'n1', name: body.name }),
+          enqueue: () => ({ id: 'j1' }),
+          note: () => 'made',
+          drop: () => null,
+        }),
+    });
+  const post = (body: unknown): RequestInit => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-key': 'good', origin: ORIGIN },
+    body: JSON.stringify(body),
+  });
+
+  it('answers the declared status with the JSON body', async () => {
+    const app = build();
+    const response = await app.request('/user/things', post({ name: 'A' }));
+    expect(response.status).toBe(201);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await response.json()).toEqual({ id: 'n1', name: 'A' });
+    const accepted = await app.request('/user/jobs', post({}));
+    expect(accepted.status).toBe(202);
+    expect(await accepted.json()).toEqual({ id: 'j1' });
+  });
+
+  it('applies it to a text response and keeps 204 body-less', async () => {
+    const app = build();
+    const note = await app.request('/user/notes', post({}));
+    expect(note.status).toBe(201);
+    expect(await note.text()).toBe('made');
+    const drop = await app.request('/user/things/a', { method: 'DELETE', headers: { 'x-key': 'good', origin: ORIGIN } });
+    expect(drop.status).toBe(204);
+    expect(await drop.text()).toBe('');
+  });
+
+  it('still rejects an unauthenticated caller before the handler, and documents the status in OpenAPI', async () => {
+    const app = build();
+    expect(
+      (await app.request('/user/things', { ...post({ name: 'A' }), headers: { 'content-type': 'application/json', origin: ORIGIN } }))
+        .status,
+    ).toBe(401);
+    const document = (await (await app.request('/openapi.json')).json()) as {
+      paths: Record<string, Record<string, { responses: object }>>;
+    };
+    expect(Object.keys(document.paths['/user/things']?.post?.responses ?? {})).toContain('201');
+    expect(Object.keys(document.paths['/user/things']?.post?.responses ?? {})).not.toContain('200');
+    expect(Object.keys(schemaFromEndpoint(created.enqueue).responses ?? {})).toContain('202');
+    expect(Object.keys(schemaFromEndpoint(created.note).responses ?? {})).toContain('201');
+  });
+});

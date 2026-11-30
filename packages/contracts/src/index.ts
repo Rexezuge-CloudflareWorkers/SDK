@@ -23,6 +23,7 @@ export type {
   EndpointResult,
   EndpointServerInput,
   HttpMethod,
+  SuccessStatus,
   TextResponse,
 } from './endpoint.ts';
 

@@ -238,8 +238,10 @@ once when it is registered.
 ### Contracts: `registerContract` / `routeFromEndpoint`
 
 An endpoint from `@rexezuge/contracts` becomes a `FamilyRoute` whose chanfana
-schema is derived from it: request `params`/`query`/`body`, `200` with the
-response schema (or `204` for `response: null`), and every documented error as
+schema is derived from it: request `params`/`query`/`body`, the declared success
+status (`200` by default; `status: 201 | 202 | 203` is answered and documented, and
+the handler's JSON/text body is sent with it) with the response schema (or `204`
+for `response: null`, which never has a body), and every documented error as
 the `{Exception}` envelope via `errorResponses`. The SPA calls the same object
 through `@rexezuge/web`'s `createContractClient`.
 
