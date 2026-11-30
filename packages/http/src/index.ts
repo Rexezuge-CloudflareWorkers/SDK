@@ -78,7 +78,7 @@ export type { HeaderContext, PathMatcher, SecurityHeadersOptions, SensitivePath 
 export { AccessAuthError, authenticateAccess, identityFromBinding, verifyAccessJwt } from './accessAuth.ts';
 export type { AccessAuthOptions, AccessBinding, AccessIdentity, AccessJwtVerifier } from './accessAuth.ts';
 
-export { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, toServiceError, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
+export { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, toServiceError, DAILY_LIMIT_MESSAGE_MAX, INTERNAL_SERVER_MESSAGE } from './ErrorMapper.ts';
 export type { DailyLimitDetector, ErrorMapperOptions, MappedError } from './ErrorMapper.ts';
 
 export { errorResponses, exceptionResponse } from './openApiErrors.ts';

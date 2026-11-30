@@ -420,6 +420,21 @@ createApiApp<Env>({
 });
 ```
 
+### The daily-limit message
+
+`errors.dailyLimit` takes a detector that answers `{ resetsAt, message? } | null` (`isD1DailyLimitError` from `@rexezuge/d1` satisfies it). A spent allowance answers `503 ServiceUnavailable` with `Retry-After`; when the detector result carries a `message`, that text is the 503's message instead of the catalog wording:
+
+```ts
+errors: {
+  dailyLimit: (error) => {
+    const limit = isD1DailyLimitError(error);
+    return limit === null ? null : { ...limit, message: 'The daily database allowance is spent; it resets at 00:00 UTC.' };
+  },
+}
+```
+
+The message is the detector's, never the caught error's: it must be a string, control characters are dropped, whitespace collapsed and it is cut to 200 characters (`DAILY_LIMIT_MESSAGE_MAX`); anything else falls back to the catalog wording.
+
 ### Gzip request bodies: `readRequestBody` / `requestBodyStream`
 
 Neither the platform nor the kit inflates a request body (`git` gzips a fetch request over 1 KiB). Framework-free, from the root barrel:
