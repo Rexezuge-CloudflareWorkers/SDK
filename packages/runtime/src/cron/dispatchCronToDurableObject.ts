@@ -1,6 +1,6 @@
 import { createLogger } from '../logger.ts';
 import type { Logger } from '../logger.ts';
-import { CRON_TASKS_INSTANCE_NAME, CRON_TASKS_RUN_URL } from './cronContract.ts';
+import { assertCronInstanceName, CRON_TASKS_INSTANCE_NAME, CRON_TASKS_RUN_URL } from './cronContract.ts';
 import type { CronRunRequestBody } from './cronContract.ts';
 
 /**
@@ -25,18 +25,19 @@ What one dispatch observed. Never a rejection: see the function note.
 */
 interface CronDispatchResult {
   /**
-  `completed` (2xx), `already_running` (202), `failed` (any other answer), or `unreachable` (the stub rejected).
+  `completed` (2xx), `already_running` (202), `failed` (any other answer), or `unreachable` (the stub rejected). An invalid instance name is `failed` with a `null` status.
   */
   readonly outcome: 'completed' | 'already_running' | 'failed' | 'unreachable';
   /**
-  The HTTP status, or `null` when the stub rejected and there was no answer.
+  The HTTP status, or `null` when there was no answer (the stub rejected, or the instance name was invalid).
   */
   readonly httpStatus: number | null;
 }
 
 interface CronDispatchOptions {
   /**
-  The instance name. Default `'global'` — one object serialises every tick.
+  The instance name. Default `'global'` — one object serialises every tick. Must be 1 to 128 printable ASCII
+  characters; an invalid name is reported and answers `failed` (this function never rejects).
   */
   instanceName?: string;
   /**
@@ -70,9 +71,16 @@ async function dispatchCronToDurableObject<TId>(
 ): Promise<CronDispatchResult> {
   const logger = options.logger ?? createLogger('CronDispatch');
   const body: CronRunRequestBody = { cron: controller.cron, scheduledTime: controller.scheduledTime };
+  let instanceName: string;
+  try {
+    instanceName = assertCronInstanceName(options.instanceName ?? CRON_TASKS_INSTANCE_NAME);
+  } catch {
+    logger.error('The cron Durable Object instance name is invalid');
+    return { outcome: 'failed', httpStatus: null };
+  }
   let response: Response;
   try {
-    const stub = namespace.get(namespace.idFromName(options.instanceName ?? CRON_TASKS_INSTANCE_NAME));
+    const stub = namespace.get(namespace.idFromName(instanceName));
     response = await stub.fetch(
       new Request(options.url ?? CRON_TASKS_RUN_URL, {
         method: 'POST',

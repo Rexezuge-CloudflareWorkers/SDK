@@ -24,6 +24,20 @@ The single instance name: one object serialises every tick.
 */
 const CRON_TASKS_INSTANCE_NAME = 'global';
 
+const MAX_CRON_INSTANCE_NAME_LENGTH = 128;
+
+/**
+ * Validate a Durable Object instance name chosen for a cron schedule: a string of 1 to 128 printable ASCII
+ * characters (space to `~`), so an expression such as `cron:*\/5 * * * *` passes and a control character, a
+ * newline or an empty string never reaches `idFromName`. Throws a `TypeError` with a static message; returns the name.
+ */
+function assertCronInstanceName(name: unknown): string {
+  if (typeof name !== 'string' || name.length === 0 || name.length > MAX_CRON_INSTANCE_NAME_LENGTH || !/^[\x20-\x7E]+$/.test(name)) {
+    throw new TypeError(`A cron instance name must be 1 to ${MAX_CRON_INSTANCE_NAME_LENGTH} printable ASCII characters.`);
+  }
+  return name;
+}
+
 /**
  * How long a live run holds the `already_running` guard by default.
  *
@@ -64,5 +78,12 @@ interface CronRunContext {
   readonly startedAt: number;
 }
 
-export { CRON_TASKS_INSTANCE_NAME, CRON_TASKS_RUN_PATH, CRON_TASKS_RUN_URL, DEFAULT_MAX_RUN_AGE_MS };
+export {
+  assertCronInstanceName,
+  CRON_TASKS_INSTANCE_NAME,
+  MAX_CRON_INSTANCE_NAME_LENGTH,
+  CRON_TASKS_RUN_PATH,
+  CRON_TASKS_RUN_URL,
+  DEFAULT_MAX_RUN_AGE_MS,
+};
 export type { CronRunContext, CronRunRequestBody, CronRunStatus };
