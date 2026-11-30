@@ -6,7 +6,8 @@
 #     ci:
 #       permissions: { contents: write, pull-requests: write }
 #       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-ci.yml@v1
-#       secrets: inherit
+#
+# It reads no secret beyond the automatic `GITHUB_TOKEN`, so the caller passes none.
 #
 # Strict side, always on and not switchable by an input: format, lint, typecheck, unit tests (with the
 # coverage floor), god-files and `rexezuge doctor --strict`. Feature-driven side: the `plan` job reads the

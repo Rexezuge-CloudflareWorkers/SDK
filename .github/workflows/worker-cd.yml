@@ -6,7 +6,9 @@
 #   jobs:
 #     cd:
 #       uses: Rexezuge-CloudflareWorkers/SDK/.github/workflows/worker-cd.yml@v1
-#       secrets: inherit
+#       secrets:
+#         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+#         CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 #
 # Wrangler templates: manifest `features.workers` (`template`, `config`; default `apps/api/wrangler.template.jsonc` to
 # `wrangler.jsonc`). List each `config` in `worker-configs` below so it is deployed as well.
@@ -15,8 +17,9 @@
 # `features.d1`), the SPA build (manifest `features.web`), a dry run as a gate, the worker deploy(s), and then
 # Cloudflare Pages (manifest `features.web.pages`). Everything deploys the SHA CI approved, not the tip of main.
 #
-# Secrets (pass with `secrets: inherit`):
-#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   required.
+# Secrets (declared `required: false` so a caller may map them by name; `secrets: inherit` works only inside the SDK's
+# organization or enterprise, and a `plan` step fails fast naming an empty one):
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   needed to deploy.
 # Repository variables (read from the caller repository):
 #   WRANGLER_JSONC, WRANGLER_PATCH_JSON, WRANGLER_VARS_PATCH_JSON   optional wrangler config sources.
 #   CLOUDFLARE_PAGES_PROJECT_NAME                                    optional; used when the manifest sets no `features.web.pagesProject`;
@@ -25,6 +28,9 @@ name: Worker CD
 
 on:
   workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN: { required: false }
+      CLOUDFLARE_ACCOUNT_ID: { required: false }
     inputs:
       node-version:
         description: Node.js version for every job.
@@ -101,6 +107,25 @@ jobs:
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+      # Fail fast, before checkout and install: a caller that cannot supply the secrets (outside the SDK's organization
+      # `secrets: inherit` passes nothing) would otherwise retry `wrangler` three times and print a generic message.
+      - name: Verify Cloudflare Credentials
+        if: ${{ steps.trigger.outputs.deploy == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || missing+=("CLOUDFLARE_API_TOKEN")
+          [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || missing+=("CLOUDFLARE_ACCOUNT_ID")
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "Cloudflare credentials are present."
+            exit 0
+          fi
+          printf '::error title=Missing Cloudflare Credentials::%s is empty. Set it as a repository or organization secret in this repository. If it is stored in an environment, move it: a reusable workflow does not receive environment secrets through secrets: inherit. If this caller is outside the SDK organization (or enterprise), secrets: inherit passes nothing - map the secret explicitly under the calling job secrets: key.\n' "${missing[*]}"
+          exit 1
 
       - name: Checkout Repository
         if: ${{ steps.trigger.outputs.deploy == 'true' }}
