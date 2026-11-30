@@ -149,7 +149,7 @@ describe('errorResponseFromUnknown', () => {
     expect(own.headers['Retry-After']).toBe('60');
     expect(mapWith('x'.repeat(5000)).body.Exception.Message).toHaveLength(DAILY_LIMIT_MESSAGE_MAX);
     // Not a usable string: the catalog wording stays, and the caught error's text never appears.
-    for (const bad of [undefined, 5, '   ', '\u0000\u0001', null]) {
+    for (const bad of [undefined, 5, ' '.repeat(3), '\u0000\u0001', null]) {
       const mapped = mapWith(bad);
       expect(mapped.body.Exception.Message).not.toContain('raw d1');
       expect(mapped.body.Exception.Message.length).toBeGreaterThan(0);
