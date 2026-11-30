@@ -37,6 +37,8 @@ import type { OpenAPIRoute, OpenAPIRouteSchema, ResponseConfig, ValidatedData } 
 import { UnauthorizedError } from '@rexezuge/errors';
 import { honoPath, isTextResponse, textMediaType } from '@rexezuge/contracts';
 import type { Contract, ContractEndpoints, Endpoint, EndpointResult, EndpointServerInput } from '@rexezuge/contracts';
+import { DEFAULT_SECURITY_NAMES, securityNamesFor, securityRequirements } from './securitySchemes.ts';
+import type { SecurityNames } from './securitySchemes.ts';
 import { errorResponses } from '../openApiErrors.ts';
 import type { ApiApp } from './createApiApp.ts';
 import { FamilyRoute } from './FamilyRoute.ts';
@@ -68,9 +70,10 @@ type ContractHandlers<C extends ContractEndpoints, E extends object = object, V 
 type EndpointRoute = typeof OpenAPIRoute<any>;
 
 /**
- * The chanfana schema for an endpoint: request, success and error responses.
+ * The chanfana schema for an endpoint: request, success and error responses, and `security` for an `access` or
+ * `apiKey` endpoint (the scheme names `createApiApp` registered; the defaults without it). `public` has none.
  */
-function schemaFromEndpoint(endpoint: Endpoint): OpenAPIRouteSchema {
+function schemaFromEndpoint(endpoint: Endpoint, security: SecurityNames = DEFAULT_SECURITY_NAMES): OpenAPIRouteSchema {
   const request: NonNullable<OpenAPIRouteSchema['request']> = {};
   if (endpoint.params !== undefined) request.params = endpoint.params;
   if (endpoint.query !== undefined) request.query = endpoint.query;
@@ -89,10 +92,12 @@ function schemaFromEndpoint(endpoint: Endpoint): OpenAPIRouteSchema {
     ),
   ) as ReturnType<typeof errorResponses>;
 
+  const requirements = securityRequirements(endpoint.auth, security);
   return {
     ...(endpoint.summary !== undefined && { summary: endpoint.summary }),
     ...(endpoint.description !== undefined && { description: endpoint.description }),
     ...(endpoint.tags !== undefined && { tags: [...endpoint.tags] }),
+    ...(requirements !== undefined && { security: requirements }),
     request,
     responses: { ...success, ...errors },
   };
@@ -105,8 +110,9 @@ function schemaFromEndpoint(endpoint: Endpoint): OpenAPIRouteSchema {
 function routeFromEndpoint<EP extends Endpoint, E extends object = object, V extends object = object>(
   endpoint: EP,
   handler: EndpointHandler<EP, E, V>,
+  security: SecurityNames = DEFAULT_SECURITY_NAMES,
 ): EndpointRoute {
-  const schema = schemaFromEndpoint(endpoint);
+  const schema = schemaFromEndpoint(endpoint, security);
   const authenticated = endpoint.auth !== 'public';
 
   class ContractRoute extends FamilyRoute<OpenAPIRouteSchema, E, V> {
@@ -159,10 +165,11 @@ function registerContract<E extends object, V extends object, C extends Contract
   if (unknown.length > 0) throw new TypeError(`registerContract: ${unknown.join(', ')} is not in the contract`);
 
   const router = app as unknown as Record<string, Register>;
+  const security = securityNamesFor(app);
   for (const name of names) {
     const endpoint = contract[name] as Endpoint;
     const handler = (handlers as Record<string, EndpointHandler<Endpoint, E, V>>)[name];
-    router[endpoint.method.toLowerCase()]?.call(app, honoPath(endpoint.path), routeFromEndpoint(endpoint, handler));
+    router[endpoint.method.toLowerCase()]?.call(app, honoPath(endpoint.path), routeFromEndpoint(endpoint, handler, security));
   }
 }
 

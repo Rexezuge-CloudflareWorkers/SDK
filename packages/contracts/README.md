@@ -114,6 +114,8 @@ both a Worker and a browser.
   authenticated surface, and `500` always. `errors` only adds to that list.
 - **Fail-closed auth on the backend.** An `access`/`apiKey` endpoint answers `401`
   when no auth middleware ran on its path.
+- **OpenAPI security.** `auth` is the only auth fact a contract carries; the backend adapter turns it into the
+  document's `security` and `securitySchemes` (`@rexezuge/http/hono`: defaults and the `docs.security` override).
 
 ## Extending
 

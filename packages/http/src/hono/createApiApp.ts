@@ -39,6 +39,8 @@ import { createErrorHandler, createNotFoundHandler } from './errorHandler.ts';
 import type { ErrorBoundaryOptions } from './errorHandler.ts';
 import { bodyLimitGuard, contentTypeGuard, describeMatchers, methodGuard, originGuard, unlessExcluded } from './hardening.ts';
 import type { HardeningOptions } from './hardening.ts';
+import { registerSecuritySchemes } from './securitySchemes.ts';
+import type { DocsSecurity } from './securitySchemes.ts';
 import { rateLimitRule } from './rateLimits.ts';
 import type { RateLimitRule } from './rateLimits.ts';
 import { consoleLogger, requestContext } from './requestContext.ts';
@@ -62,6 +64,13 @@ interface DocsOptions {
   The OpenAPI document's `info`.
   */
   info?: { title: string; version: string; description?: string };
+  /**
+   * The OpenAPI security schemes a contract endpoint's `auth` emits (documentation only; the auth middleware and the
+   * contract's fail-closed `401` are unchanged). Defaults: `access` is `CloudflareAccess`, an apiKey in the
+   * `Cf-Access-Jwt-Assertion` header; `apiKey` is `ApiKey`, an HTTP bearer token. Override a surface to say where
+   * your key travels: schemes are alternatives, and an endpoint accepts any one.
+   */
+  security?: DocsSecurity;
 }
 
 interface ApiAppOptions<E extends object, V extends object = object> extends RequestContextOptions<E> {
@@ -230,6 +239,7 @@ function createApiApp<E extends object, V extends object = object>(options: ApiA
   mountHooks(hono, options.hooks?.afterAuth);
 
   const app = fromHono(hono, routerOptions(options.docs)) as ApiApp<E, V>;
+  registerSecuritySchemes(app, options.docs);
   options.routes?.(app, { hono });
   return app;
 }

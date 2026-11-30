@@ -232,6 +232,32 @@ createApiApp<Env>({
   (`MaybePromise`), so a handler with nothing to await need not be `async`.
 - **Fail-closed auth:** an `access`/`apiKey` endpoint answers `401` when no auth
   middleware set `AuthenticatedUserId` on its path.
+- **OpenAPI `security`:** an `access`/`apiKey` endpoint's `auth` emits `security` and `createApiApp` registers the
+  matching `components.securitySchemes` (a `public` endpoint emits none). Defaults: `access` is `CloudflareAccess`, an
+  `apiKey` scheme in the `Cf-Access-Jwt-Assertion` header (what `accessAuth` reads); `apiKey` is `ApiKey`, an HTTP
+  bearer token. `docs.security` replaces a surface's schemes by name; they are alternatives, and an endpoint accepts
+  any one. This documents the call and drives Swagger UI's Authorize button; it never replaces the fail-closed `401`.
+  A hand-written route can reference the same names in its own `security`.
+
+  ```ts
+  createApiApp<Env>({
+    docs: {
+      info: { title: 'My API', version: '1' },
+      security: {
+        access: {
+          CloudflareAccess: { type: 'apiKey', in: 'header', name: 'Cf-Access-Jwt-Assertion' },
+          CloudflareAccessCookie: { type: 'apiKey', in: 'cookie', name: 'CF_Authorization' },
+        },
+        // OpenAPI cannot put an apiKey in a path segment: document the :api_key path parameter itself and say so.
+        apiKey: {
+          ApiKeyInPath: { type: 'apiKey', in: 'header', name: 'X-Api-Key', description: 'The key is the api_key path segment.' },
+        },
+      },
+    },
+    routes: (app) => registerContract(app, contract, handlers),
+  });
+  ```
+
 - `http` depends on `contracts` (framework-free, zod as types only). The adapter
   is in `/hono` because it needs chanfana, so the root barrel stays
   framework-free and the layer order stays `contracts` → `http` → `web`.
