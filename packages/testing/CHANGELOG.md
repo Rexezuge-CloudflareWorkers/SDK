@@ -1,5 +1,13 @@
 # @rexezuge/testing
 
+## 1.17.1
+
+### Patch Changes
+
+- @rexezuge/http@1.17.1
+  - @rexezuge/runtime@1.17.1
+  - @rexezuge/shared@1.17.1
+
 ## 1.17.0
 
 ### Patch Changes
