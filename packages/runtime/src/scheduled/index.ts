@@ -24,6 +24,8 @@
  * its `BackgroundTaskRunDAO` at the composition root.
  */
 
+import { writeRedactedConsole } from '../redactedConsole.ts';
+
 /**
 The summary a task reports when it finishes.
 */
@@ -92,9 +94,12 @@ interface ExecutionContextLike {
 
 type TaskLogger = (level: 'warn' | 'error', message: string) => void;
 
+/**
+ * The default task logger: the console, with the message redacted by the shared default redactor (the same rules as
+ * `createLogger`'s default sink). Override {@link AbstractScheduledTask.logger} to be stricter, never to skip it.
+ */
 const consoleLogger: TaskLogger = (level, message) => {
-  if (level === 'warn') console.warn(message);
-  else console.error(message);
+  writeRedactedConsole(level, message);
 };
 
 /**
@@ -125,7 +130,7 @@ abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTa
   }
 
   /**
-  Override to route this task's failures somewhere other than the console.
+  Override to route this task's failures somewhere other than the (redacted) console.
   */
   protected logger(): TaskLogger {
     return consoleLogger;

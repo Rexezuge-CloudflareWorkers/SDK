@@ -99,6 +99,19 @@ describe('authenticateAccess', () => {
     await expect(authenticateAccess(request(), binding, {})).rejects.toThrow(AccessAuthError);
   });
 
+  it('redacts a secret-shaped class name in the rejected-binding log line', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
+    const binding: AccessBinding = {
+      getIdentity: async () => {
+        throw Object.defineProperty(new Error('x'), 'name', { value: 'Bearer abc.def.ghi' });
+      },
+    };
+    await expect(authenticateAccess(request(), binding, {})).rejects.toThrow(AccessAuthError);
+    expect(JSON.stringify(debug.mock.calls)).not.toContain('abc.def.ghi');
+    expect(JSON.stringify(debug.mock.calls)).toContain('[REDACTED]');
+    debug.mockRestore();
+  });
+
   it('logs only the class name of a rejected binding, never its message', async () => {
     const debug = vi.spyOn(console, 'debug').mockImplementation(() => {});
     const binding: AccessBinding = {

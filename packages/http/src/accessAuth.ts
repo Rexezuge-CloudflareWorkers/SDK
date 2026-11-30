@@ -34,7 +34,7 @@
  * got right.
  */
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { isValidEmailFormat } from '@rexezuge/shared';
+import { createLogRedactor, isValidEmailFormat } from '@rexezuge/shared';
 import { UnauthorizedError } from '@rexezuge/errors';
 
 /**
@@ -116,6 +116,11 @@ class AccessAuthError extends UnauthorizedError {
  * one resolver per environment for the isolate's lifetime. Refreshed on read so
  * a rotating domain cannot flush a live one.
  */
+/**
+ * The shared default redactor for this file's one log line (a rejection's class name is caller-influenced text).
+ */
+const accessLogRedactor = createLogRedactor();
+
 const JWKS_CACHE_LIMIT = 10;
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
@@ -231,7 +236,9 @@ async function identityFromBinding(binding: AccessBinding | undefined): Promise<
   const logRejected = (error: unknown): void => {
     // The class name only: a binding rejection can carry the identity token it was asked to read.
     const name = error instanceof Error ? error.name : typeof error;
-    console.debug(`[accessAuth] the ACCESS binding getIdentity() rejected (${name}); treating it as no identity.`);
+    console.debug(
+      accessLogRedactor.redactString(`[accessAuth] the ACCESS binding getIdentity() rejected (${name}); treating it as no identity.`),
+    );
   };
   const identity = await binding?.getIdentity().catch(logRejected);
   if (identity?.emailVerified === false || identity?.email_verified === false) return null;

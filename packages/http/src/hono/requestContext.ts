@@ -41,22 +41,41 @@ interface DefaultLoggerOptions {
  */
 const defaultRedactor = createLogRedactor();
 
+type Level = 'debug' | 'info' | 'warn' | 'error';
+
+const LEVEL_RANK: Record<Level, number> = { debug: 0, info: 1, warn: 2, error: 3 };
+
 /**
- * The default request logger: console, prefixed with the request id, every argument redacted. There is no raw mode
+ * The floor for the default logger, resolved exactly as `@rexezuge/runtime`'s `createLogger` does (minus its process-wide
+ * `setLogLevel`, which this package cannot see): `env.LOG_LEVEL`, then `process.env.LOG_LEVEL`, then `info`; an unknown
+ * value is `info`. Read per request because the app is built once, with no `env`; the request's `env` is what carries it.
+ */
+function resolveFloor(env: unknown): number {
+  const injected = env !== null && typeof env === 'object' ? (env as Record<string, unknown>)['LOG_LEVEL'] : undefined;
+  const fromProcess = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.LOG_LEVEL;
+  const level = injected ?? fromProcess ?? 'info';
+  return typeof level === 'string' && Object.hasOwn(LEVEL_RANK, level) ? LEVEL_RANK[level as Level] : LEVEL_RANK.info;
+}
+
+/**
+ * The default request logger: console, prefixed with the request id, every argument redacted, floored at `LOG_LEVEL`
+ * from `env` (default `info`). There is no raw mode
  * here; an app that wants its own sink passes `logger` (`createLogger(...)` from `@rexezuge/runtime` is the usual one).
  */
-function consoleLogger(requestId: string, options: DefaultLoggerOptions = {}): HttpLogger {
+function consoleLogger(requestId: string, options: DefaultLoggerOptions = {}, env?: unknown): HttpLogger {
   const redactor = options.redaction === undefined ? defaultRedactor : createLogRedactor(options.redaction);
   const prefix = `[${requestId}]`;
+  // Re-read per emit, like `createLogger`, so a level installed after construction still applies.
   const emit =
-    (write: (...args: unknown[]) => void) =>
-    (...args: unknown[]): void =>
-      write(prefix, ...redactor.redactArgs(args));
+    (level: Level, write: (...args: unknown[]) => void) =>
+    (...args: unknown[]): void => {
+      if (LEVEL_RANK[level] >= resolveFloor(env)) write(prefix, ...redactor.redactArgs(args));
+    };
   return {
-    debug: emit((...a) => console.debug(...a)),
-    info: emit((...a) => console.info(...a)),
-    warn: emit((...a) => console.warn(...a)),
-    error: emit((...a) => console.error(...a)),
+    debug: emit('debug', (...a) => console.debug(...a)),
+    info: emit('info', (...a) => console.info(...a)),
+    warn: emit('warn', (...a) => console.warn(...a)),
+    error: emit('error', (...a) => console.error(...a)),
   };
 }
 
@@ -70,7 +89,7 @@ function requestContext<E extends object, V extends object>(options: RequestCont
     const c = context as unknown as Context<FamilyEnv<E>>;
     const id = options.requestId?.(c.req.raw) ?? crypto.randomUUID();
     c.set('requestId', id);
-    c.set('logger', factory?.(c.env, id) ?? consoleLogger(id, redaction === undefined ? {} : { redaction }));
+    c.set('logger', factory?.(c.env, id) ?? consoleLogger(id, redaction === undefined ? {} : { redaction }, c.env));
     await next();
     try {
       c.res.headers.set(REQUEST_ID_HEADER, id);

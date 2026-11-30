@@ -422,7 +422,7 @@ describe('requestContext defaults', () => {
     const id = response.headers.get('X-Request-Id') ?? '';
     expect(id).toMatch(/^[\da-f-]{36}$/);
     expect(spies[1]).toHaveBeenCalledWith(`[${id}]`, 'hello');
-    const logger = consoleLogger('r');
+    const logger = consoleLogger('r', {}, { LOG_LEVEL: 'debug' });
     logger.debug('d');
     logger.warn('w');
     logger.error('e');
