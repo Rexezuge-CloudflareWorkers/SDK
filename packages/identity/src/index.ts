@@ -9,7 +9,7 @@
 
 export { registerAccount, resolveAccount, resolveUserId } from './accountLookup.ts';
 export type { AccountLookupDeps } from './accountLookup.ts';
-export { applyIdentityMigrations, IDENTITY_MIGRATION_SQL, FRESH_MIGRATIONS, UPGRADE_MIGRATIONS } from './applyMigrations.ts';
+export { applyIdentityMigrations, FRESH_MIGRATIONS, UPGRADE_MIGRATIONS } from './applyMigrations.ts';
 export type { IdentityMigrationName } from './applyMigrations.ts';
 export { IDENTITY_MIGRATIONS, UPGRADE_USER_IDENTITY, USERS_SCHEMA } from './migrations.ts';
 export { newAccountId, newAnchor, summarize } from './ResolvedAccount.ts';
