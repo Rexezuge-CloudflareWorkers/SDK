@@ -110,21 +110,6 @@ export type { PaginationLabels, PaginationProps } from './Pagination.tsx';
 export { Spinner } from './Spinner.tsx';
 export type { SpinnerProps } from './Spinner.tsx';
 
-export {
-  btnBase,
-  btnBlueStyle,
-  btnGreenStyle,
-  btnSmallStyle,
-  buttonColors,
-  cardStyle,
-  inputStyle,
-  paginationBtnStyle,
-  tableCardStyle,
-  tdStyle,
-  theme,
-  thStyle,
-} from './theme.ts';
-
 export { cn, configureClassMerge } from './utils.ts';
 export type { ClassDictionary, ClassValue } from './utils.ts';
 

@@ -12,8 +12,8 @@ describe('@rexezuge/runtime/testing', () => {
     expect(new Set(Object.keys(testing))).toEqual(new Set(['resetBreakerForTests', 'resetLogLevelForTests']));
   });
 
-  it('keeps the deprecated root-barrel aliases (removed in 2.0) pointing at the same functions', () => {
-    expect(barrel.resetBreakerForTests).toBe(testing.resetBreakerForTests);
-    expect(barrel.resetLogLevelForTests).toBe(testing.resetLogLevelForTests);
+  it('keeps the seams off the production barrel', () => {
+    expect(barrel).not.toHaveProperty('resetBreakerForTests');
+    expect(barrel).not.toHaveProperty('resetLogLevelForTests');
   });
 });

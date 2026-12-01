@@ -24,6 +24,7 @@
  * its `BackgroundTaskRunDAO` at the composition root.
  */
 
+import { assertFinalMembers } from '@rexezuge/shared';
 import { isLevelEnabled } from '../logger.ts';
 import { writeRedactedConsole } from '../redactedConsole.ts';
 
@@ -114,6 +115,10 @@ function consoleLoggerFor(env: unknown): TaskLogger {
  * runs recorded, override {@link getTaskType}.
  */
 abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTaskEnv> {
+  public constructor() {
+    assertFinalMembers(this, AbstractScheduledTask, ['handle']);
+  }
+
   /**
    * The task type recorded against each run, or `null` to opt out.
    *
@@ -128,11 +133,21 @@ abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTa
   }
 
   /**
-  Factory Method for the recorder. Override in tests.
-  */
-  protected createRunRecorder(): TaskRunRecorder | null {
+   * Factory Method for the recorder, handed the invocation's bindings so a task
+   * binds its DAO from `env` without overriding the `@final` {@link handle}.
+   * Override in tests.
+   */
+  protected createRunRecorder(_env: TEnv): TaskRunRecorder | null {
     return null;
   }
+
+  /**
+   * Called first in every {@link handle}, before the recorder is created, with the
+   * invocation's bindings. The place to reset per-invocation state (a subrequest
+   * counter, a cache) on an instance the registry may reuse. It must not throw: it
+   * runs outside the run record, so a throw is unrecorded.
+   */
+  protected beginInvocation(_env: TEnv): void {}
 
   /**
   Override to route this task's failures somewhere other than the (redacted) console.
@@ -142,9 +157,9 @@ abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTa
   }
 
   /**
-   * The bindings of the run in progress, kept only so the default logger can read `LOG_LEVEL` from them.
+   * The bindings of the run in progress: the default logger reads `LOG_LEVEL` from them and `createApplicationRun` hands them to the recorder factory.
    */
-  private logEnv: unknown;
+  private logEnv: TEnv | undefined;
 
   /**
    * How a caught error becomes the `errorMessage` written to the run record.
@@ -198,12 +213,14 @@ abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTa
    * written **before** the error is re-raised — that ordering is the point of
    * this method, and a subclass that overrides `handle` loses it.
    *
-   * @final Extend through {@link handleScheduledTask} and the hooks above.
+   * @final Extend through {@link handleScheduledTask} and the hooks above. A
+   * subclass that redeclares it is refused at construction (`TypeError`).
    */
   public async handle(event: ScheduledControllerLike, env: TEnv, ctx: ExecutionContextLike): Promise<void> {
     this.logEnv = env;
+    this.beginInvocation(env);
     const taskType = this.getTaskType();
-    const recorder = taskType === null ? null : this.createRunRecorder();
+    const recorder = taskType === null ? null : this.createRunRecorder(env);
 
     let runId: string | null = null;
     if (recorder && taskType !== null) {
@@ -243,7 +260,10 @@ abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTa
    * rather than a single row for the whole cron.
    */
   protected async createApplicationRun(taskType: string, applicationId: string): Promise<ApplicationRunHandle | null> {
-    const recorder = this.createRunRecorder();
+    if (this.logEnv === undefined) {
+      throw new Error(`${this.constructor.name}: createApplicationRun is only valid inside handleScheduledTask`);
+    }
+    const recorder = this.createRunRecorder(this.logEnv);
     if (!recorder) return null;
     const runId = await recorder.startRun({ taskType, applicationId });
 

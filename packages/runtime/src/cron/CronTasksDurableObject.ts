@@ -1,6 +1,6 @@
 import type { DurableObject } from 'cloudflare:workers';
 import { AbstractDurableObjectWorker } from '../base/AbstractDurableObjectWorker.ts';
-import { assertFinalMembers } from '../base/finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 import { createLogger } from '../logger.ts';
 import type { Logger } from '../logger.ts';
 import type {

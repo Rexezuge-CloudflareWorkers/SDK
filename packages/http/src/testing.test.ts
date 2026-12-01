@@ -7,8 +7,8 @@ describe('@rexezuge/http/testing', () => {
     expect(new Set(Object.keys(testing))).toEqual(new Set(['getRateLimitBucketCountForTests', 'resetRateLimitForTests']));
   });
 
-  it('keeps the deprecated root-barrel aliases (removed in 2.0) pointing at the same functions', () => {
-    expect(barrel.resetRateLimitForTests).toBe(testing.resetRateLimitForTests);
-    expect(barrel.getRateLimitBucketCountForTests).toBe(testing.getRateLimitBucketCountForTests);
+  it('is not re-exported from the production barrel', () => {
+    expect(barrel).not.toHaveProperty('resetRateLimitForTests');
+    expect(barrel).not.toHaveProperty('getRateLimitBucketCountForTests');
   });
 });

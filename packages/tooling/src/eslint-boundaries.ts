@@ -26,29 +26,6 @@ import type tseslint from 'typescript-eslint';
  */
 
 /**
- * The directories the boundary rules cover, in the canonical layout.
- *
- * Kept here, beside the table it scopes: `defineRepoLintConfig` filters the
- * canonical layers by `projectDirs`, and a reader of the layer table should not
- * have to open the config assembly to learn which directories it covers.
- */
-export const DEFAULT_PROJECT_DIRS: readonly string[] = [
-  'packages/shared',
-  'packages/backend-errors',
-  'packages/backend-runtime',
-  'packages/backend-data',
-  'packages/provider-clients',
-  'packages/webdav',
-  'packages/dav-store',
-  'packages/git-protocol',
-  'packages/git-service',
-  'packages/backend-services',
-  'apps/api',
-  'apps/background',
-  'apps/web',
-];
-
-/**
  * One layer's ban list, as the repo-relative package suffixes it may not import.
  *
  * Converged from all nine family repos. `backend-data` and `backend-services`

@@ -43,11 +43,6 @@
  * double usable without a framework import.
  */
 
-import {
-  getRateLimitBucketCountForTests as getRateLimitBucketCountForTestsSeam,
-  resetRateLimitForTests as resetRateLimitForTestsSeam,
-} from './testing.ts';
-
 export { clientIp, MAX_BUCKETS, rateLimit } from './rateLimit.ts';
 export type { RateLimitContext, RateLimitHandler, RateLimitOptions } from './rateLimit.ts';
 
@@ -82,7 +77,6 @@ export {
   errorBody,
   errorResponseFromUnknown,
   mapError,
-  toErrorResponse,
   toServiceError,
   DAILY_LIMIT_MESSAGE_MAX,
   INTERNAL_SERVER_MESSAGE,
@@ -108,15 +102,3 @@ export type { OriginGuardOptions } from './requestGuards.ts';
 
 export { BaseRoute, createRouteHandler } from './routeBase.ts';
 export type { RouteContext, RouteHandler, RouteHandlerOptions } from './routeBase.ts';
-
-// Test seams, re-exported from the root barrel only for compatibility. Bound as
-// consts rather than re-export specifiers so the @deprecated tag reaches callers.
-
-/**
- * @deprecated Import from '@rexezuge/http/testing'. Removed in 2.0.
- */
-export const resetRateLimitForTests: typeof resetRateLimitForTestsSeam = resetRateLimitForTestsSeam;
-/**
- * @deprecated Import from '@rexezuge/http/testing'. Removed in 2.0.
- */
-export const getRateLimitBucketCountForTests: typeof getRateLimitBucketCountForTestsSeam = getRateLimitBucketCountForTestsSeam;

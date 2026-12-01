@@ -3,6 +3,7 @@ import type { DurableObjectNamespaceLike } from '../cron/dispatchCronToDurableOb
 import { assertCronInstanceName, CRON_TASKS_INSTANCE_NAME } from '../cron/cronContract.ts';
 import type { CronRunRequestBody } from '../cron/cronContract.ts';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 
 /**
  * Minimal Workers-compatible context types so backend-runtime typechecks
@@ -24,6 +25,10 @@ interface WorkerScheduledController {
 }
 
 abstract class AbstractEntrypointWorker {
+  public constructor() {
+    assertFinalMembers(this, AbstractEntrypointWorker, ['fetch', 'scheduled']);
+  }
+
   /**
    * The HTTP request path.
    *
@@ -39,8 +44,7 @@ abstract class AbstractEntrypointWorker {
    * actually runs.
    *
    * @final Owns the error envelope; extend through {@link onRequest}. A
-   * subclass override is not refused at runtime (that would break 1.x
-   * consumers) but is outside the contract — see `docs/design-charter.md`.
+   * subclass that redeclares it is refused at construction (`TypeError`).
    */
   public async fetch(request: Request, env: Env, ctx: WorkerExecutionContext): Promise<Response> {
     try {
@@ -55,7 +59,8 @@ abstract class AbstractEntrypointWorker {
    * The cron entry.
    *
    * @final Owns the error containment; extend through {@link onScheduled} or,
-   * for the family's standard cron, {@link cronTasksNamespace}.
+   * for the family's standard cron, {@link cronTasksNamespace}. A subclass that redeclares
+   * it is refused at construction (`TypeError`).
    */
   public async scheduled(event: WorkerScheduledController, env: Env, ctx: WorkerExecutionContext): Promise<void> {
     try {

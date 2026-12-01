@@ -10,6 +10,7 @@ your repo adapts, and these scripts do the adapting.**
 | `rename-imports.ts` | `@your-scope/backend-errors` → `@rexezuge/errors`, `shared/utils` → `@rexezuge/shared`, `shared/i18n` → `@rexezuge/i18n`, `backend-data/utils` → `@rexezuge/d1`, `backend-data/dao/UserDAO` → `@rexezuge/identity`, … |
 | `rename-symbols.ts` | Call/construction/import sites of the drifted names → the kit's canonical ones (`withRetry`→`run`, `firstWithRetry`→`first`, `AppConfig`→`AppConfiguration`, `this.resolveUserById`→`this.resolveAccountById`, …)     |
 | `mapping.ts`        | Both tables, in one place. A rename absent from here is deliberate — the kit kept the source spelling.                                                                                                                |
+| `move-symbols.ts`   | The 2.0 moves: a test seam back to its `/testing` subpath (`resetRateLimitForTests` from `@rexezuge/http` → `@rexezuge/http/testing`), and the removed `@rexezuge/tooling/test/mocks/cloudflare-workers` specifier.   |
 | `adopt.ts`          | The orchestrator: walks the repo, applies both transforms, reports.                                                                                                                                                   |
 
 ### Two scopes, because some names mean different things in different positions

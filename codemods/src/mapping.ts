@@ -204,6 +204,31 @@ export const PACKAGE_SYMBOL_RENAMES: Readonly<Record<string, Readonly<Record<str
 };
 
 /**
+ * Symbols that moved to another subpath of the **same** kit package in 2.0.
+ *
+ * The test seams left the production barrels: `import { resetRateLimitForTests } from '@rexezuge/http'` becomes an import
+ * from `@rexezuge/http/testing`. Keyed by the specifier the symbol was imported (or re-exported) from; the value maps each
+ * moved name to the specifier it now lives at. Applied by `move-symbols.ts`, which splits one clause into one per target.
+ */
+export const PACKAGE_SYMBOL_MOVES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  '@rexezuge/http': {
+    resetRateLimitForTests: '@rexezuge/http/testing',
+    getRateLimitBucketCountForTests: '@rexezuge/http/testing',
+  },
+  '@rexezuge/runtime': {
+    resetBreakerForTests: '@rexezuge/runtime/testing',
+    resetLogLevelForTests: '@rexezuge/runtime/testing',
+  },
+};
+
+/**
+ * Whole kit specifiers that were removed in 2.0, with the specifier that replaces them.
+ */
+export const SPECIFIER_MOVES: Readonly<Record<string, string>> = {
+  '@rexezuge/tooling/test/mocks/cloudflare-workers': '@rexezuge/testing/cloudflare-workers',
+};
+
+/**
  * A consumer repo's departures from the tables above, loaded from the JSON file
  * passed to `adopt.ts --rules`.
  *

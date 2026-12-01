@@ -52,7 +52,7 @@ await applyIdentityMigrations(env.DB); // fresh install: users.sql
 await applyIdentityMigrations(env.DB, { upgrade: true }); // legacy DB: + upgrade-user-identity.sql (rerunnable)
 ```
 
-Executed through `@rexezuge/d1`'s splitter — one `batch()` per file, matching D1's own per-file apply, so a failure names its file. `IDENTITY_MIGRATIONS` — the ordered `{ name, sql }` list — is the one canonical export for repos that apply migrations through their own runner. `IDENTITY_MIGRATION_SQL` (the same two strings keyed by file name) is `@deprecated` and removed in 2.0. The upgrade backfills a verified registry row for every anchor, which is what lets pre-identity databases resolve addresses the old way until they migrate.
+Executed through `@rexezuge/d1`'s splitter — one `batch()` per file, matching D1's own per-file apply, so a failure names its file. `IDENTITY_MIGRATIONS` — the ordered `{ name, sql }` list — is the one canonical export for repos that apply migrations through their own runner. The upgrade backfills a verified registry row for every anchor, which is what lets pre-identity databases resolve addresses the old way until they migrate.
 
 ## Extending
 

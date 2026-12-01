@@ -201,13 +201,6 @@ function errorResponseFromUnknown(
   return json(mapped.body, mapped.status, mapped.headers);
 }
 
-/**
- * @deprecated Renamed to {@link errorResponseFromUnknown}: the old name collides
- * with `ServiceError#toErrorResponse` in `@rexezuge/errors`. Removed in 2.0; the
- * kit codemod rewrites imports from `@rexezuge/http`.
- */
-const toErrorResponse: typeof errorResponseFromUnknown = errorResponseFromUnknown;
-
-export { errorBody, errorResponseFromUnknown, mapError, toErrorResponse, DAILY_LIMIT_MESSAGE_MAX, INTERNAL_SERVER_MESSAGE };
+export { errorBody, errorResponseFromUnknown, mapError, DAILY_LIMIT_MESSAGE_MAX, INTERNAL_SERVER_MESSAGE };
 export { toServiceError } from './errorClassification.ts';
 export type { DailyLimitDetector, ErrorMapperOptions, MappedError };

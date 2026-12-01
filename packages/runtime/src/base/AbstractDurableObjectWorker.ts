@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 
 /**
  * The Durable Object base: one `fetch` entry, error containment inside it.
@@ -16,10 +17,14 @@ import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
  * gets a parseable response.
  */
 abstract class AbstractDurableObjectWorker<TEnv = Env> extends DurableObject<TEnv> {
+  public constructor(ctx: ConstructorParameters<typeof DurableObject>[0], env: TEnv) {
+    super(ctx, env);
+    assertFinalMembers(this, AbstractDurableObjectWorker, ['fetch']);
+  }
+
   /**
-   * @final Owns the error containment; extend through {@link onRequest}. Not
-   * refused at runtime in 1.x (that would break consumers), but outside the
-   * contract — see `docs/design-charter.md`.
+   * @final Owns the error containment; extend through {@link onRequest}. A
+   * subclass that redeclares it is refused at construction (`TypeError`).
    */
   public async fetch(request: Request): Promise<Response> {
     try {

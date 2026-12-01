@@ -4,6 +4,14 @@ The conventions every Rexezuge-CloudflareWorkers repo follows: the SDK itself, e
 They are short on purpose. Where a rule can be enforced it is (lint, the manifest, `rexezuge doctor`); this page records the ones
 that are not, and the reason for the ones that are. A repo's `AGENTS.md` links here instead of restating them.
 
+## New repos
+
+A new family repo is created **only** with the scaffolder: `pnpm create @rexezuge/worker <dir> --features d1,web,background,backup-d1`. It writes the
+canonical tree (manifest, catalog, presets, thin workflow callers, `AGENTS.md`) and its test suite proves the result: every supported feature combination
+is scaffolded into a temporary directory and `rexezuge doctor` must score it 100, with no install. Do not start a repo by copying another one: a copy carries
+that repo's drift, and the doctor score is the only thing that tells you. A feature the scaffolder does not offer is added to the scaffolder first (a template
+and a row in the matrix test), then to repos.
+
 ## Commits
 
 ```

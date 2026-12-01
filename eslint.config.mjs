@@ -3,10 +3,9 @@
 // the rule reasons live in `@rexezuge/tooling`, so this file is only the
 // scope and the boundaries that are specific to the kit's own layout.
 //
-// Canonical `projectDirs` do not apply here — the worker repos' layers
-// (`backend-data`, `provider-clients`, …) do not exist in this tree — so
-// only `packages/shared` is inherited from the canonical table and every
-// other kit boundary is an `extraLayers` entry below. Each entry flows to
+// The canonical table's worker-repo layers (`backend-data`, `provider-clients`,
+// …) do not exist in this tree and match no file, so only `packages/shared` is
+// inherited from it and every other kit boundary is an `extraLayers` entry below. Each entry flows to
 // both the static `no-restricted-imports` rule and the dynamic-`import()`
 // `no-restricted-syntax` guard, same as in consumers.
 import globals from 'globals';
@@ -33,7 +32,6 @@ export default [
     // `hono`/`chanfana`, `jose` and hand-built error envelopes are the strict
     // side's: only the http package (and apps/api, none here) may hold them.
     httpDirs: ['packages/http'],
-    projectDirs: ['packages/shared'],
     extraIgnores: ['packages/*/dist/**'],
     extraLayers: [
       {
@@ -112,7 +110,8 @@ export default [
           at('cli'),
           at('create-worker'),
         ],
-        message: 'tooling must stay dependency-free except d1 (backup encryption) and testing (the cloudflare:workers mock it re-exports)',
+        message:
+          'tooling must stay dependency-free except d1 (backup encryption) and testing (the cloudflare:workers mock the Vitest factories alias)',
       },
       {
         dir: 'packages/cli',

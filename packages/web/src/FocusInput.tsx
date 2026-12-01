@@ -1,6 +1,5 @@
 import { useState, type CSSProperties, type FocusEvent, type InputHTMLAttributes, type ReactElement } from 'react';
 import { Input } from './Input.tsx';
-import { legacyPalette } from './legacyPalette.ts';
 
 /**
  * A text field that paints its border while it holds focus.
@@ -28,11 +27,17 @@ import { legacyPalette } from './legacyPalette.ts';
  * focus management for no gain.
  */
 
+/**
+The resting and focused border colours. Overridable per field through `style`.
+*/
+const BORDER_COLOR = '#374151';
+const FOCUS_BORDER_COLOR = '#3b82f6';
+
 type FocusInputProps = InputHTMLAttributes<HTMLInputElement>;
 
 function FocusInput({ style, onFocus, onBlur, ...rest }: Readonly<FocusInputProps>): ReactElement {
   const [focused, setFocused] = useState(false);
-  const focusStyle: CSSProperties = { borderColor: focused ? legacyPalette.focusBorder : legacyPalette.border, ...style };
+  const focusStyle: CSSProperties = { borderColor: focused ? FOCUS_BORDER_COLOR : BORDER_COLOR, ...style };
 
   const handleFocus = (event: FocusEvent<HTMLInputElement>): void => {
     setFocused(true);

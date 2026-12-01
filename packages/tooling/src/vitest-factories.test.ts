@@ -7,6 +7,7 @@ import { defineUnitVitestConfig } from './vitest.ts';
 import { defineWebVitestConfig } from './vitest-web.ts';
 import { defineRepoVitestConfig } from './vitest-repo.ts';
 import { defineIntegrationVitestConfig } from './vitest-integration.ts';
+import type { IntegrationVitestConfigOptions } from './vitest-integration.ts';
 
 const ROOT = new URL('.', import.meta.url).href;
 
@@ -127,6 +128,18 @@ describe('defineIntegrationVitestConfig', () => {
     const test = testOf(defineIntegrationVitestConfig({ scope: '@fixture', root: ROOT, include: ['test/integration/**/*.test.ts'] }));
     expect(test['include']).toEqual(['test/integration/**/*.test.ts']);
     expect(test['pool']).toBeUndefined();
+  });
+
+  it('accepts a PoolRunnerInitializer such as cloudflarePool() without a cast, and a builtin name', () => {
+    // The shape `cloudflarePool()` returns; typed through the option so a regression to `Pool` fails typecheck.
+    const initializer: NonNullable<IntegrationVitestConfigOptions['pool']> = {
+      name: 'cloudflare-pool',
+      createPoolWorker: () => {
+        throw new Error('not started in this test');
+      },
+    };
+    expect(testOf(defineIntegrationVitestConfig({ scope: '@fixture', root: ROOT, pool: initializer }))['pool']).toBe(initializer);
+    expect(testOf(defineIntegrationVitestConfig({ scope: '@fixture', root: ROOT, pool: 'threads' }))['pool']).toBe('threads');
   });
 });
 

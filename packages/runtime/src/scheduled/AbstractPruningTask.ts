@@ -1,4 +1,4 @@
-import { assertFinalMembers } from '../base/finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 import { AbstractScheduledTask } from './index.ts';
 import type { ExecutionContextLike, ScheduledControllerLike, ScheduledTaskEnv, TaskRunSummary } from './index.ts';
 

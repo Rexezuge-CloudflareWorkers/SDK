@@ -58,7 +58,7 @@ import pluginRegexp from 'eslint-plugin-regexp';
 import eslintConfigPrettier from 'eslint-config-prettier';
 import prettier from 'eslint-plugin-prettier';
 import type { FlatConfig } from 'typescript-eslint';
-import { DEFAULT_PROJECT_DIRS, layerBans, restrictedDynamicImports, restrictedImports } from './eslint-boundaries.ts';
+import { layerBans, restrictedDynamicImports, restrictedImports } from './eslint-boundaries.ts';
 import type { RepoLintConfigOptions } from './eslint-options.ts';
 import { manifestBrowserDirs, manifestHttpDirs, manifestLayerBans } from './eslint-manifest.ts';
 import { strictConfigs } from './eslint-strict.ts';
@@ -118,11 +118,7 @@ export function defineRepoLintConfig(options: RepoLintConfigOptions): FlatConfig
   const manifest = options.manifest === false ? null : (options.manifest ?? loadManifest(options.tsconfigRootDir ?? process.cwd()));
   const scope = options.scope ?? manifest?.scope;
   if (scope === undefined) throw new Error('defineRepoLintConfig: pass `scope`, or add a `.rexezuge.jsonc` manifest that declares it.');
-  const projectDirs = options.projectDirs ?? DEFAULT_PROJECT_DIRS;
-  const layerRows =
-    manifest?.layers === undefined
-      ? layerBans(scope).filter((layer) => projectDirs.some((dir) => layer.dir.startsWith(dir)))
-      : manifestLayerBans(manifest);
+  const layerRows = manifest?.layers === undefined ? layerBans(scope) : manifestLayerBans(manifest);
   const bans = [...layerRows, ...(options.extraLayers ?? [])];
   const browserDirs = manifestBrowserDirs(manifest);
 

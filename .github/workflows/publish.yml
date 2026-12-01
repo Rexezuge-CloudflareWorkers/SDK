@@ -95,10 +95,15 @@ jobs:
         run: pnpm changeset publish
 
   # The reusable workflows and composite actions are consumed as `Rexezuge-CloudflareWorkers/SDK/...@v1`, so the
-  # floating major tag has to follow each release or consumers never see a workflow fix.
+  # floating tag has to follow each release or consumers never see a workflow fix.
+  #
+  # The tag is the *workflow interface* major, not the package major: it is `WORKFLOW_TAG` in
+  # `packages/cli/src/workflow-callers.ts`, and it moves only when a workflow's inputs, jobs or required secrets
+  # break. SDK 2.0 (a package-API major) leaves the workflows alone, so `2.x.y` keeps moving `v1`.
   #
   # Guarded, because moving a tag is the one irreversible-looking thing this workflow does:
-  #   * only the tag of the released version's own major (`1.14.0` moves `v1`, never `v2`);
+  #   * only the tag the cli declares as `WORKFLOW_TAG`, and only when its number is not above the released major
+  #     (`2.1.0` moves `v1` while the cli says `v1`; a release `1.x` never moves a `v2` that is not declared yet);
   #   * only a stable `X.Y.Z` of at least 1.0.0;
   #   * only once npm actually has that version, so a failed or no-op publish moves nothing;
   #   * only forward: if the tag already points at a commit that is not an ancestor of the released SHA, it is left alone.
@@ -132,7 +137,15 @@ jobs:
             echo "@rexezuge/cli@$version is not on npm; leaving the major tag alone."
             exit 0
           fi
-          tag="v${version%%.*}"
+          tag="$(sed -n "s/^export const WORKFLOW_TAG = '\(v[0-9][0-9]*\)';.*/\1/p" packages/cli/src/workflow-callers.ts)"
+          if [ -z "$tag" ]; then
+            echo "::error::WORKFLOW_TAG not found in packages/cli/src/workflow-callers.ts."
+            exit 1
+          fi
+          if [ "${tag#v}" -gt "${version%%.*}" ]; then
+            echo "$tag is above the released major ${version%%.*}; leaving it alone."
+            exit 0
+          fi
           if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
             if ! git merge-base --is-ancestor "refs/tags/$tag" "$RELEASE_SHA"; then
               echo "::warning::$tag points at a commit that is not an ancestor of $RELEASE_SHA; not moving it backwards."

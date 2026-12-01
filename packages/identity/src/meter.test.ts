@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { D1PreparedStatement, D1Queryable } from '@rexezuge/d1';
 import { SubrequestCounter } from '@rexezuge/shared';
-import { FRESH_MIGRATIONS, IDENTITY_MIGRATION_SQL, UPGRADE_MIGRATIONS } from './applyMigrations.ts';
-import { IDENTITY_MIGRATIONS } from './migrations.ts';
+import { FRESH_MIGRATIONS, UPGRADE_MIGRATIONS } from './applyMigrations.ts';
+import { IDENTITY_MIGRATIONS, UPGRADE_USER_IDENTITY, USERS_SCHEMA } from './migrations.ts';
 import { UserDAO } from './UserDAO.ts';
 import { UserEmailDAO } from './UserEmailDAO.ts';
 import { UserIdentityService } from './UserIdentityService.ts';
@@ -46,11 +46,8 @@ describe('identity metering', () => {
 });
 
 describe('identity migrations exports', () => {
-  it('keeps the deprecated map in step with the canonical ordered list', () => {
-    expect(IDENTITY_MIGRATIONS.map((migration) => migration.sql)).toEqual([
-      IDENTITY_MIGRATION_SQL['users.sql'],
-      IDENTITY_MIGRATION_SQL['upgrade-user-identity.sql'],
-    ]);
+  it('lists the two schema files in apply order', () => {
+    expect(IDENTITY_MIGRATIONS.map((migration) => migration.sql)).toEqual([USERS_SCHEMA, UPGRADE_USER_IDENTITY]);
     expect(FRESH_MIGRATIONS).toEqual(['users.sql']);
     expect(UPGRADE_MIGRATIONS).toEqual(['users.sql', 'upgrade-user-identity.sql']);
   });

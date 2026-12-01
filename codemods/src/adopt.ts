@@ -32,6 +32,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mergeRules, type ConsumerRules } from './mapping';
 import { renameImports } from './rename-imports';
+import { moveSymbols } from './move-symbols';
 import { renameSymbols } from './rename-symbols';
 import { rewriteComponentImports } from './web-components';
 
@@ -153,7 +154,11 @@ function main(): void {
     // changed a component name on the way past — running it first would rewrite
     // a specifier whose identifier no longer matches what the file uses.
     const components = rewriteComponentImports(imports.output);
-    const symbols = renameSymbols(components.output, rules);
+    const renamed = renameSymbols(components.output, rules);
+    // The 2.0 moves (a test seam to its `/testing` subpath, a removed kit specifier) run last: they read the kit
+    // specifiers the earlier passes just produced.
+    const moved = moveSymbols(renamed.output);
+    const symbols = { output: moved.output, changes: renamed.changes + moved.changes };
     countReferences(symbols.output, scope, packages);
     for (const specifier of imports.unmapped) {
       if (!report.unmappedImports.includes(specifier)) report.unmappedImports.push(specifier);

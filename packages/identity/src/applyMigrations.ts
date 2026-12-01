@@ -15,13 +15,6 @@ const MIGRATION_SQL_BY_NAME = {
 type IdentityMigrationName = keyof typeof MIGRATION_SQL_BY_NAME;
 
 /**
- * @deprecated Use `IDENTITY_MIGRATIONS` — the one canonical migrations export,
- * an ordered `{ name, sql }` list. This map carries the same two SQL strings
- * under different names. Removed in 2.0.
- */
-const IDENTITY_MIGRATION_SQL: Readonly<Record<IdentityMigrationName, string>> = MIGRATION_SQL_BY_NAME;
-
-/**
 The full fresh-install order.
 */
 const FRESH_MIGRATIONS: readonly IdentityMigrationName[] = ['users.sql'];
@@ -58,5 +51,5 @@ async function applyIdentityMigrations(db: D1Queryable, options: { upgrade?: boo
   }
 }
 
-export { applyIdentityMigrations, IDENTITY_MIGRATION_SQL, FRESH_MIGRATIONS, UPGRADE_MIGRATIONS };
+export { applyIdentityMigrations, FRESH_MIGRATIONS, UPGRADE_MIGRATIONS };
 export type { IdentityMigrationName };

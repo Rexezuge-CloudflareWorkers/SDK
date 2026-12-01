@@ -1,6 +1,6 @@
 import { AbstractQueueWorker } from '../base/AbstractQueueWorker.ts';
 import type { WorkerExecutionContext } from '../base/AbstractEntrypointWorker.ts';
-import { assertFinalMembers } from '../base/finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 import { createLogger } from '../logger.ts';
 import type { Logger } from '../logger.ts';
 import { writeRedactedConsole } from '../redactedConsole.ts';

@@ -20,7 +20,7 @@
 import { defineConfig } from 'vitest/config';
 import { asVitePlugins } from './plugin-option.ts';
 import type { PluginOption } from './plugin-option.ts';
-import type { Pool } from 'vitest/node';
+import type { InlineConfig } from 'vitest/node';
 import { workspaceAliases } from './vitest-aliases.ts';
 import type { VitestAlias } from './vitest-aliases.ts';
 
@@ -58,10 +58,12 @@ export interface IntegrationVitestConfigOptions {
    */
   readonly plugins?: readonly PluginOption[];
   /**
-   * The pool (the workerd `cloudflarePool()`). The runner's own `Pool` type,
-   * so a custom pool is accepted without importing its provider.
+   * The pool (the workerd `cloudflarePool()`). The runner's own `test.pool`
+   * type — a built-in pool name or a `PoolRunnerInitializer` object — so
+   * `cloudflarePool(...)` is accepted without a cast and without importing its
+   * provider.
    */
-  readonly pool?: Pool;
+  readonly pool?: NonNullable<InlineConfig['pool']>;
   /**
    * Compile-time defines (the migration SQL/SQLite bundle each suite injects).
    * Opaque, passed through.

@@ -4,7 +4,6 @@ import {
   errorBody,
   errorResponseFromUnknown,
   mapError,
-  toErrorResponse,
   toServiceError,
   DAILY_LIMIT_MESSAGE_MAX,
   INTERNAL_SERVER_MESSAGE,
@@ -40,29 +39,29 @@ describe('errorBody', () => {
   });
 });
 
-describe('toErrorResponse', () => {
+describe('errorResponseFromUnknown', () => {
   it('answers in the family envelope with the catalog status', () => {
-    const response = toErrorResponse(new NotFoundError(), json);
+    const response = errorResponseFromUnknown(new NotFoundError(), json);
     expect(response.status).toBe(404);
   });
 
   it('answers 500 for an unknown thrown value', () => {
-    expect(toErrorResponse(new Error('boom'), json).status).toBe(500);
+    expect(errorResponseFromUnknown(new Error('boom'), json).status).toBe(500);
   });
 
   it('preserves a 429 rather than flattening it to 500', () => {
     // A client that is told "slow down" but reads a 500 retries immediately.
-    expect(toErrorResponse(new RateLimitedError(), json).status).toBe(429);
+    expect(errorResponseFromUnknown(new RateLimitedError(), json).status).toBe(429);
   });
 
   it('maps an UpgradeRequiredError to a 426 with its message exposed', async () => {
-    const response = toErrorResponse(new UpgradeRequiredError('Use the new client.'), json);
+    const response = errorResponseFromUnknown(new UpgradeRequiredError('Use the new client.'), json);
     expect(response.status).toBe(426);
     expect(await response.json()).toEqual({ Exception: { Type: 'UpgradeRequired', Message: 'Use the new client.' } });
   });
 
   it('attaches headers the caller declared for the status', () => {
-    const response = toErrorResponse(new RateLimitedError(), json, {
+    const response = errorResponseFromUnknown(new RateLimitedError(), json, {
       headers: (status): Record<string, string> => (status === 429 ? { 'Retry-After': '30' } : {}),
     });
     expect(response.headers.get('Retry-After')).toBe('30');
@@ -71,19 +70,13 @@ describe('toErrorResponse', () => {
   it('defers to a surface-specific dialect when one is supplied', () => {
     // One surface, one dialect: a client parsing that surface cannot read the
     // canonical envelope.
-    const response = toErrorResponse(new NotFoundError(), json, { toResponse: () => new Response('code=70', { status: 200 }) });
+    const response = errorResponseFromUnknown(new NotFoundError(), json, { toResponse: () => new Response('code=70', { status: 200 }) });
     expect(response.status).toBe(200);
   });
 
   it('falls through when the surface declines to handle the error', () => {
-    const response = toErrorResponse(new NotFoundError(), json, { toResponse: () => {} });
+    const response = errorResponseFromUnknown(new NotFoundError(), json, { toResponse: () => {} });
     expect(response.status).toBe(404);
-  });
-});
-
-describe('errorResponseFromUnknown', () => {
-  it('is the canonical name; toErrorResponse is its deprecated alias', () => {
-    expect(toErrorResponse).toBe(errorResponseFromUnknown);
   });
 
   it('answers a structural ZodError as a 400 naming the first issue', async () => {

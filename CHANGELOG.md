@@ -20,6 +20,19 @@ them, read these first.
 | 1.1.0   | `shared`         | `CursorCodec.decodeOrThrow` takes a `string` (not `string \| undefined \| null`) and returns `T`, never `undefined`: it no longer answers "absent" as well as "malformed". A present cursor decodes or throws. | Decide absence at the call site before calling it, or use the lenient `decode`.                                      |
 | 1.7.0   | `http`           | `RateLimitOptions.surface` is removed. It was declared and never read.                                                                                                                                         | Pass the surface's envelope through `onThrottled(retryAfter, c)`.                                                    |
 
+## 2.0.0
+
+The deprecated 1.x surface is removed, `@final` is enforced everywhere, and new repos are scaffold-only (Phase 5 of RFC 0001). The guide, with the
+per-consumer audit and the replacement for every removal, is [`docs/migrations/2.0.md`](docs/migrations/2.0.md); the changeset is `.changeset/sdk-2-0.md`.
+
+- **Removed:** `toErrorResponse` and the root-barrel test seams (`http`, `runtime`), `DOCS_CONTENT_SECURITY_POLICY`, `IDENTITY_MIGRATION_SQL`, `projectDirs`
+  and the `cloudflare:workers` shim (`tooling`), the inline-style `theme` tokens (`web`).
+- **Enforced:** the five 1.x bases refuse a redeclared `@final` entry at construction. `AbstractScheduledTask` gains `beginInvocation(env)` and passes `env`
+  to `createRunRecorder`, so a consumer no longer overrides `handle` to capture its bindings (four consumers did).
+- **Codemods:** `move-symbols.ts` now splits a seam import onto its `/testing` subpath and rewrites the removed tooling shim specifier (1.x said it could not).
+- **Fixed:** the `ServiceUnavailable` catalog row agrees with the runtime (`expose: false`); `defineIntegrationVitestConfig({ pool })` accepts `cloudflarePool()`.
+- **Workflows stay `@v1`:** `publish.yml` moves the tag the cli declares (`WORKFLOW_TAG`), so `2.x` releases keep `v1` current.
+
 ## Unreleased
 
 **Two more new npm packages need a manual first publish**: `@rexezuge/cli` and `@rexezuge/create-worker` (see `.changeset/cli-create.md`).

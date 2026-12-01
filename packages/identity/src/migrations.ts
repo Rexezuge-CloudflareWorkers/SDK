@@ -118,7 +118,7 @@ SELECT lower(email), id, 1, created_at FROM users;
 
 /**
  * Every migration this package ships, in apply order — **the canonical
- * migrations export** (`IDENTITY_MIGRATION_SQL` is its deprecated alias).
+ * migrations export**.
  *
  * `upgrade-user-identity.sql` is *not* applied on a fresh database — the
  * fresh-install path is `users.sql` alone, and the upgrade exists only for a
