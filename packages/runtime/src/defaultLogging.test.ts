@@ -112,6 +112,47 @@ describe('default logging ports redact', () => {
   });
 });
 
+describe('the scheduled task default TaskLogger honours LOG_LEVEL', () => {
+  class FailingRecorderTask extends AbstractScheduledTask<{ LOG_LEVEL?: string }> {
+    protected override getTaskType(): string {
+      return 'demo';
+    }
+    protected override createRunRecorder(): never {
+      return {
+        startRun: () => Promise.reject(new Error('db down')),
+        succeedRun: () => Promise.resolve(),
+        failRun: () => Promise.resolve(),
+        skipRun: () => Promise.resolve(),
+      } as never;
+    }
+    protected async handleScheduledTask(): Promise<void> {}
+  }
+  const event = { cron: '* * * * *', scheduledTime: 0 } as never;
+  const ctx = { waitUntil: () => {}, passThroughOnException: () => {} } as never;
+
+  it('drops the warn line under LOG_LEVEL=error and keeps it at the default floor', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await new FailingRecorderTask().handle(event, { LOG_LEVEL: 'error' }, ctx);
+    expect(warn).not.toHaveBeenCalled();
+    await new FailingRecorderTask().handle(event, {}, ctx);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('still emits an error line under LOG_LEVEL=error', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    class Boom extends FailingRecorderTask {
+      protected override async handleScheduledTask(): Promise<void> {
+        throw new Error('boom');
+      }
+      protected override swallowErrors(): boolean {
+        return true;
+      }
+    }
+    await new Boom().handle(event, { LOG_LEVEL: 'error' }, ctx);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('createLogger honours LOG_LEVEL in every form', () => {
   const forms: [string, (env: unknown, sink: LogSink) => ReturnType<typeof createLogger>][] = [
     ['bare sink', (env, sink) => createLogger('ns', 'repo', env, sink)],

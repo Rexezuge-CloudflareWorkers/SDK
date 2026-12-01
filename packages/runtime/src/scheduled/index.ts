@@ -24,6 +24,7 @@
  * its `BackgroundTaskRunDAO` at the composition root.
  */
 
+import { isLevelEnabled } from '../logger.ts';
 import { writeRedactedConsole } from '../redactedConsole.ts';
 
 /**
@@ -96,11 +97,15 @@ type TaskLogger = (level: 'warn' | 'error', message: string) => void;
 
 /**
  * The default task logger: the console, with the message redacted by the shared default redactor (the same rules as
- * `createLogger`'s default sink). Override {@link AbstractScheduledTask.logger} to be stricter, never to skip it.
+ * `createLogger`'s default sink), floored at `LOG_LEVEL` like every other logger in the kit (`env.LOG_LEVEL`, then
+ * `process.env.LOG_LEVEL`, then {@link setLogLevel}, then `info`). `LOG_LEVEL=error` therefore drops the `warn` lines.
+ * Override {@link AbstractScheduledTask.logger} to be stricter, never to skip redaction.
  */
-const consoleLogger: TaskLogger = (level, message) => {
-  writeRedactedConsole(level, message);
-};
+function consoleLoggerFor(env: unknown): TaskLogger {
+  return (level, message) => {
+    if (isLevelEnabled(level, env)) writeRedactedConsole(level, message);
+  };
+}
 
 /**
  * The base every scheduled task extends.
@@ -133,8 +138,13 @@ abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTa
   Override to route this task's failures somewhere other than the (redacted) console.
   */
   protected logger(): TaskLogger {
-    return consoleLogger;
+    return consoleLoggerFor(this.logEnv);
   }
+
+  /**
+   * The bindings of the run in progress, kept only so the default logger can read `LOG_LEVEL` from them.
+   */
+  private logEnv: unknown;
 
   /**
    * How a caught error becomes the `errorMessage` written to the run record.
@@ -191,6 +201,7 @@ abstract class AbstractScheduledTask<TEnv extends ScheduledTaskEnv = ScheduledTa
    * @final Extend through {@link handleScheduledTask} and the hooks above.
    */
   public async handle(event: ScheduledControllerLike, env: TEnv, ctx: ExecutionContextLike): Promise<void> {
+    this.logEnv = env;
     const taskType = this.getTaskType();
     const recorder = taskType === null ? null : this.createRunRecorder();
 
