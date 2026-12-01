@@ -24,7 +24,8 @@ import { parse as parseJsonc, printParseErrorCode } from 'jsonc-parser';
 import type { ParseError } from 'jsonc-parser';
 import { validateManifest } from './manifest-validate.ts';
 
-export { FAMILY_GOD_FILE_LIMITS, GENERATED_WORKFLOW_FILES, isGeneratedWorkflowFile, validateManifest } from './manifest-validate.ts';
+export { FAMILY_GOD_FILE_LIMITS, validateManifest } from './manifest-validate.ts';
+export { GENERATED_WORKFLOW_FILES, isGeneratedWorkflowFile } from './manifest-workflow-files.ts';
 
 /**
 The file name, resolved against a repo root.
