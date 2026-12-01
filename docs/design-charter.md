@@ -27,10 +27,7 @@ Every public API in `@rexezuge/*` has two halves. The **closed** half is the lif
 
 ## How `@final` is enforced
 
-TypeScript has no `final` modifier, so the kit enforces it in two steps:
-
-- **New bases** (`CronTasksDurableObject`, `AbstractPruningTask`, `EmailEventsDispatcher`, and `http`'s `FamilyRoute`) call `assertFinalMembers` (runtime's, or the identical copy in `shared` for bases outside runtime) in their constructor. A subclass that redeclares an owned member throws a `TypeError` at construction, which means every environment fails it, including the test suite.
-- **1.x bases** (`AbstractEntrypointWorker`, `AbstractDurableObjectWorker`, `AbstractQueueWorker`, `AbstractWorkflowWorker`, `AbstractScheduledTask.handle`) carry `@final` in their TSDoc. They do not refuse an override yet, because some consumers still override their entries. Runtime enforcement on these bases lands in 2.0.
+TypeScript has no `final` modifier, so every base that owns an entry point calls `assertFinalMembers` (runtime's, or the identical copy in `shared` for bases outside runtime) in its constructor: `AbstractEntrypointWorker` (`fetch`, `scheduled`), `AbstractDurableObjectWorker` (`fetch`), `AbstractQueueWorker` (`queue`), `AbstractWorkflowWorker` (`run`), `AbstractScheduledTask` (`handle`), `CronTasksDurableObject`, `AbstractPruningTask`, `EmailEventsDispatcher` and `http`'s `FamilyRoute`. A subclass that redeclares an owned member, at any depth, throws a `TypeError` at construction, which means every environment fails it, including the test suite. Since 2.0 there is no `@final` member that is only documented.
 
 ## Open/closed per package
 

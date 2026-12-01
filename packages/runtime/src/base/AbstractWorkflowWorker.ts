@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import type { WorkflowEvent, WorkflowStep } from 'cloudflare:workers';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
+import { assertFinalMembers } from './finalMembers.ts';
 
 /**
  * The Workflow base, converged from the `AbstractWorkflowWorker` copies in
@@ -25,10 +26,14 @@ import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
  * bindings deliberately.
  */
 abstract class AbstractWorkflowWorker<TPayload = unknown, TResult = unknown, TEnv = Env> extends WorkflowEntrypoint<TEnv, TPayload> {
+  public constructor(ctx: ConstructorParameters<typeof WorkflowEntrypoint>[0], env: TEnv) {
+    super(ctx, env);
+    assertFinalMembers(this, AbstractWorkflowWorker, ['run']);
+  }
+
   /**
-   * @final Owns the error containment; extend through {@link onWorkflow}. Not
-   * refused at runtime in 1.x (that would break consumers), but outside the
-   * contract — see `docs/design-charter.md`.
+   * @final Owns the error containment; extend through {@link onWorkflow}. A
+   * subclass that redeclares it is refused at construction (`TypeError`).
    */
   public async run(event: Readonly<WorkflowEvent<TPayload>>, step: WorkflowStep): Promise<TResult> {
     try {

@@ -152,11 +152,11 @@ describe('ApplicationRunHandle', () => {
       return this.recorder;
     }
     protected async handleScheduledTask(): Promise<void> {
-      return undefined;
-    }
-    public async runOne(): Promise<void> {
       const handle = await this.createApplicationRun('sync', 'app-1');
       await handle?.succeed({ itemsProcessed: 1, itemsFailed: 0 });
+    }
+    public runOne(): Promise<void> {
+      return this.handle(EVENT, ENV, CTX);
     }
   }
 
@@ -184,17 +184,53 @@ describe('ApplicationRunHandle', () => {
   });
 
   it('returns null when the repo binds no recorder', async () => {
+    let unrecorded = false;
     class Unbound extends AbstractScheduledTask {
       protected async handleScheduledTask(): Promise<void> {
-        return undefined;
-      }
-      public async tryRun(): Promise<boolean> {
-        const handle = await this.createApplicationRun('sync', 'app-1');
-        return handle === null;
+        unrecorded = (await this.createApplicationRun('sync', 'app-1')) === null;
       }
     }
 
-    expect(await new Unbound().tryRun()).toBe(true);
+    await new Unbound().handle(EVENT, ENV, CTX);
+    expect(unrecorded).toBe(true);
+  });
+
+  it('refuses an application run opened outside handle', async () => {
+    class Outside extends AbstractScheduledTask {
+      protected async handleScheduledTask(): Promise<void> {
+        return undefined;
+      }
+      public open(): Promise<unknown> {
+        return this.createApplicationRun('sync', 'app-1');
+      }
+    }
+
+    await expect(new Outside().open()).rejects.toThrow('createApplicationRun is only valid inside handleScheduledTask');
+  });
+
+  it('hands the invocation env to the recorder factory and calls beginInvocation first', async () => {
+    const order: string[] = [];
+    let seen: unknown;
+    class Bound extends AbstractScheduledTask {
+      protected override getTaskType(): string {
+        return 'bound';
+      }
+      protected override beginInvocation(): void {
+        order.push('begin');
+      }
+      protected override createRunRecorder(env: ScheduledTaskEnv): TaskRunRecorder {
+        order.push('recorder');
+        seen = env;
+        return recorderDouble();
+      }
+      protected async handleScheduledTask(): Promise<void> {
+        order.push('work');
+      }
+    }
+
+    await new Bound().handle(EVENT, ENV, CTX);
+    expect(order).toEqual(['begin', 'recorder', 'work']);
+    expect(seen).toBe(ENV);
   });
 });
 

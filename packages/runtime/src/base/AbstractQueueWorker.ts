@@ -1,5 +1,6 @@
 import type { WorkerExecutionContext } from './AbstractEntrypointWorker.ts';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
+import { assertFinalMembers } from './finalMembers.ts';
 
 /**
  * The queue consumer base, converged from the `AbstractQueueWorker` copies in
@@ -21,10 +22,13 @@ import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
  * full surface with no cast and no duplication of the platform's own types.
  */
 abstract class AbstractQueueWorker<TBatch = unknown> {
+  public constructor() {
+    assertFinalMembers(this, AbstractQueueWorker, ['queue']);
+  }
+
   /**
-   * @final Owns the error containment; extend through {@link onQueue}. Not
-   * refused at runtime in 1.x (that would break consumers), but outside the
-   * contract — see `docs/design-charter.md`.
+   * @final Owns the error containment; extend through {@link onQueue}. A
+   * subclass that redeclares it is refused at construction (`TypeError`).
    */
   public async queue(batch: TBatch, env: Env, ctx: WorkerExecutionContext): Promise<void> {
     try {
