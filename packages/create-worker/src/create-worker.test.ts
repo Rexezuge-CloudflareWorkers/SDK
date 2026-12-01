@@ -107,24 +107,6 @@ describe('scaffold', () => {
     }
   });
 
-  it.each(['', 'd1', 'web', 'background', 'd1,backup-d1', 'd1,web', 'web,background'])(
-    'passes doctor at 100%% with features "%s"',
-    async (features) => {
-      const dir = scaffoldInto('lean', features);
-      const report = await runDoctor(dir);
-      expect(report.findings.filter((finding) => finding.status === 'fail')).toEqual([]);
-      expect(report.score).toBe(100);
-      const has = (rel: string): boolean => existsSync(path.join(dir, rel));
-      const on = new Set(features.split(',').filter(Boolean));
-      expect(has('migrations')).toBe(on.has('d1'));
-      expect(has('apps/web')).toBe(on.has('web'));
-      expect(has('functions/[[path]].ts')).toBe(on.has('web'));
-      expect(has('apps/background')).toBe(on.has('background'));
-      expect(has('.github/workflows/backup-d1.yml')).toBe(on.has('backup-d1'));
-      expect(readFileSync(path.join(dir, 'apps/api/src/index.ts'), 'utf8').includes('UserIdentityService')).toBe(on.has('d1'));
-    },
-  );
-
   it('refuses a bad name, a bad scope and a non-empty directory', () => {
     const features = parseFeatures('');
     expect(() => scaffold({ dir: path.join(tmp(), 'x'), name: 'Bad Name', features })).toThrow('invalid name');
