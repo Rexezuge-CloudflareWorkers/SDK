@@ -199,6 +199,13 @@ const logger = createLogger('Sync', 'my-repo', env, sink);
 
 **Strict mode for repos that relay user content.** `createLogger('Relay', 'my-repo', env, { redaction: { mode: 'strict' } })` (or `redactingSink(inner, { mode: 'strict' })`) is an allowlist: every non-primitive argument becomes `'[redacted object]'`, an `Error` becomes `[Name]`, and strings, the message included, still go through key/pattern redaction. The options form (`{ sink?, redaction? }`) always redacts, so a custom `sink` there only sees redacted arguments; strict cannot be combined with `maxDepth`/`maxEntries`.
 
+**Structured JSON lines for Workers Logs.** `createJsonSink({ write?, redaction?, now? })` is a `LogSink` that writes one JSON object per line, `{ level, message, timestamp, scope?, fields? }`: `message` is the first string argument, `fields` merges the plain-object arguments (anything else lands in `fields.args`), and `scope` is the logger's `[repo] [namespace]` prefix. Every value is redacted before it is serialised (default or strict mode; redaction cannot be switched off in this sink), and it never throws.
+
+```ts
+const logger = createLogger('Sessions', 'my-repo', env, { sink: createJsonSink(), redaction: { mode: 'strict' } });
+logger.warn('socket closed', 1006); // {"level":"warn","message":"socket closed","timestamp":"…","scope":"[my-repo] [Sessions]","fields":{"args":[1006]}}
+```
+
 `consoleSink` is the raw, unredacted sink and stays exported only as an explicit opt-out (and as the thing `redactingSink` wraps). Passing it to `createLogger` sends tokens, cookies and credentials that reach a log call straight to the log tail; only do so behind your own redaction.
 
 `KV_DOMAINS` / `buildKvKey` / `clampTtl` keep every repo's key shapes and TTL ceilings identical.
