@@ -47,10 +47,7 @@ describe('identity metering', () => {
 
 describe('identity migrations exports', () => {
   it('lists the two schema files in apply order', () => {
-    expect(IDENTITY_MIGRATIONS.map((migration) => migration.sql)).toEqual([
-      USERS_SCHEMA,
-      UPGRADE_USER_IDENTITY,
-    ]);
+    expect(IDENTITY_MIGRATIONS.map((migration) => migration.sql)).toEqual([USERS_SCHEMA, UPGRADE_USER_IDENTITY]);
     expect(FRESH_MIGRATIONS).toEqual(['users.sql']);
     expect(UPGRADE_MIGRATIONS).toEqual(['users.sql', 'upgrade-user-identity.sql']);
   });

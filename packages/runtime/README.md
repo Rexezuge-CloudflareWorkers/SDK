@@ -159,13 +159,13 @@ class EmailEventsDispatcherWorker extends EmailEventsDispatcher<EmailQueueMessag
 
 Strict and flexible halves, per [`docs/design-charter.md`](../../docs/design-charter.md):
 
-| Class                    | Owned by the kit (`@final`)                         | Your hooks                                                                                                            |
-| ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `CronTasksDurableObject` | `fetch`, `onRequest`, expiry, phase order, envelope | `createRegistry`, `onRunStart` / `onRunComplete` / `onRunError`, `maxRunAgeMs`, `now`, `logger`                       |
-| `AbstractPruningTask`    | `handle`, `handleScheduledTask`, the batch loop     | `retentionDays`, `createTarget`, `batchSize`, `maxBatches`, `budget`, `now`, `cutoffFor`                              |
-| `EmailEventsDispatcher`  | `queue`, `onQueue`, ack/retry policy                | `workflowFor`, `paramsFor`, `instanceIdPrefix`, `isDuplicateInstanceError`, `logger`                                  |
-| `AbstractScheduledTask`  | `handle` (run bookkeeping)                          | `handleScheduledTask`, `getTaskType`, `createRunRecorder(env)`, `beginInvocation(env)`, `describeFailure`, `swallowErrors`, `logger` |
-| Worker bases             | `fetch` / `scheduled` / `queue` / `run` (refused at construction when redeclared, since 2.0) | `onRequest` / `onScheduled` / `cronTasksNamespace` / `cronInstanceName` / `onQueue` / `onWorkflow`, `reportUnhandled` |
+| Class                    | Owned by the kit (`@final`)                                                                  | Your hooks                                                                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `CronTasksDurableObject` | `fetch`, `onRequest`, expiry, phase order, envelope                                          | `createRegistry`, `onRunStart` / `onRunComplete` / `onRunError`, `maxRunAgeMs`, `now`, `logger`                                      |
+| `AbstractPruningTask`    | `handle`, `handleScheduledTask`, the batch loop                                              | `retentionDays`, `createTarget`, `batchSize`, `maxBatches`, `budget`, `now`, `cutoffFor`                                             |
+| `EmailEventsDispatcher`  | `queue`, `onQueue`, ack/retry policy                                                         | `workflowFor`, `paramsFor`, `instanceIdPrefix`, `isDuplicateInstanceError`, `logger`                                                 |
+| `AbstractScheduledTask`  | `handle` (run bookkeeping)                                                                   | `handleScheduledTask`, `getTaskType`, `createRunRecorder(env)`, `beginInvocation(env)`, `describeFailure`, `swallowErrors`, `logger` |
+| Worker bases             | `fetch` / `scheduled` / `queue` / `run` (refused at construction when redeclared, since 2.0) | `onRequest` / `onScheduled` / `cronTasksNamespace` / `cronInstanceName` / `onQueue` / `onWorkflow`, `reportUnhandled`                |
 
 ## 7. Logger and KV cache
 

@@ -110,7 +110,8 @@ export default [
           at('cli'),
           at('create-worker'),
         ],
-        message: 'tooling must stay dependency-free except d1 (backup encryption) and testing (the cloudflare:workers mock the Vitest factories alias)',
+        message:
+          'tooling must stay dependency-free except d1 (backup encryption) and testing (the cloudflare:workers mock the Vitest factories alias)',
       },
       {
         dir: 'packages/cli',
