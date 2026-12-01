@@ -28,7 +28,8 @@ export {
 } from './aes-gcm.ts';
 export type { EncryptedEnvelope, SaltedEncryptedEnvelope, SaltedOptions } from './aes-gcm.ts';
 export { EncryptedDAO } from './EncryptedDAO.ts';
-export type { EncryptionKeyProvider, EncryptionKeys } from './EncryptedDAO.ts';
+export { createColumnCipher } from './ColumnCipher.ts';
+export type { ColumnCipher, ColumnCipherOptions, EncryptionKeyProvider, EncryptionKeys } from './ColumnCipher.ts';
 export { BackgroundTaskRunDAO } from './BackgroundTaskRunDAO.ts';
 export type { BackgroundTaskRunDAOOptions } from './BackgroundTaskRunDAO.ts';
 export {
