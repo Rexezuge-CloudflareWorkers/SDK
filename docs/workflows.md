@@ -23,7 +23,7 @@ jobs:
 
 `worker-ci.yml` reads no secret beyond the automatic `GITHUB_TOKEN`, so its caller has no `secrets:` block. The CD caller maps `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and the optional `EXTERNAL_SECRETS_JSON`; see [Secrets](#secrets-and-cross-organization-callers).
 
-`rexezuge sync --write` writes the callers (replacing a full copy of the same pipeline), `rexezuge doctor` fails a repo whose workflows are not callers (`workflows.callers`), and `create-worker` scaffolds them. The templates live in `packages/tooling/src/github/workflows/`; a test keeps them identical to what `sync` writes.
+`rexezuge sync --write` writes the callers (replacing a full copy of the same pipeline), `rexezuge doctor` fails a repo whose workflows are not callers (`workflows.callers`; a pipeline that cannot be a caller, such as an Android build, is declared in the manifest as `workflows.repoOwned: [{ file, reason }]`, which exempts that file from this check only and is reported as an info line; the CI/CD callers can never be declared), and `create-worker` scaffolds them. The templates live in `packages/tooling/src/github/workflows/`; a test keeps them identical to what `sync` writes.
 
 This is the design charter applied to CI: **strict on the lifecycle, open on the extension points.**
 
