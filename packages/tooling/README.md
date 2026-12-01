@@ -230,7 +230,7 @@ export default defineUnitVitestConfig({
 
 v8 coverage with the converged include/exclude patterns (scripts, tests, barrels,
 generated files, type-only modules), the `@scope/* → src` workspace table (when the
-manifest declares `layers`, one alias per layer: `<scope>/<package or basename of dir>` to `<dir>/src`; otherwise the family superset `DEFAULT_WORKSPACE_PACKAGES`,
+manifest declares `layers`, one alias per layer: `<scope>/<package or basename of dir>` to `<dir>/src` (except a `web` layer whose `src` has no `index.*` file: an SPA is not an importable package, and the alias would shadow a built workspace package of that name); otherwise the family superset `DEFAULT_WORKSPACE_PACKAGES`,
 which includes `contracts` and is exported from `@rexezuge/tooling/vitest`; an explicit `packages` always wins),
 `cloudflare:workers` / `cloudflare:sockets` / `cloudflare:workflows` aliased to
 the bundled Node stand-ins, `@rexezuge/*` kept inside Vite's pipeline
