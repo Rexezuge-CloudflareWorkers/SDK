@@ -176,7 +176,7 @@ maps it through the kit mapper to the `{Exception:{Type,Message}}` envelope: 4xx
 messages kept, 5xx masked, zod/chanfana validation → 400, a retryable
 `DatabaseError` → 503, a spent D1 allowance → 503 + `Retry-After`. The log line
 is a static message with `type`, `status`, `requestId`, `method`, the route pattern (`/user/:id`, not the URL), the error's class name (`errorName`) and,
-for a `ServiceError`, its catalog `errorCode` — never the caught value, its message or its stack. An app that ships to a log sink it controls gets the raw error of
+for a `ServiceError`, its catalog `errorCode`, each passed as its own `key=value` string argument (so a logger in strict redaction mode, which blanks every object argument, still shows the status and type) — never the caught value, its message or its stack. An app that ships to a log sink it controls gets the raw error of
 every 5xx through `errors.reportUnhandled(error, { status, requestId, method, route })` (the open door; a sink that throws is swallowed).
 An unmatched path is the `404 NotFound` envelope. `/docs` and `/openapi.json` are
 served unless `docs: false`. The docs page, and only that path, gets the strict HTML policy plus the exact

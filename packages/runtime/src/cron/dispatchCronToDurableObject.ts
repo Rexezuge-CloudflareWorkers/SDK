@@ -93,11 +93,11 @@ async function dispatchCronToDurableObject<TId>(
     return { outcome: 'unreachable', httpStatus: null };
   }
   if (response.status === 202) {
-    logger.warn('Cron Durable Object skipped this tick (already running)', { status: response.status });
+    logger.warn('Cron Durable Object skipped this tick (already running)', `status=${response.status}`);
     return { outcome: 'already_running', httpStatus: response.status };
   }
   if (!response.ok) {
-    logger.error('Cron Durable Object returned an error response', { status: response.status });
+    logger.error('Cron Durable Object returned an error response', `status=${response.status}`);
     return { outcome: 'failed', httpStatus: response.status };
   }
   return { outcome: 'completed', httpStatus: response.status };

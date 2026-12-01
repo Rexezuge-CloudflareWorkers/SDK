@@ -103,18 +103,25 @@ function errorNameOf(error: unknown): string {
 }
 
 /**
- * Log one mapped failure. Static message, plain fields: the caught value and its
- * message never reach the sink (a D1 message names tables; an upstream body can
- * carry a token). What it does carry is enough to find the failure: the class name,
- * the taxonomy code of a `ServiceError`, the request id, the method and the route pattern.
+ * Log one mapped failure. Static message, then one `key=value` primitive per field: the caught value and its
+ * message never reach the sink (a D1 message names tables; an upstream body can carry a token). What it does carry
+ * is enough to find the failure: the status, the error type, the class name, the taxonomy code of a `ServiceError`,
+ * the request id, the method and the route pattern (never the concrete path or its query).
+ *
+ * The fields are separate string arguments rather than one object on purpose: a logger in strict redaction mode
+ * replaces every object argument with `[redacted object]`, which would blank the one line that says what went wrong.
+ * Plain strings survive strict mode (through its pattern rules) and read the same in the default mode.
  */
 function logMapped(logger: HttpLogger | undefined, mapped: MappedError, fields: Record<string, unknown>): void {
   if (!logger) return;
-  const all = { type: mapped.error.type, status: mapped.status, ...fields };
+  const all: Record<string, unknown> = { type: mapped.error.type, status: mapped.status, ...fields };
+  const args = Object.entries(all)
+    .filter(([, value]) => typeof value === 'string' || typeof value === 'number')
+    .map(([key, value]) => `${key}=${String(value)}`);
   if (mapped.status >= 500) {
-    logger.error('Request failed with a server error', all);
+    logger.error('Request failed with a server error', ...args);
   } else {
-    logger.warn('Request rejected', all);
+    logger.warn('Request rejected', ...args);
   }
 }
 

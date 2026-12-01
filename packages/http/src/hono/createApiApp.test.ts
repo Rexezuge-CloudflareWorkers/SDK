@@ -92,7 +92,12 @@ describe('createApiApp — the boundary', () => {
     expect(lines).toEqual([
       [
         'Request failed with a server error',
-        { type: 'InternalError', status: 500, requestId: 'req-1', method: 'GET', route: '/boom', errorName: 'Error' },
+        'type=InternalError',
+        'status=500',
+        'requestId=req-1',
+        'method=GET',
+        'route=/boom',
+        'errorName=Error',
       ],
     ]);
     expect(JSON.stringify(lines)).not.toContain('token=abc');
@@ -106,9 +111,9 @@ describe('createApiApp — the boundary', () => {
       routes: (a) => a.get('/db/:id', () => Promise.reject(new DatabaseError('no such table: users'))),
     });
     await app.request('/db/7');
-    const fields = lines[0]?.[1] as Record<string, unknown>;
-    expect(fields).toMatchObject({ errorName: 'DatabaseError', route: '/db/:id', method: 'GET' });
-    expect(typeof fields['errorCode']).toBe('string');
+    const fields = (lines[0] ?? []).slice(1);
+    expect(fields).toEqual(expect.arrayContaining(['errorName=DatabaseError', 'route=/db/:id', 'method=GET']));
+    expect(fields.some((field) => String(field).startsWith('errorCode='))).toBe(true);
     expect(JSON.stringify(lines)).not.toContain('users');
     expect(JSON.stringify(lines)).not.toContain('/db/7');
   });
