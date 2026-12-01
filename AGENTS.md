@@ -107,6 +107,8 @@ one direction that never looks like a bug. Use truthiness or `== null`.
 
 - Direction is one-way: **the kit follows the best design; consumer repos adapt
   to it.** A rename that breaks consumers must still ship a migration path.
+- A major (the only place a deprecated export is removed) ships `docs/migrations/<major>.md`: an audit of which consumers still import each removal, and what
+  to replace it with. `docs/migrations/2.0.md` is the template.
 - Renames ship as codemod rows: add the mapping to `codemods/src/mapping.ts`
   **and** a case to `codemods.test.ts` (the suite is the contract; `adopt.ts`
   never edits `package.json` — dependency changes go through a human

@@ -19,6 +19,8 @@ pnpm run checks
 | `--author <text>`   | Copyright holder for the `LICENSE`; defaults to `The <Title> Authors`.              |
 | `--no-doctor`       | Skip the conformance check after writing.                                           |
 
+New family repos are created only this way (see [`docs/conventions.md`](../../docs/conventions.md#new-repos)). The test suite scaffolds all 12 supported feature combinations into a temporary directory and runs the doctor checks programmatically (no install); each must score 100 with no errors or warnings.
+
 The target directory must not exist or must be empty. Exit 0 means the repo was written and doctor scored it 100; 1 otherwise.
 
 ## What you get
