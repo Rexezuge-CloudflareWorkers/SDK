@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint } from 'cloudflare:workers';
 import type { WorkflowEvent, WorkflowStep } from 'cloudflare:workers';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
-import { assertFinalMembers } from './finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 
 /**
  * The Workflow base, converged from the `AbstractWorkflowWorker` copies in

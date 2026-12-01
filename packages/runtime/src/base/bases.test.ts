@@ -4,7 +4,7 @@ import { AbstractDurableObjectWorker } from './AbstractDurableObjectWorker.ts';
 import { AbstractQueueWorker } from './AbstractQueueWorker.ts';
 import { AbstractWorkflowWorker } from './AbstractWorkflowWorker.ts';
 import { BASE_WORKER_MESSAGES } from './baseWorkerError.ts';
-import { assertFinalMembers } from './finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 
 vi.mock('cloudflare:workers', () => {
   class PlatformBase {

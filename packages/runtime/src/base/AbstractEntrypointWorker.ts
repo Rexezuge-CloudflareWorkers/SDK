@@ -3,7 +3,7 @@ import type { DurableObjectNamespaceLike } from '../cron/dispatchCronToDurableOb
 import { assertCronInstanceName, CRON_TASKS_INSTANCE_NAME } from '../cron/cronContract.ts';
 import type { CronRunRequestBody } from '../cron/cronContract.ts';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
-import { assertFinalMembers } from './finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 
 /**
  * Minimal Workers-compatible context types so backend-runtime typechecks

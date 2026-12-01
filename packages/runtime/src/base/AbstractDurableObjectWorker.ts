@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
-import { assertFinalMembers } from './finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 
 /**
  * The Durable Object base: one `fetch` entry, error containment inside it.

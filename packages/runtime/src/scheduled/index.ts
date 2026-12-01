@@ -24,7 +24,7 @@
  * its `BackgroundTaskRunDAO` at the composition root.
  */
 
-import { assertFinalMembers } from '../base/finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 import { isLevelEnabled } from '../logger.ts';
 import { writeRedactedConsole } from '../redactedConsole.ts';
 

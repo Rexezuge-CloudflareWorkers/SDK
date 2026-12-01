@@ -1,6 +1,6 @@
 import type { WorkerExecutionContext } from './AbstractEntrypointWorker.ts';
 import { BASE_WORKER_MESSAGES, reportRedacted } from './baseWorkerError.ts';
-import { assertFinalMembers } from './finalMembers.ts';
+import { assertFinalMembers } from '@rexezuge/shared';
 
 /**
  * The queue consumer base, converged from the `AbstractQueueWorker` copies in
