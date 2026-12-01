@@ -141,14 +141,30 @@ interface AliasTarget {
   readonly dir: string;
 }
 
+const INDEX_FILES: readonly string[] = ['index.ts', 'index.tsx', 'index.mts', 'index.js', 'index.jsx', 'index.mjs'];
+
+/**
+ * Whether `<scope>/web` would point at an app's `src` directory that has no index file: a SPA (`main.tsx`, `App.tsx`)
+ * is an application, not an importable package, so the alias could resolve nothing and would instead shadow a real
+ * workspace package of that name (`apps/web` built to `dist/`). Only the `web` layer is judged this way; every other
+ * layer is aliased as declared.
+ */
+function isAppEntryOnly(target: AliasTarget, scope: string, rootDir: string): boolean {
+  if (target.find !== `${scope}/web`) return false;
+  return INDEX_FILES.every((file) => !existsSync(path.join(rootDir, target.dir, file)));
+}
+
 /**
  * The manifest's layers as alias targets, or `null` when there is no readable manifest with layers.
  */
 function manifestTargets(scope: string, root: string): AliasTarget[] | null {
   try {
-    const layers = loadManifest(fileURLToPath(root))?.layers;
+    const rootDir = fileURLToPath(root);
+    const layers = loadManifest(rootDir)?.layers;
     if (layers === undefined || layers.length === 0) return null;
-    return layers.map((layer) => ({ find: `${scope}/${layer.package ?? path.posix.basename(layer.dir)}`, dir: `${layer.dir}/src` }));
+    return layers
+      .map((layer) => ({ find: `${scope}/${layer.package ?? path.posix.basename(layer.dir)}`, dir: `${layer.dir}/src` }))
+      .filter((target) => !isAppEntryOnly(target, scope, rootDir));
   } catch {
     return null; // an invalid manifest is doctor's to report; the aliases fall back to the family list
   }

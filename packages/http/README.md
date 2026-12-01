@@ -160,6 +160,11 @@ export default ApiWorker;
 | 10  | `afterAuth` hooks       | yours: request scope, audit                                                           |
 | 11  | `routes(app)`           | yours                                                                                 |
 
+The origin guard treats a WebSocket upgrade (any request with `Upgrade: websocket`, whatever its method) as a mutation:
+the same origin rules apply and it fails closed with no `Origin`/`Referer`, because CORS does not cover a socket
+handshake (cross-site WebSocket hijacking). `checkOrigin` and the new `isWebSocketUpgrade` export carry the same rule.
+Only paths under `hardening.origin.paths` (default `/user/*`) are guarded.
+
 The hardening guards (method, body size, content type, origin) do not throw: they answer
 a rejection directly through the same boundary (`respondWithError`, with your `errors`
 options), so the envelope, log line, `Allow` and `Retry-After` are identical and the
@@ -171,7 +176,7 @@ maps it through the kit mapper to the `{Exception:{Type,Message}}` envelope: 4xx
 messages kept, 5xx masked, zod/chanfana validation → 400, a retryable
 `DatabaseError` → 503, a spent D1 allowance → 503 + `Retry-After`. The log line
 is a static message with `type`, `status`, `requestId`, `method`, the route pattern (`/user/:id`, not the URL), the error's class name (`errorName`) and,
-for a `ServiceError`, its catalog `errorCode` — never the caught value, its message or its stack. An app that ships to a log sink it controls gets the raw error of
+for a `ServiceError`, its catalog `errorCode`, each passed as its own `key=value` string argument (so a logger in strict redaction mode, which blanks every object argument, still shows the status and type) — never the caught value, its message or its stack. An app that ships to a log sink it controls gets the raw error of
 every 5xx through `errors.reportUnhandled(error, { status, requestId, method, route })` (the open door; a sink that throws is swallowed).
 An unmatched path is the `404 NotFound` envelope. `/docs` and `/openapi.json` are
 served unless `docs: false`. The docs page, and only that path, gets the strict HTML policy plus the exact
@@ -476,6 +481,7 @@ securityHeaders: {
 - `contentSecurityPolicy` must contain `default-src` and `frame-ancestors`, each directive once, and must not contain `'unsafe-eval'`, a bare `*`, an `http:` source, or `'unsafe-inline'`, `data:`, `blob:` or a wildcard host in the directive that governs scripts (`script-src`, `script-src-elem`, `script-src-attr`, or `default-src` when `script-src` is absent). No comma, no control character. Anything else throws a `TypeError` at construction.
 - The CSP replaces the default one on an **HTML** response there; the referrer policy applies to any response. The first matching rule wins; other paths are untouched.
 - A `sensitivePaths` match is never weakened. A string rule that overlaps a sensitive entry and carries a CSP, or a referrer weaker than `same-origin`, throws at construction; a `RegExp` or predicate that overlaps at runtime is skipped (only `no-referrer` and `same-origin` apply on a sensitive path, and its CSP is never replaced).
+- **`appliesTo: 'any'`** (default `'html'`) sends the rule's CSP on **every** content type (a `text/plain` 404, an audio stream) and on a `sensitivePaths` match, which is how a public capability URL that must also stay `no-store` gets its tightest policy (Edge-Sonic's `/share` page replaces its local `shareHeaders.ts` with `{ match: '/share/*', appliesTo: 'any', contentSecurityPolicy, referrerPolicy: 'no-referrer' }`). It is allowed because it is narrow-only: the policy is compared with the app's **own** default CSP (including its `scriptHashes` and `strictStyles`) and must allow nothing more, directive by directive. A fetch directive may list only sources the default already allows for it (or be `'none'`); `form-action`, `base-uri` and `frame-ancestors` must be restated and no looser; only `sandbox`, `upgrade-insecure-requests` and `block-all-mixed-content` may be added; a reporting or unknown directive throws. Equal or stricter is accepted, looser throws a `TypeError` at construction. It needs a `contentSecurityPolicy`, and it cannot relax anything: without it a sensitive path still never takes a CSP rule.
 
 ### Per-path `Cross-Origin-Resource-Policy`
 

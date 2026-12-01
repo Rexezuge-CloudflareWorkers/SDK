@@ -1,47 +1,11 @@
 import { UNMETERED_SUBREQUESTS } from '@rexezuge/shared';
 import type { SubrequestMeter } from '@rexezuge/shared';
-import { AesGcmKeyError, decryptSecret, encryptSecret } from './aes-gcm.ts';
 import type { EncryptedEnvelope } from './aes-gcm.ts';
 import { BaseDAO } from './BaseDAO.ts';
+import { createColumnCipher } from './ColumnCipher.ts';
+import type { ColumnCipher, EncryptionKeyProvider, EncryptionKeys } from './ColumnCipher.ts';
 import type { BilledRowsForTable } from './BaseDAO.ts';
 import type { D1Queryable } from './D1Types.ts';
-
-/**
- * The key port an {@link EncryptedDAO} is constructed with.
- *
- * Either one base64 key (the Mail-*, CalDAV-Bridge, ChordDHT-Tracker shape),
- * or the keys to try in preference order (Edge-Git's): `keys[0]` is the only
- * key new ciphertext is written under, and the rest are decrypt-only fallbacks
- * for rows written before a rotation.
- *
- * The composition root resolves it once (from a secret binding, a KMS, a test
- * fixture); the DAO never reads `env`, so it cannot use a key it was not wired
- * with and is testable without a real secret.
- */
-type EncryptionKeys = string | readonly string[];
-
-/**
- * A key port that is resolved lazily: a function returning the same shapes as {@link EncryptionKeys}, synchronously
- * or as a promise (a Secrets Store binding's `get()`, a KMS call). It is called **at most once per DAO instance**
- * (on the first {@link EncryptedDAO.seal} / {@link EncryptedDAO.open}) and a successful result is cached; a
- * rejection, an empty list or a non-string key fails that call closed with an `AesGcmKeyError` and is **not**
- * cached, so the next call asks again. The DAO never reads `env` itself: the function closes over the binding.
- */
-type EncryptionKeyProvider = () => EncryptionKeys | Promise<EncryptionKeys>;
-
-/**
- * Validate a key port value into a non-empty list of non-empty strings.
- */
-function normalizeKeys(keys: unknown): readonly string[] {
-  const list = typeof keys === 'string' ? [keys] : Array.isArray(keys) ? [...(keys as unknown[])] : null;
-  if (list === null || list.length === 0) {
-    throw new AesGcmKeyError('No encryption key is configured for this DAO');
-  }
-  if (list.some((key) => typeof key !== 'string' || key === '')) {
-    throw new AesGcmKeyError('An encryption key is not a non-empty string');
-  }
-  return list as string[];
-}
 
 /**
  * A DAO whose rows carry AES-GCM envelopes.
@@ -57,7 +21,7 @@ function normalizeKeys(keys: unknown): readonly string[] {
  * - {@link open} tries each key in order and fails closed with the
  *   `AesGcmKeyError` of the last attempt — never plaintext, never `null`.
  *
- * The key port may also be a function ({@link EncryptionKeyProvider}) for a key that is only available through an async
+ * The cipher is {@link createColumnCipher}, which a DAO that does not extend this class can use directly. The key port may also be a function ({@link EncryptionKeyProvider}) for a key that is only available through an async
  * binding (a Secrets Store): it is resolved lazily on first use, once per instance.
  *
  * ## Extending
@@ -67,12 +31,7 @@ function normalizeKeys(keys: unknown): readonly string[] {
  * contract is the point.
  */
 abstract class EncryptedDAO extends BaseDAO {
-  /**
-  The keys of the sync form, in preference order; `null` while a {@link EncryptionKeyProvider} has not resolved yet.
-  */
-  private resolved: readonly string[] | null;
-  private pending: Promise<readonly string[]> | null = null;
-  private readonly provider: EncryptionKeyProvider | null;
+  private readonly cipher: ColumnCipher;
 
   /**
    * @param database The binding.
@@ -87,13 +46,7 @@ abstract class EncryptedDAO extends BaseDAO {
     options: { billedRowsForTable?: BilledRowsForTable } = {},
   ) {
     super(database, meter, options);
-    if (typeof keys === 'function') {
-      this.provider = keys;
-      this.resolved = null;
-    } else {
-      this.provider = null;
-      this.resolved = normalizeKeys(keys);
-    }
+    this.cipher = createColumnCipher({ keys });
   }
 
   /**
@@ -102,10 +55,7 @@ abstract class EncryptedDAO extends BaseDAO {
    * {@link resolveKeys} in code that may run first.
    */
   protected get encryptionKeys(): readonly string[] {
-    if (this.resolved === null) {
-      throw new AesGcmKeyError('The encryption keys of this DAO are resolved lazily; await resolveKeys() first');
-    }
-    return this.resolved;
+    return this.cipher.keys;
   }
 
   /**
@@ -119,46 +69,22 @@ abstract class EncryptedDAO extends BaseDAO {
    * The keys, resolving the provider on the first call (once per instance, concurrent callers share one call).
    * The sync form answers at once. Fails closed; a failure is not cached.
    */
-  protected async resolveKeys(): Promise<readonly string[]> {
-    if (this.resolved !== null) return this.resolved;
-    this.pending ??= (async (): Promise<readonly string[]> => {
-      try {
-        return normalizeKeys(await (this.provider as EncryptionKeyProvider)());
-      } catch (error: unknown) {
-        if (error instanceof AesGcmKeyError) throw error;
-        // A static message: what a secrets backend threw is not ours to echo.
-        throw new AesGcmKeyError('The encryption key provider failed');
-      }
-    })();
-    try {
-      this.resolved = await this.pending;
-      return this.resolved;
-    } finally {
-      this.pending = null;
-    }
+  protected resolveKeys(): Promise<readonly string[]> {
+    return this.cipher.resolveKeys();
   }
 
   /**
   Encrypt one value under {@link masterKey}.
   */
-  protected async seal(plaintext: string): Promise<EncryptedEnvelope> {
-    const [key] = await this.resolveKeys();
-    return encryptSecret(plaintext, key);
+  protected seal(plaintext: string): Promise<EncryptedEnvelope> {
+    return this.cipher.seal(plaintext);
   }
 
   /**
   Decrypt one envelope, trying each key in order. Fails closed.
   */
-  protected async open(envelope: EncryptedEnvelope): Promise<string> {
-    let lastError: unknown = null;
-    for (const key of await this.resolveKeys()) {
-      try {
-        return await decryptSecret(envelope, key);
-      } catch (error: unknown) {
-        lastError = error;
-      }
-    }
-    throw lastError;
+  protected open(envelope: EncryptedEnvelope): Promise<string> {
+    return this.cipher.open(envelope);
   }
 
   /**
@@ -177,4 +103,3 @@ abstract class EncryptedDAO extends BaseDAO {
 }
 
 export { EncryptedDAO };
-export type { EncryptionKeyProvider, EncryptionKeys };

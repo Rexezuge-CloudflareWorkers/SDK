@@ -24,7 +24,9 @@ async function runCheck(check: Check, repo: Repo, disabledReason: string | undef
   try {
     const outcome = await check.run(repo);
     if (outcome.skipped !== undefined) return { ...base, status: 'skipped', message: '', details: [], reason: outcome.skipped };
-    if (outcome.ok) return { ...base, status: 'pass', message: '', details: [] };
+    if (outcome.ok) {
+      return { ...base, status: 'pass', message: '', details: [], ...(outcome.notes?.length && { notes: outcome.notes }) };
+    }
     return { ...base, status: 'fail', message: check.message, details: outcome.details ?? [] };
   } catch (error: unknown) {
     const reason = error instanceof Error ? error.message : String(error);

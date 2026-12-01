@@ -78,6 +78,13 @@ function resetLogLevelForTests(): void {
   installedLogLevel = undefined;
 }
 
+/**
+ * Whether `level` clears the floor {@link resolveLogLevel} answers for `env`. For the kit's own non-`Logger` defaults.
+ */
+function isLevelEnabled(level: LogLevel, env?: unknown): boolean {
+  return LOG_LEVELS[level] >= LOG_LEVELS[resolveLogLevel(env)];
+}
+
 interface Logger {
   debug(...args: unknown[]): void;
   info(...args: unknown[]): void;
@@ -175,7 +182,7 @@ function createLogger(
   // `enabled` is called per emit rather than compared against a level captured
   // at construction, for the reason in the header: these loggers are built at
   // module scope and the level that answers is not known until a scope runs.
-  const enabled = (level: LogLevel): boolean => LOG_LEVELS[level] >= LOG_LEVELS[resolveLogLevel(env)];
+  const enabled = (level: LogLevel): boolean => isLevelEnabled(level, env);
 
   return {
     debug: (...args: unknown[]): void => {
@@ -193,5 +200,5 @@ function createLogger(
   };
 }
 
-export { consoleSink, createLogger, isLogLevel, resetLogLevelForTests, resolveLogLevel, setLogLevel };
+export { consoleSink, createLogger, isLevelEnabled, isLogLevel, resetLogLevelForTests, resolveLogLevel, setLogLevel };
 export type { CreateLoggerOptions, LogLevel, Logger, LogSink };

@@ -14,6 +14,8 @@ export function formatReport(report: DoctorReport): string[] {
       lines.push(`FAIL ${finding.severity.toUpperCase()} ${finding.id}: ${finding.message}`);
       for (const detail of finding.details) lines.push(`    - ${detail}`);
       lines.push(`    fix: ${finding.fix}${finding.autoFixable ? ' [auto-fixable: rexezuge sync --write]' : ''}`);
+    } else if (finding.status === 'pass' && finding.notes !== undefined) {
+      for (const note of finding.notes) lines.push(`INFO ${finding.id}: ${note}`);
     } else if (finding.status === 'disabled') {
       lines.push(`OFF  ${finding.severity.toUpperCase()} ${finding.id}: disabled (${finding.reason ?? ''})`);
     }

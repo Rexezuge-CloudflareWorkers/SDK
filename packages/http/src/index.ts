@@ -99,6 +99,7 @@ export {
   checkMethod,
   checkOrigin,
   isMutatingMethod,
+  isWebSocketUpgrade,
   requestOrigin,
   DEFAULT_ALLOWED_METHODS,
   DEFAULT_MAX_BODY_BYTES,

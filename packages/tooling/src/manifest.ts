@@ -25,6 +25,7 @@ import type { ParseError } from 'jsonc-parser';
 import { validateManifest } from './manifest-validate.ts';
 
 export { FAMILY_GOD_FILE_LIMITS, validateManifest } from './manifest-validate.ts';
+export { GENERATED_WORKFLOW_FILES, isGeneratedWorkflowFile } from './manifest-workflow-files.ts';
 
 /**
 The file name, resolved against a repo root.
@@ -196,6 +197,26 @@ export interface ManifestQuality {
   readonly godFiles?: { readonly soft: number; readonly hard: number };
 }
 
+/**
+ * A workflow file the repo owns and `rexezuge doctor` therefore does not require to be a thin caller of an SDK reusable
+ * workflow (an Android build, a store upload). It is exempt from that one check only. The CI/CD callers and every other
+ * file `rexezuge sync` generates can never be declared: see {@link GENERATED_WORKFLOW_FILES}.
+ */
+export interface ManifestRepoOwnedWorkflow {
+  /**
+  The file name under `.github/workflows/`, e.g. `android-build.yml` (no directory).
+  */
+  readonly file: string;
+  /**
+  Why this pipeline cannot be a caller. Required and non-empty: it is shown in the doctor report.
+  */
+  readonly reason: string;
+}
+
+export interface ManifestWorkflows {
+  readonly repoOwned?: readonly ManifestRepoOwnedWorkflow[];
+}
+
 export interface FamilyManifest {
   readonly $schema?: string;
   readonly name: string;
@@ -206,6 +227,10 @@ export interface FamilyManifest {
   readonly features?: ManifestFeatures;
   readonly layers?: readonly ManifestLayer[];
   readonly quality?: ManifestQuality;
+  /**
+  Workflow files the repo owns (exempt from the `workflows.callers` doctor check, and nothing else).
+  */
+  readonly workflows?: ManifestWorkflows;
   /**
   Repo-specific settings, namespaced by key. Never read by the kit.
   */

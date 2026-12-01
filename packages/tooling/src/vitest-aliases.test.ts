@@ -79,11 +79,36 @@ describe('workspaceAliases', () => {
     );
     expect(byFind.get('@fixture/contracts')).toBe(path.join(dir, 'packages/contracts/src'));
     expect(byFind.get('@fixture/core')).toBe(path.join(dir, 'packages/backend-core/src'));
-    expect(byFind.get('@fixture/web')).toBe(path.join(dir, 'apps/web/src'));
+    expect(byFind.has('@fixture/web')).toBe(false); // apps/web/src has no index file: see the next test
     expect(byFind.has('@fixture/shared')).toBe(false); // not a layer of this repo
     expect(finds(workspaceAliases({ scope: '@fixture', root, packages: ['shared'], mocks: [] }))).toContain('@fixture/shared');
     writeFileSync(path.join(dir, '.rexezuge.jsonc'), '{ "name": 1 }');
     expect(finds(workspaceAliases({ scope: '@fixture', root, mocks: [] }))).toContain('@fixture/shared'); // invalid manifest: family list
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('aliases a web layer only when its src has an index file, so an SPA never shadows a built workspace package', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'aliases-web-'));
+    const root = pathToFileURL(`${dir}/`).href;
+    writeFileSync(
+      path.join(dir, '.rexezuge.jsonc'),
+      JSON.stringify({
+        name: 'demo',
+        scope: '@fixture',
+        layers: [
+          { name: 'contracts', dir: 'packages/contracts', mayImport: [] },
+          { name: 'web', dir: 'apps/web', mayImport: [] },
+        ],
+      }),
+    );
+    const resolve = (): string[] => finds(workspaceAliases({ scope: '@fixture', root, mocks: [] }));
+    expect(resolve()).toContain('@fixture/contracts'); // other layers are aliased as declared, even with no src
+    expect(resolve()).not.toContain('@fixture/web'); // no apps/web/src at all
+    mkdirSync(path.join(dir, 'apps/web/src'), { recursive: true });
+    writeFileSync(path.join(dir, 'apps/web/src/main.tsx'), 'export {};');
+    expect(resolve()).not.toContain('@fixture/web'); // an entry point is not an index
+    writeFileSync(path.join(dir, 'apps/web/src/index.ts'), 'export {};');
+    expect(resolve()).toContain('@fixture/web');
     rmSync(dir, { recursive: true, force: true });
   });
 

@@ -108,6 +108,20 @@ new ConnectedApplicationDAO(env.DB, async () => [await env.MASTER_KEY.get(), awa
 
 It is called lazily (nothing runs at construction), **once per instance**: the first `seal`/`open` resolves it, concurrent first callers share the one call, and the result is cached. An empty list, a non-string key, or a provider that throws fails that call closed with an `AesGcmKeyError` (a static message, never the provider's text) and is **not** cached, so the next call asks again. The sync form works exactly as before. `this.masterKey` / `this.encryptionKeys` are plain getters and throw until a provider has resolved: a subclass that needs them early should `await this.resolveKeys()`.
 
+### Without extending it: `createColumnCipher`
+
+A DAO that cannot extend `EncryptedDAO` (its own base class, a plain service) uses the same cipher by composition. `EncryptedDAO` is built on it, so the stored format is identical:
+
+```ts
+import { createColumnCipher } from '@rexezuge/d1';
+
+const cipher = createColumnCipher({ keys: async () => [await env.MASTER_KEY.get(), await env.PREVIOUS_MASTER_KEY.get()] });
+const { ciphertext, iv } = await cipher.seal('secret'); // under keys[0]; also sealJson
+const plain = await cipher.open({ ciphertext, iv }); // tries each key, fails closed; also openJson
+```
+
+`keys` takes exactly what `EncryptedDAO` takes (a key, a list, or a sync/async provider resolved once, a failure not cached). `info` is optional: absent gives the plain `{ ciphertext, iv }` envelope; a non-empty `info` gives the salted HKDF envelope `{ ciphertext, iv, salt }` (Mail-Bee / Mail-Otter), domain-separated by that string. `cipher.resolveKeys()` and `cipher.keys` mirror `resolveKeys()` / `encryptionKeys`.
+
 ## 6. `BackgroundTaskRunDAO`
 
 The `background_task_runs` table, implementing `@rexezuge/runtime`'s `TaskRunRecorder` (`startRun` / `succeedRun` / `failRun` / `skipRun`) and `PruningTarget` (`deleteOlderThan`) **structurally** — `d1` does not depend on `runtime`:

@@ -179,6 +179,44 @@
         }
       }
     },
+    "workflows": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Workflow files the repo owns. Exempts them from the doctor check that every workflow is a thin caller of an SDK reusable workflow, and from nothing else.",
+      "properties": {
+        "repoOwned": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "reason"],
+            "properties": {
+              "file": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.ya?ml$",
+                "not": {
+                  "enum": [
+                    "continuous-integration.yml",
+                    "continuous-deployment.yml",
+                    "scheduled-version-update.yml",
+                    "backup-d1.yml",
+                    "backup-main.yml",
+                    "upstream-sync.yml"
+                  ]
+                },
+                "description": "File name under .github/workflows, no directory. The CI/CD callers and the other files rexezuge sync generates can never be declared."
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S",
+                "description": "Why it cannot be a caller (shown by doctor)."
+              }
+            }
+          }
+        }
+      }
+    },
     "extensions": {
       "type": "object",
       "description": "The open side: repo-specific settings, one object per owner namespace. The kit never reads it.",

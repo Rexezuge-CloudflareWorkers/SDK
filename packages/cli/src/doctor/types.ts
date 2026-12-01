@@ -7,7 +7,7 @@ export type Severity = 'error' | 'warn';
  * (a repo without D1 has no migrations lock to require); a skipped check is left out of the score.
  */
 export type CheckOutcome =
-  | { readonly ok: true; readonly skipped?: undefined }
+  | { readonly ok: true; readonly notes?: readonly string[]; readonly skipped?: undefined }
   | { readonly ok: false; readonly details?: readonly string[]; readonly skipped?: undefined }
   | { readonly skipped: string; readonly ok?: undefined };
 
@@ -54,6 +54,10 @@ export interface Finding {
   readonly fix: string;
   readonly autoFixable: boolean;
   readonly details: readonly string[];
+  /**
+  Informational lines of a check that passed (a declared exemption the report keeps visible). Absent when there are none.
+  */
+  readonly notes?: readonly string[];
   /**
   Why it was skipped or disabled.
   */

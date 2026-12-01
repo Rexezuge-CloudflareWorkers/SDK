@@ -22,6 +22,8 @@ export { BASE_WORKER_MESSAGES } from './base/baseWorkerError.ts';
 export type { BaseWorkerOperation } from './base/baseWorkerError.ts';
 export { consoleSink, createLogger, isLogLevel, resolveLogLevel, setLogLevel } from './logger.ts';
 export type { CreateLoggerOptions, LogLevel, Logger, LogSink } from './logger.ts';
+export { createJsonSink } from './jsonSink.ts';
+export type { JsonSinkOptions } from './jsonSink.ts';
 export { redactingSink } from './redactingSink.ts';
 export type { RedactingSinkOptions } from './redactingSink.ts';
 export {

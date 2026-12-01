@@ -6,6 +6,7 @@ import {
   checkMethod,
   checkOrigin,
   isMutatingMethod,
+  isWebSocketUpgrade,
   requestOrigin,
 } from './requestGuards.ts';
 
@@ -46,6 +47,37 @@ describe('checkOrigin', () => {
     const options = { allowedOrigins: ['https://pages.example.dev/', 'not a url'] };
     expect(checkOrigin(request('PUT', { origin: 'https://pages.example.dev' }), options)).toBeNull();
     expect(checkOrigin(request('PUT', { origin: 'not a url' }), options)?.status).toBe(403);
+  });
+});
+
+describe('checkOrigin on a WebSocket upgrade', () => {
+  const upgrade = (headers: Record<string, string> = {}, method = 'GET'): Request =>
+    request(method, { upgrade: 'websocket', connection: 'Upgrade', ...headers });
+
+  it('recognises the upgrade token case-insensitively, among others, and nothing else', () => {
+    expect(isWebSocketUpgrade(upgrade())).toBe(true);
+    expect(isWebSocketUpgrade(request('GET', { upgrade: 'h2c, WebSocket' }))).toBe(true);
+    expect(isWebSocketUpgrade(request('GET', { upgrade: 'h2c' }))).toBe(false);
+    expect(isWebSocketUpgrade(request('GET'))).toBe(false);
+  });
+
+  it('applies the origin rules to the upgrade: same origin passes, a foreign origin is refused', () => {
+    expect(checkOrigin(upgrade({ origin: 'https://app.example.com', 'sec-fetch-site': 'same-origin' }))).toBeNull();
+    expect(checkOrigin(upgrade({ origin: 'https://evil.example' }))?.status).toBe(403);
+    expect(checkOrigin(upgrade({ origin: 'https://app.example.com', 'sec-fetch-site': 'cross-site' }))?.status).toBe(403);
+  });
+
+  it('fails closed with no Origin or Referer, unless the surface opts in', () => {
+    expect(checkOrigin(upgrade())?.status).toBe(403);
+    expect(checkOrigin(upgrade(), { allowMissingOrigin: true })).toBeNull();
+  });
+
+  it('admits a configured origin', () => {
+    expect(checkOrigin(upgrade({ origin: 'https://pages.example.dev' }), { allowedOrigins: ['https://pages.example.dev'] })).toBeNull();
+  });
+
+  it('leaves a plain GET without Upgrade untouched', () => {
+    expect(checkOrigin(request('GET', { origin: 'https://evil.example' }))).toBeNull();
   });
 });
 

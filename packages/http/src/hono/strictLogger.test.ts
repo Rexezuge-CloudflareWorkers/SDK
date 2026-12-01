@@ -49,3 +49,47 @@ describe('strict default request logger', () => {
     expect(() => createApiApp<Env>({ docs: false, logger: { redaction: { mode: 'strict', maxDepth: 2 } } })).toThrow(TypeError);
   });
 });
+
+describe("strict redaction keeps the kit's own rejection lines readable", () => {
+  const build = (): ReturnType<typeof createApiApp<Env>> =>
+    createApiApp<Env>({
+      docs: false,
+      requestId: () => 'req-9',
+      logger: { redaction: { mode: 'strict' } },
+      routes: (a) => a.post('/user/things', (c) => c.json({})).get('/boom', () => Promise.reject(new Error('token=abc'))),
+    });
+
+  it('a guard rejection logs its status, type, method, route and request id as primitives', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const response = await build().request('https://app.example.com/user/things?secret=1', {
+      method: 'POST',
+      headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(response.status).toBe(403);
+    expect(warn).toHaveBeenCalledWith(
+      '[req-9]',
+      'Request rejected',
+      'type=Forbidden',
+      'status=403',
+      'requestId=req-9',
+      'method=POST',
+      'route=/user/*',
+      'errorName=ForbiddenError',
+      'errorCode=FORBIDDEN',
+    );
+    const logged = JSON.stringify(warn.mock.calls);
+    expect(logged).not.toContain('redacted object');
+    expect(logged).not.toContain('secret=1');
+  });
+
+  it('a 5xx logs type and status and nothing of the caught value', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await build().request('/boom')).status).toBe(500);
+    const logged = JSON.stringify(error.mock.calls);
+    expect(logged).toContain('status=500');
+    expect(logged).toContain('type=InternalError');
+    expect(logged).not.toContain('redacted object');
+    expect(logged).not.toContain('token=abc');
+  });
+});

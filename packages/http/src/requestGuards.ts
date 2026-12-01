@@ -61,6 +61,16 @@ function isMutatingMethod(method: string): boolean {
   return !SAFE_METHODS.has(method.toUpperCase());
 }
 
+/**
+ * Whether the request asks for a WebSocket upgrade (`Upgrade: websocket`, any method, any case). A browser
+ * opens one with a `GET` that is not subject to CORS, so it is the cross-site WebSocket hijacking vector.
+ */
+function isWebSocketUpgrade(request: Request): boolean {
+  const upgrade = request.headers.get('upgrade');
+  if (upgrade === null) return false;
+  return upgrade.split(',').some((token) => token.trim().toLowerCase() === 'websocket');
+}
+
 function originOf(value: string | null): string | null {
   const trimmed = value?.trim() ?? '';
   if (trimmed === '') return null;
@@ -80,11 +90,12 @@ function requestOrigin(request: Request): string | null {
 
 /**
  * The CSRF guard for a cookie-authenticated surface. Safe methods pass; a
- * mutation passes only when it is not declared cross-site and its origin is
+ * mutation, or a WebSocket upgrade (cross-site WebSocket hijacking, which CORS does not cover and which
+ * therefore counts as a mutation whatever its method), passes only when it is not declared cross-site and its origin is
  * allow-listed.
  */
 function checkOrigin(request: Request, options: OriginGuardOptions = {}): ServiceError | null {
-  if (!isMutatingMethod(request.method)) return null;
+  if (!isMutatingMethod(request.method) && !isWebSocketUpgrade(request)) return null;
 
   // A rejection signal only, never an admission: `same-site` is a sibling
   // subdomain, which is exactly the attacker a CSRF guard exists to stop.
@@ -171,6 +182,7 @@ export {
   checkMethod,
   checkOrigin,
   isMutatingMethod,
+  isWebSocketUpgrade,
   requestOrigin,
   DEFAULT_ALLOWED_METHODS,
   DEFAULT_MAX_BODY_BYTES,

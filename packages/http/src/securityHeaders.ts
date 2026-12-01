@@ -202,7 +202,7 @@ function applySecurityHeaders(
   if (pathname !== undefined && isSensitive(pathname)) {
     c.header('Cache-Control', 'no-store');
   }
-  if (pathname !== undefined) applyPathRules(c, pathname, isSensitive, options.paths, matcherFor);
+  if (pathname !== undefined) applyPathRules(c, pathname, isSensitive, options.paths, matcherFor, buildContentSecurityPolicy(options));
 
   try {
     if (new URL(c.req.url).protocol === 'https:') {
@@ -226,7 +226,7 @@ function securityHeaders(
 ): (c: HeaderContext, next: () => Promise<void>) => Promise<void> {
   normalizeScriptHashes(options.scriptHashes); // fail at construction, not on the first HTML response
   assertCorpPathsAreNotSensitive(options.crossOriginResourcePolicy, []);
-  if (options.paths !== undefined) assertSecurityHeaderPathRules(options.paths);
+  if (options.paths !== undefined) assertSecurityHeaderPathRules(options.paths, buildContentSecurityPolicy(options));
   return async (c: HeaderContext, next: () => Promise<void>): Promise<void> => {
     let nonce: string | undefined;
     if (options.scriptNonce === true) {

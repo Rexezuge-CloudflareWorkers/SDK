@@ -180,7 +180,7 @@ const cache = new KvCache(env.CACHE); // fail-soft: reads null, writes false, D1
 await cache.putText('session', 'sess:abc', 'payload', { ttlSeconds: 300 });
 ```
 
-**Logs are redacted by default, in every form and on every default port.** The options form (`{ sink?, redaction? }`) reads `LOG_LEVEL` from `env` exactly like the bare-sink form (default `info`, unknown values `info`). `AbstractScheduledTask`'s default `logger()`, the worker bases' default `reportUnhandled` and `EmailEventsDispatcher`'s default `logger()` / `reportUnhandled` go through the same default redactor; override a port only to be stricter.
+**Logs are redacted by default, in every form and on every default port.** The options form (`{ sink?, redaction? }`) reads `LOG_LEVEL` from `env` exactly like the bare-sink form (default `info`, unknown values `info`). `AbstractScheduledTask`'s default `logger()`, the worker bases' default `reportUnhandled` and `EmailEventsDispatcher`'s default `logger()` / `reportUnhandled` go through the same default redactor; override a port only to be stricter. `AbstractScheduledTask`'s default `logger()` is also floored at `LOG_LEVEL` (from the run's `env`, like the HTTP request logger): `LOG_LEVEL=error` drops its `warn` lines.
 
 **Logs are redacted by default.** `createLogger`'s default sink is `redactingSink(consoleSink)`, built on `createLogRedactor` from `@rexezuge/shared` (also what `@rexezuge/http`'s default request logger uses). It redacts by key and by value, never throws and never mutates what you logged:
 
@@ -198,6 +198,13 @@ const logger = createLogger('Sync', 'my-repo', env, sink);
 ```
 
 **Strict mode for repos that relay user content.** `createLogger('Relay', 'my-repo', env, { redaction: { mode: 'strict' } })` (or `redactingSink(inner, { mode: 'strict' })`) is an allowlist: every non-primitive argument becomes `'[redacted object]'`, an `Error` becomes `[Name]`, and strings, the message included, still go through key/pattern redaction. The options form (`{ sink?, redaction? }`) always redacts, so a custom `sink` there only sees redacted arguments; strict cannot be combined with `maxDepth`/`maxEntries`.
+
+**Structured JSON lines for Workers Logs.** `createJsonSink({ write?, redaction?, now? })` is a `LogSink` that writes one JSON object per line, `{ level, message, timestamp, scope?, fields? }`: `message` is the first string argument, `fields` merges the plain-object arguments (anything else lands in `fields.args`), and `scope` is the logger's `[repo] [namespace]` prefix. Every value is redacted before it is serialised (default or strict mode; redaction cannot be switched off in this sink), and it never throws.
+
+```ts
+const logger = createLogger('Sessions', 'my-repo', env, { sink: createJsonSink(), redaction: { mode: 'strict' } });
+logger.warn('socket closed', 1006); // {"level":"warn","message":"socket closed","timestamp":"…","scope":"[my-repo] [Sessions]","fields":{"args":[1006]}}
+```
 
 `consoleSink` is the raw, unredacted sink and stays exported only as an explicit opt-out (and as the thing `redactingSink` wraps). Passing it to `createLogger` sends tokens, cookies and credentials that reach a log call straight to the log tail; only do so behind your own redaction.
 
