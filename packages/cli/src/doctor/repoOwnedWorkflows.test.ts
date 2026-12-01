@@ -22,7 +22,7 @@ async function callers(files: Record<string, string>): Promise<{ status: string;
   const report = await runDoctor(root);
   const finding = report.findings.find((entry) => entry.id === 'workflows.callers');
   if (finding === undefined) throw new Error('no workflows.callers finding');
-  return { status: finding.status, details: finding.details, ...(finding.notes === undefined ? {} : { notes: finding.notes }) };
+  return { status: finding.status, details: finding.details, ...(finding.notes !== undefined && { notes: finding.notes }) };
 }
 
 describe('doctor workflows.callers with workflows.repoOwned', () => {

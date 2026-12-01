@@ -30,7 +30,8 @@ function run(value: string, job = 'deploy-worker'): { status: number | null; env
   const dir = mkdtempSync(path.join(tmpdir(), 'web-build-env-'));
   const envFile = path.join(dir, 'github_env');
   writeFileSync(envFile, '');
-  const result = spawnSync('bash', ['-c', exportStep(job).run ?? ''], {
+  // Absolute path: the test runs the workflow step's own bash, never one found through PATH.
+  const result = spawnSync('/bin/bash', ['-c', exportStep(job).run ?? ''], {
     env: { PATH: process.env['PATH'] ?? '', WEB_BUILD_ENV: value, GITHUB_ENV: envFile },
     encoding: 'utf8',
   });

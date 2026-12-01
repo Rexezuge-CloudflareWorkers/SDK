@@ -151,7 +151,7 @@ const INDEX_FILES: readonly string[] = ['index.ts', 'index.tsx', 'index.mts', 'i
  */
 function isAppEntryOnly(target: AliasTarget, scope: string, rootDir: string): boolean {
   if (target.find !== `${scope}/web`) return false;
-  return !INDEX_FILES.some((file) => existsSync(path.join(rootDir, target.dir, file)));
+  return INDEX_FILES.every((file) => !existsSync(path.join(rootDir, target.dir, file)));
 }
 
 /**

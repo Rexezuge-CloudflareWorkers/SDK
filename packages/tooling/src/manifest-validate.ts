@@ -305,7 +305,7 @@ function checkCoverage(c: Check, value: unknown): void {
   }
 }
 
-const WORKFLOW_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.ya?ml$/;
+const WORKFLOW_FILE_RE = /^[A-Za-z0-9][\w.-]*\.ya?ml$/;
 
 function checkWorkflows(c: Check, value: unknown): void {
   const workflows = c.obj('workflows', value);

@@ -19,7 +19,7 @@ describe('manifest workflows.repoOwned', () => {
   it('requires a non-empty reason', () => {
     expect(errorsOf({ repoOwned: [{ file: 'android-build.yml' }] })).toEqual([expect.stringContaining('reason')]);
     expect(errorsOf({ repoOwned: [{ file: 'android-build.yml', reason: '' }] })).toEqual([expect.stringContaining('reason')]);
-    expect(errorsOf({ repoOwned: [{ file: 'android-build.yml', reason: '   ' }] })).toEqual([expect.stringContaining('reason')]);
+    expect(errorsOf({ repoOwned: [{ file: 'android-build.yml', reason: ' '.repeat(3) }] })).toEqual([expect.stringContaining('reason')]);
   });
 
   it.each(GENERATED_WORKFLOW_FILES)('never accepts the generated file %s', (file) => {

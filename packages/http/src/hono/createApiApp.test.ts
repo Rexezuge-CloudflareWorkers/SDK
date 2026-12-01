@@ -2,7 +2,6 @@ import { getSwaggerUI } from 'chanfana';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BadRequestError, DatabaseError } from '@rexezuge/errors';
 import { resetRateLimitForTests } from '../testing.ts';
-import { apiKeyAuth } from './auth.ts';
 import { CONTENT_SECURITY_POLICY, inlineScriptHashes } from '../securityHeaders.ts';
 import { createApiApp } from './createApiApp.ts';
 import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath, SWAGGER_UI_ASSET_SOURCE } from './docs.ts';
@@ -26,13 +25,6 @@ function build(options: ApiAppOptions<Env> = {}): ReturnType<typeof createApiApp
 async function envelope(response: Response): Promise<{ Type: string; Message: string }> {
   return ((await response.json()) as { Exception: { Type: string; Message: string } }).Exception;
 }
-
-/**
-An API-key surface that accepts `x-key: good` as user `u1`.
-*/
-const keyAuth = apiKeyAuth<Env>({
-  verify: async (c) => (c.req.header('x-key') === 'good' ? { userId: 'u1', email: 'One@Example.com' } : null),
-});
 
 beforeEach(() => {
   resetRateLimitForTests();

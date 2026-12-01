@@ -72,7 +72,7 @@ describe('createColumnCipher', () => {
     const retrying = createColumnCipher({ keys: flaky });
     const failure = await retrying.seal('x').catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(AesGcmKeyError);
-    expect(String((failure as Error).message)).not.toContain('abc');
+    expect((failure as Error).message).not.toContain('abc');
     expect(await retrying.open(await retrying.seal('x'))).toBe('x');
   });
 

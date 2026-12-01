@@ -151,7 +151,7 @@ function createColumnCipher(options: ColumnCipherOptions): ColumnCipher<Encrypte
       }
       return resolved;
     },
-  } as ColumnCipher<EncryptedEnvelope> | ColumnCipher<SaltedEncryptedEnvelope>;
+  };
 }
 
 export { createColumnCipher, normalizeKeys };

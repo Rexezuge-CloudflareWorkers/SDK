@@ -11,7 +11,7 @@ function capture(redaction?: RedactingSinkOptions): { lines: { line: string; lev
   const sink = createJsonSink({
     write: (line, level) => void lines.push({ line, level }),
     now: () => AT,
-    ...(redaction ? { redaction } : {}),
+    ...(redaction && { redaction }),
   });
   return { lines, sink };
 }

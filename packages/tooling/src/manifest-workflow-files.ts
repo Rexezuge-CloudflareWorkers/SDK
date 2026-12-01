@@ -17,7 +17,7 @@ export const GENERATED_WORKFLOW_FILES: readonly string[] = [
  * historical names a repo used for the same pipeline: `ci.yml`, `deploy.yml`, ...). A repo-owned declaration of any of
  * them would be overwritten by `sync --write`, so none can be declared.
  */
-const GENERATED_WORKFLOW_BASENAMES: readonly string[] = [
+const GENERATED_WORKFLOW_BASENAMES: ReadonlySet<string> = new Set([
   'continuous-integration',
   'ci',
   'worker-ci',
@@ -30,12 +30,12 @@ const GENERATED_WORKFLOW_BASENAMES: readonly string[] = [
   'backup-d1',
   'backup-main',
   'upstream-sync',
-];
+]);
 
 /**
  * Whether `file` (a name under `.github/workflows`) is one `rexezuge sync` generates or replaces. Case-insensitive,
  * `.yml` and `.yaml` alike.
  */
 export function isGeneratedWorkflowFile(file: string): boolean {
-  return GENERATED_WORKFLOW_BASENAMES.includes(file.toLowerCase().replace(/\.ya?ml$/, ''));
+  return GENERATED_WORKFLOW_BASENAMES.has(file.toLowerCase().replace(/\.ya?ml$/, ''));
 }
