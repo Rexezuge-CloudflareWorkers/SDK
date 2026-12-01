@@ -586,12 +586,6 @@ Closed, with no flag: the slot order, the error envelope and its masking, `no-st
 (strict everywhere, Swagger UI's directory on the docs page only), log redaction (no caught value, message or stack in a log line), `email_verified` enforcement, the origin guard on `/user/*`, the
 `@final` route `handle()`.
 
-## Renamed: `toErrorResponse` → `errorResponseFromUnknown`
-
-The free function collided with `ServiceError#toErrorResponse()` in
-`@rexezuge/errors`. `toErrorResponse` stays as a `@deprecated` alias and is removed
-in 2.0; the kit codemod rewrites imports from `@rexezuge/http` (and only those).
-
 ## Test seams
 
 Rate-limit buckets are **per limiter**, that is, per app instance: each `rateLimit(...)` (and each
@@ -603,7 +597,7 @@ _registry_ the test seams walk is module-global. Suites reset and inspect every 
 import { getRateLimitBucketCountForTests, resetRateLimitForTests } from '@rexezuge/http/testing';
 ```
 
-The same names on the root barrel are deprecated and removed in 2.0.
+They are not on the root barrel (removed in 2.0; see [the migration guide](../../docs/migrations/2.0.md)).
 
 ## Context types are structural
 

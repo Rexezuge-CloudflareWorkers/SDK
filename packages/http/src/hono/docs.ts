@@ -47,24 +47,6 @@ function docsContentSecurityPolicy(scriptHashes: readonly string[]): string {
 }
 
 /**
- * The pre-1.19 docs policy, kept as a constant for anyone who imported it. **`createApiApp` no longer sends
- * it**: it carried `script-src 'unsafe-inline'`; the page now gets {@link docsContentSecurityPolicy}.
- *
- * @deprecated Use the header `createApiApp` sets. Removed in 2.0.
- */
-const DOCS_CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "img-src 'self' data:",
-  `style-src 'self' 'unsafe-inline' ${SWAGGER_UI_ASSET_SOURCE}`,
-  `script-src 'self' 'unsafe-inline' ${SWAGGER_UI_ASSET_SOURCE}`,
-  "object-src 'none'",
-  "form-action 'self'",
-  "base-uri 'self'",
-  "frame-ancestors 'none'",
-  'upgrade-insecure-requests',
-].join('; ');
-
-/**
  * Whether `pathname` is the docs page. An exact match, with or without one
  * trailing slash: the policy must not reach a route that merely starts with
  * `/docs`.
@@ -74,4 +56,4 @@ function isDocsPath(pathname: string, docsUrl: string): boolean {
   return normalize(pathname) === normalize(docsUrl);
 }
 
-export { DOCS_CONTENT_SECURITY_POLICY, docsContentSecurityPolicy, isDocsPath, SWAGGER_UI_ASSET_SOURCE };
+export { docsContentSecurityPolicy, isDocsPath, SWAGGER_UI_ASSET_SOURCE };

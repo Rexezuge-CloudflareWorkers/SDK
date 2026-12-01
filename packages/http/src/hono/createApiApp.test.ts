@@ -4,7 +4,7 @@ import { BadRequestError, DatabaseError } from '@rexezuge/errors';
 import { resetRateLimitForTests } from '../testing.ts';
 import { CONTENT_SECURITY_POLICY, inlineScriptHashes } from '../securityHeaders.ts';
 import { createApiApp } from './createApiApp.ts';
-import { DOCS_CONTENT_SECURITY_POLICY, isDocsPath, SWAGGER_UI_ASSET_SOURCE } from './docs.ts';
+import { isDocsPath, SWAGGER_UI_ASSET_SOURCE } from './docs.ts';
 import { consoleLogger } from './requestContext.ts';
 import type { ApiAppOptions } from './createApiApp.ts';
 import type { BookmarkPort, BookmarkSession } from './bookmarks.ts';
@@ -183,7 +183,6 @@ describe('createApiApp — the boundary', () => {
     const hashes = await inlineScriptHashes(html);
     expect(hashes).toHaveLength(1);
     expect(scriptSrc).toContain(hashes[0]);
-    expect(DOCS_CONTENT_SECURITY_POLICY).toContain("'unsafe-inline'");
     const assets = [...html.matchAll(/(?:src|href)="(https:\/\/[^"]+)"/g)].map((match) => match[1] ?? '');
     expect(assets.length).toBeGreaterThan(0);
     for (const asset of assets) expect(asset.startsWith(SWAGGER_UI_ASSET_SOURCE)).toBe(true);
