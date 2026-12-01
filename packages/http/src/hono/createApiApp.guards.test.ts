@@ -174,7 +174,6 @@ describe('createApiApp — slot order', () => {
   });
 });
 
-
 describe('createApiApp — sensitivePaths', () => {
   const noStore = (response: Response): string | null => response.headers.get('Cache-Control');
 

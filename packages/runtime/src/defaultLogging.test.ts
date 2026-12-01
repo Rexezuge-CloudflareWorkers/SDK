@@ -5,7 +5,7 @@ import { EmailEventsDispatcher } from './email/EmailEventsDispatcher.ts';
 import { createLogger } from './logger.ts';
 import type { LogSink } from './logger.ts';
 import { AbstractScheduledTask, TaskRegistry } from './scheduled/index.ts';
-import type { TaskLogger } from './scheduled/index.ts';
+import type { ScheduledTaskEnv, TaskLogger } from './scheduled/index.ts';
 
 vi.mock('cloudflare:workers', () => ({
   DurableObject: class {
@@ -113,7 +113,7 @@ describe('default logging ports redact', () => {
 });
 
 describe('the scheduled task default TaskLogger honours LOG_LEVEL', () => {
-  class FailingRecorderTask extends AbstractScheduledTask<{ LOG_LEVEL?: string }> {
+  class FailingRecorderTask extends AbstractScheduledTask<ScheduledTaskEnv & { LOG_LEVEL?: string }> {
     protected override getTaskType(): string {
       return 'demo';
     }

@@ -129,7 +129,9 @@ function createColumnCipher(options: ColumnCipherOptions): ColumnCipher<Encrypte
     let lastError: unknown = null;
     for (const key of await resolveKeys()) {
       try {
-        return info === undefined ? await decryptSecret(envelope, key) : await decryptSecretSalted(envelope as SaltedEncryptedEnvelope, key, { info });
+        return info === undefined
+          ? await decryptSecret(envelope, key)
+          : await decryptSecretSalted(envelope as SaltedEncryptedEnvelope, key, { info });
       } catch (error: unknown) {
         lastError = error;
       }

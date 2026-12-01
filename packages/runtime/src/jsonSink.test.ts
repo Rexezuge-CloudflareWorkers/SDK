@@ -8,7 +8,11 @@ const AT = '2026-01-02T03:04:05.000Z';
 
 function capture(redaction?: RedactingSinkOptions): { lines: { line: string; level: string }[]; sink: LogSink } {
   const lines: { line: string; level: string }[] = [];
-  const sink = createJsonSink({ write: (line, level) => void lines.push({ line, level }), now: () => AT, ...(redaction ? { redaction } : {}) });
+  const sink = createJsonSink({
+    write: (line, level) => void lines.push({ line, level }),
+    now: () => AT,
+    ...(redaction ? { redaction } : {}),
+  });
   return { lines, sink };
 }
 
@@ -42,7 +46,10 @@ describe('createJsonSink', () => {
 
   it('runs every value through the redactor, key names and value patterns alike', () => {
     const { lines, sink } = capture();
-    createLogger('X', undefined, { LOG_LEVEL: 'info' }, sink).info('login token=abc123', { password: 'hunter2', nested: { authorization: 'Bearer zzz' } });
+    createLogger('X', undefined, { LOG_LEVEL: 'info' }, sink).info('login token=abc123', {
+      password: 'hunter2',
+      nested: { authorization: 'Bearer zzz' },
+    });
     const out = lines[0]?.line ?? '';
     expect(out).not.toContain('abc123');
     expect(out).not.toContain('hunter2');
@@ -59,7 +66,10 @@ describe('createJsonSink', () => {
 
   it('works through the createLogger options form too, and writes to the console method for the level', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    createLogger('X', undefined, { LOG_LEVEL: 'info' }, { sink: createJsonSink({ now: () => AT }), redaction: { mode: 'strict' } }).warn('careful', 5);
+    createLogger('X', undefined, { LOG_LEVEL: 'info' }, { sink: createJsonSink({ now: () => AT }), redaction: { mode: 'strict' } }).warn(
+      'careful',
+      5,
+    );
     expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toMatchObject({ level: 'warn', message: 'careful', fields: { args: [5] } });
   });
 
