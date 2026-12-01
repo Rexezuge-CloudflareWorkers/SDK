@@ -160,6 +160,11 @@ export default ApiWorker;
 | 10  | `afterAuth` hooks       | yours: request scope, audit                                                           |
 | 11  | `routes(app)`           | yours                                                                                 |
 
+The origin guard treats a WebSocket upgrade (any request with `Upgrade: websocket`, whatever its method) as a mutation:
+the same origin rules apply and it fails closed with no `Origin`/`Referer`, because CORS does not cover a socket
+handshake (cross-site WebSocket hijacking). `checkOrigin` and the new `isWebSocketUpgrade` export carry the same rule.
+Only paths under `hardening.origin.paths` (default `/user/*`) are guarded.
+
 The hardening guards (method, body size, content type, origin) do not throw: they answer
 a rejection directly through the same boundary (`respondWithError`, with your `errors`
 options), so the envelope, log line, `Allow` and `Retry-After` are identical and the

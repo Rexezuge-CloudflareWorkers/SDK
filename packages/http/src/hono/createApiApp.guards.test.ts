@@ -99,6 +99,24 @@ describe('createApiApp — hardening', () => {
   });
 });
 
+describe('createApiApp — WebSocket upgrade on the origin guard', () => {
+  const app = build({ routes: (a) => a.get('/user/updates', (c) => c.json({ ok: true })) });
+  const upgrade = (headers: Record<string, string>): Promise<Response> =>
+    Promise.resolve(app.request(`${ORIGIN}/user/updates`, { headers: { upgrade: 'websocket', ...headers } }));
+
+  it('admits a same-origin upgrade and refuses a foreign or origin-less one with the 403 envelope', async () => {
+    expect((await upgrade({ origin: ORIGIN })).status).toBe(200);
+    const foreign = await upgrade({ origin: 'https://evil.example' });
+    expect(foreign.status).toBe(403);
+    expect((await envelope(foreign)).Type).toBe('Forbidden');
+    expect((await upgrade({})).status).toBe(403);
+  });
+
+  it('leaves a plain GET on the same path alone', async () => {
+    expect((await app.request(`${ORIGIN}/user/updates`)).status).toBe(200);
+  });
+});
+
 describe('createApiApp — slot order', () => {
   it('runs beforeAuth unauthenticated and afterAuth with the account', async () => {
     const seen: string[] = [];
