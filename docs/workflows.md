@@ -97,7 +97,10 @@ Triggered by the caller's `workflow_run` (the CI workflow, named exactly `Contin
 | `web-filter`              | `''`                               | As in CI.                                                                                                                           |
 | `pages-dir`               | `apps/web/dist`                    | The directory Pages serves.                                                                                                         |
 | `pages-wrangler-template` | `apps/web/wrangler.template.jsonc` | Copied to `wrangler.jsonc` for the Pages deploy (service bindings) when it exists.                                                  |
+| `web-build-env`           | `''`                               | Build-time `KEY=VALUE` lines for the SPA build (worker job and Pages job). `VITE_`-prefixed keys only; see below.                   |
 | `pre-deploy`              | `''`                               | Commands (one per line) run before the dry run; they see the Cloudflare credentials only.                                           |
+
+**`web-build-env`** feeds the SPA build its public, build-time configuration (a Pages deploy whose bundle needs `VITE_API_ORIGIN`, a public VAPID key). One `KEY=VALUE` per line; blank lines and `#` comments are skipped. The `Export Web Build Environment` step runs before each SPA build (`Build Web App` in `deploy-worker`, `Build Frontend` in `deploy-pages`) and **fails the run** on any line whose key is not `VITE_[A-Za-z0-9_]+`, or whose name contains `SECRET`, `TOKEN`, `PASSWORD` or `PRIVATE`; it also fails a line with no `=`. That rules out `NODE_OPTIONS`, `PATH` and the Cloudflare credentials by construction. The values are baked into a public bundle and appear in the log, so they are never secrets: the input is a plain workflow input, not a secret, and nothing here can read one. It applies to the two SPA builds only, not to `pre-deploy` or the deploy steps.
 
 **The wrangler template** is the manifest's `features.workers[].template` (default `apps/api/wrangler.template.jsonc`, written to `wrangler.jsonc`); there is no workflow input for it.
 

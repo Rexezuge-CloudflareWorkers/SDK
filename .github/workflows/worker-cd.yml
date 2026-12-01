@@ -58,6 +58,14 @@ on:
         description: Config copied to `wrangler.jsonc` for the Pages deploy (service bindings), when the file exists.
         type: string
         default: apps/web/wrangler.template.jsonc
+      web-build-env:
+        description: >-
+          Build-time environment for the SPA build, one `KEY=VALUE` per line (blank lines and `#` comments are skipped).
+          Only `VITE_`-prefixed keys are accepted, and a name containing SECRET, TOKEN, PASSWORD or PRIVATE is refused:
+          the values are baked into a public bundle and printed in the log, so they must never be secrets. Any other key
+          fails the step. Applies to the worker job's SPA build and the Pages build only.
+        type: string
+        default: ''
       pre-deploy:
         description: >-
           Repo-specific commands, one per line, run after migrations and the SPA build and before the dry run.
@@ -209,6 +217,26 @@ jobs:
         env:
           D1_BINDING: ${{ needs.plan.outputs.d1Binding }}
 
+      # `VITE_` values end up in a public bundle, so the input is not a place for secrets: any other key fails the step
+      # (it could otherwise set `NODE_OPTIONS`, `PATH` or a token) and the values are echoed on purpose.
+      - name: Export Web Build Environment
+        if: ${{ needs.plan.outputs.web == 'true' && inputs.web-build-env != '' }}
+        env:
+          WEB_BUILD_ENV: ${{ inputs.web-build-env }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            case "$line" in ''|'#'*) continue ;; esac
+            key="${line%%=*}"
+            if [ "$key" = "$line" ] || ! [[ "$key" =~ ^VITE_[A-Za-z0-9_]+$ ]] || [[ "${key^^}" =~ (SECRET|TOKEN|PASSWORD|PRIVATE) ]]; then
+              printf '::error title=Invalid web-build-env::Only VITE_-prefixed KEY=VALUE lines without SECRET, TOKEN, PASSWORD or PRIVATE in the name are accepted; refused: %s\n' "$key"
+              exit 1
+            fi
+            printf '%s\n' "$line" >> "$GITHUB_ENV"
+            echo "web build env: $key"
+          done <<< "$WEB_BUILD_ENV"
+
       # The worker serves the shell this build embeds, so the build is a precondition of the deploy.
       - name: Build Web App
         if: ${{ needs.plan.outputs.web == 'true' }}
@@ -272,6 +300,26 @@ jobs:
         uses: Rexezuge-CloudflareWorkers/SDK/.github/actions/setup-env@v1
         with:
           node-version: ${{ inputs.node-version }}
+
+      # `VITE_` values end up in a public bundle, so the input is not a place for secrets: any other key fails the step
+      # (it could otherwise set `NODE_OPTIONS`, `PATH` or a token) and the values are echoed on purpose.
+      - name: Export Web Build Environment
+        if: ${{ inputs.web-build-env != '' }}
+        env:
+          WEB_BUILD_ENV: ${{ inputs.web-build-env }}
+        run: |
+          set -euo pipefail
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            case "$line" in ''|'#'*) continue ;; esac
+            key="${line%%=*}"
+            if [ "$key" = "$line" ] || ! [[ "$key" =~ ^VITE_[A-Za-z0-9_]+$ ]] || [[ "${key^^}" =~ (SECRET|TOKEN|PASSWORD|PRIVATE) ]]; then
+              printf '::error title=Invalid web-build-env::Only VITE_-prefixed KEY=VALUE lines without SECRET, TOKEN, PASSWORD or PRIVATE in the name are accepted; refused: %s\n' "$key"
+              exit 1
+            fi
+            printf '%s\n' "$line" >> "$GITHUB_ENV"
+            echo "web build env: $key"
+          done <<< "$WEB_BUILD_ENV"
 
       - name: Build Frontend
         run: |
