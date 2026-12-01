@@ -109,4 +109,15 @@ describe("securityHeaders.paths appliesTo: 'any'", () => {
   it('still refuses a loosening rule on a sensitive path when appliesTo is not any', () => {
     expect(() => app([{ match: '/share/*', contentSecurityPolicy: SHARE_CSP }])).toThrow(/sensitive/);
   });
+
+  it('compares omitted directives through their fallback, so a wide default-src cannot loosen script-src', () => {
+    // The app default is `default-src 'self'; ... script-src 'self'`. A rule that only widens default-src would, by
+    // omitting script-src, let scripts load from the extra host through the fallback.
+    const widened = "default-src 'self' https://cdn.example; form-action 'self'; base-uri 'self'; frame-ancestors 'none'";
+    expect(() => app([{ match: '/x', contentSecurityPolicy: widened, appliesTo: 'any' }])).toThrow(/default-src|script-src/);
+    // object-src 'none' in the default: a rule whose default-src is 'self' would allow plugins again.
+    const plugins =
+      "default-src 'self'; img-src 'self' data:; script-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'";
+    expect(() => app([{ match: '/x', contentSecurityPolicy: plugins, appliesTo: 'any' }])).toThrow(/object-src/);
+  });
 });

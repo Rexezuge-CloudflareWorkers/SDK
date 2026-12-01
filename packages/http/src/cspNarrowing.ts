@@ -35,7 +35,7 @@ const FETCH_DIRECTIVES = new Set([
   'manifest-src',
   'prefetch-src',
 ]);
-const NAVIGATION_DIRECTIVES = ['form-action', 'base-uri', 'frame-ancestors'];
+const NAVIGATION_DIRECTIVES = new Set(['form-action', 'base-uri', 'frame-ancestors']);
 const TIGHTENING_FLAGS = new Set(['sandbox', 'upgrade-insecure-requests', 'block-all-mixed-content']);
 const NONE = "'none'";
 
@@ -72,17 +72,49 @@ function withinSources(sources: readonly string[], allowed: readonly string[]): 
  * Throw unless `rulePolicy` allows nothing `defaultPolicy` does not. Both are CSP strings; the rule is assumed to have
  * passed `assertNarrowContentSecurityPolicy` already.
  */
+/**
+ * CSP Level 3 fallback chains: the directive a browser consults when a fetch directive is absent.
+ */
+const FALLBACKS: Readonly<Record<string, readonly string[]>> = {
+  'script-src-elem': ['script-src', 'default-src'],
+  'script-src-attr': ['script-src', 'default-src'],
+  'style-src-elem': ['style-src', 'default-src'],
+  'style-src-attr': ['style-src', 'default-src'],
+  'frame-src': ['child-src', 'default-src'],
+  'worker-src': ['child-src', 'script-src', 'default-src'],
+};
+
+/**
+ * The sources a policy enforces for `name`, after fallbacks; `undefined` when nothing restricts it.
+ */
+function effectiveSources(policy: ReadonlyMap<string, string[]>, name: string): readonly string[] | undefined {
+  for (const candidate of [name, ...(FALLBACKS[name] ?? ['default-src'])]) {
+    const sources = policy.get(candidate);
+    if (sources !== undefined) return sources;
+  }
+  return undefined;
+}
+
 function assertNoLooserThanDefault(rulePolicy: string, defaultPolicy: string): void {
   const rule = parseDirectives(rulePolicy);
   const base = parseDirectives(defaultPolicy);
-  const effective = (name: string): readonly string[] => base.get(name) ?? base.get('default-src') ?? [];
-
+  // Compare what the browser would actually enforce for every fetch directive, following each policy's own fallback
+  // chain. Comparing only the directives the rule spells out would miss an omitted one that falls back to a wider
+  // `default-src` than the default policy's specific directive (e.g. default `script-src 'self'`, rule only
+  // `default-src 'self' https://cdn.example`).
+  for (const name of FETCH_DIRECTIVES) {
+    const ruleSources = effectiveSources(rule, name);
+    const baseSources = effectiveSources(base, name);
+    if (baseSources === undefined) continue;
+    if (ruleSources === undefined || !withinSources(ruleSources, baseSources)) {
+      fail(`with \`appliesTo: 'any'\`, the '${name}' directive must not allow more than the default policy does.`);
+    }
+  }
   for (const [name, sources] of rule) {
     if (FETCH_DIRECTIVES.has(name)) {
-      if (!withinSources(sources, effective(name))) {
-        fail(`with \`appliesTo: 'any'\`, the '${name}' directive must not allow more than the default policy does.`);
-      }
-    } else if (NAVIGATION_DIRECTIVES.includes(name)) {
+      continue;
+    }
+    if (NAVIGATION_DIRECTIVES.has(name)) {
       if (!withinSources(sources, base.get(name) ?? [NONE])) {
         fail(`with \`appliesTo: 'any'\`, the '${name}' directive must not allow more than the default policy does.`);
       }
