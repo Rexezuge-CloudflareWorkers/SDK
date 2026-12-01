@@ -5,7 +5,7 @@ Rexezuge-CloudflareWorkers family.
 
 **Almost no internal dependencies.** The config factories, the Pages proxy and the test
 helpers import nothing from another `@rexezuge/*` package. The two exceptions are
-`@rexezuge/testing` (the deprecated `cloudflare:workers` re-export and the mock
+`@rexezuge/testing` (the `cloudflare:workers` mock
 the Vitest factories fall back to) and `scripts/backup/encrypt-backup.ts`, which uses `@rexezuge/d1`'s AES-GCM so a backup
 and the workers share one definition of "what an encryption key looks like"; that
 dependency is declared on this package and is only ever resolved in a consumer
@@ -151,7 +151,7 @@ loadManifest(process.cwd()); // FamilyManifest | null (null: no file); throws Ma
 **What reads it.** `defineRepoLintConfig` loads `<tsconfigRootDir or cwd>/.rexezuge.jsonc` automatically (`manifest: false` ignores it,
 `manifest: {...}` passes one in). `layers` replace the canonical table: each layer bans every other layer's `<scope>/<basename of dir>` it does not
 list, `typeOnly` layers become an `allowTypeImports` ban, and `http` / `browser` name the directories the strict rules and the browser globals apply to.
-A manifest **without** `layers`, or no manifest at all, keeps the legacy canonical table (`projectDirs`, now `@deprecated`), so nothing breaks on upgrade.
+A manifest **without** `layers`, or no manifest at all, keeps the legacy canonical table (the `projectDirs` option is gone in 2.0: a layer for a directory the repo does not have matches no file and costs nothing).
 The Vitest factories read `quality.coverage`; `check-god-files` reads `quality.godFiles`.
 
 **Per-consumer entries.** The legacy table hard-coded these directories, so a repo adopting `layers` restates the ones it relied on:
@@ -381,8 +381,7 @@ export { onRequest } from '@rexezuge/tooling/pages-proxy';
 
 ### `test/mocks/cloudflare-workers` — the `cloudflare:workers` stand-in
 
-**Moved to [`@rexezuge/testing`](../testing/README.md).** `@rexezuge/tooling/test/mocks/cloudflare-workers` stays as a `@deprecated` re-export, so existing shims
-keep resolving. `defineUnitVitestConfig` / `defineRepoVitestConfig` alias `cloudflare:workers` to `<repo>/test/mocks/cloudflare-workers.ts` when it exists and
+**Moved to [`@rexezuge/testing`](../testing/README.md)** (the `@rexezuge/tooling/test/mocks/cloudflare-workers` re-export is removed in 2.0). `defineUnitVitestConfig` / `defineRepoVitestConfig` alias `cloudflare:workers` to `<repo>/test/mocks/cloudflare-workers.ts` when it exists and
 to `@rexezuge/testing/cloudflare-workers` when it does not, so a repo deletes its copy and changes nothing else. `@rexezuge/testing` is therefore the second
 declared dependency of this package (beside `@rexezuge/d1`).
 

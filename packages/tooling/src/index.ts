@@ -57,9 +57,6 @@ export type { Fetcher, PagesFunction, PagesFunctionContext, PagesProxyEnv, Pages
 // Aliased in a Vitest config, not imported by application code, so the mocks stay
 // where the suites can reach them.
 
-export { DurableObject, RpcTarget, WorkflowEntrypoint } from './test/mocks/cloudflare-workers.ts';
-export type { DurableObjectState, ExecutionContext } from './test/mocks/cloudflare-workers.ts';
-
 export { createMigrationHelper, readMigrationFiles, splitSql } from './test/integration-migrations.ts';
 export type {
   D1DatabaseLike,

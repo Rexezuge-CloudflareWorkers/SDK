@@ -42,7 +42,7 @@ pnpm workspace (`pnpm@11.2.2`, Node 24 per CI). Thirteen public packages in
   builds from it.
 - `@rexezuge/tooling` must stay dependency-free except its declared `@rexezuge/d1`
   dep (used only by `scripts/backup/encrypt-backup.ts`) and `@rexezuge/testing`
-  (the deprecated `cloudflare:workers` re-export); its ESLint/vitest/vite
+  (the `cloudflare:workers` mock the Vitest factories alias); its ESLint/vitest/vite
   factories take consumer repos as arguments (or read `.rexezuge.jsonc`) and
   never encode consumer paths. `@rexezuge/testing` is a dev-only leaf: nothing
   but `tooling` imports it, and it never imports `tooling`.

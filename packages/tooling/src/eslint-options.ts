@@ -25,14 +25,6 @@ export interface RepoLintConfigOptions {
    */
   readonly httpDirs?: readonly string[];
   /**
-   * The workspace directories the legacy canonical layer table is scoped to, as
-   * repo-relative globs. Only used when no manifest declares `layers`.
-   *
-   * @deprecated Declare `layers` in `.rexezuge.jsonc` instead: the canonical
-   * table encodes consumer package names.
-   */
-  readonly projectDirs?: readonly string[];
-  /**
    * Extra ignore globs, merged with the canonical set.
    */
   readonly extraIgnores?: readonly string[];
