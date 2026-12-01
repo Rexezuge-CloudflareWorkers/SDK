@@ -46,7 +46,6 @@ Class-based primitives over the `--color-*` tokens (`--color-accent`, `--color-s
 | `RefreshButton`                                            | refresh control, `loading` blocks activation                                                                |
 | `ReadOnlyField`                                            | read-only value with an optional copy button                                                                |
 | `EmptyState` / `LoadingSpinner`                            | the shared page states                                                                                      |
-| `theme` (+ `buttonColors`, `inputStyle`, …)                | **`@deprecated`, removed in 2.0**; use the class helpers                                                    |
 | `cn`, `configureClassMerge`                                | conditional class join; register `twMerge` for full merging (it then replaces the kit's subset entirely)    |
 
 ```tsx

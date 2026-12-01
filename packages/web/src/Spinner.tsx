@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react';
-import { legacyPalette } from './legacyPalette.ts';
 
 /**
  * The loading ring.
@@ -39,9 +38,14 @@ interface SpinnerProps {
   style?: CSSProperties;
 }
 
+/**
+The ring colour when the caller passes none.
+*/
+const DEFAULT_SPINNER_COLOR = '#60a5fa';
+
 function Spinner({
   size = 24,
-  color = legacyPalette.spinnerBlue,
+  color = DEFAULT_SPINNER_COLOR,
   label,
   padding = '16px 0',
   style,

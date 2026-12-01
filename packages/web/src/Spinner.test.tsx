@@ -34,12 +34,12 @@ describe('Spinner', () => {
     expect(style).toContain('border-color: transparent currentcolor currentcolor');
   });
 
-  it('defaults its colour to the theme spinner token', () => {
+  it('defaults its ring to the kit blue', () => {
     const { container } = render(<Spinner />);
     const style = ringStyle(container);
     expect(style).toContain('border-width: 2px');
     expect(style).toContain('border-style: solid');
-    // `#60a5fa` is `theme.spinnerBlue`.
+    // `#60a5fa`.
     expect(style).toContain('rgb(96, 165, 250)');
   });
 
