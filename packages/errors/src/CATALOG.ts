@@ -8,7 +8,9 @@
  *
  * `expose` marks whether the raw message may reach a client. Every 4xx is
  * trusted; every 5xx is not — a 5xx message is for operators, and
- * `toErrorResponse()` substitutes a generic one.
+ * `toErrorResponse()` substitutes a generic one. `HttpServiceError` reads
+ * this flag, so the catalog and the runtime cannot disagree; a throw site that
+ * knows its 5xx wording is safe opts in per instance with `{ expose: true }`.
  */
 interface HttpErrorDefinition {
   status: number;
@@ -110,7 +112,10 @@ const CATALOG = {
     status: 503,
     code: 'SERVICE_UNAVAILABLE',
     defaultMessage: 'The server is currently unable to handle the request — retry after a delay.',
-    expose: true,
+    // Masked like every 5xx: the message of a 503 is whatever the throwing code wrote (a locked table, an
+    // overloaded upstream). The one 503 whose wording is safe by construction, the spent D1 daily allowance, opts
+    // in explicitly in `@rexezuge/http`'s mapper.
+    expose: false,
   },
 } as const satisfies Record<string, HttpErrorDefinition>;
 

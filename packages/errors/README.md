@@ -47,7 +47,7 @@ One class per row of `CATALOG`, so a status can never disagree with its code or 
 | `InternalServerError`       | 500    | no              |
 | `NotImplementedError`       | 501    | no              |
 | `BadGatewayError`           | 502    | no              |
-| `ServiceUnavailableError`   | 503    | yes             |
+| `ServiceUnavailableError`   | 503    | no              |
 | `DatabaseError`             | 500    | no              |
 
 **Two 500 wire types, both published.** `InternalServerError` is the catalog class (a 500 someone threw on purpose). `InternalError` (`INTERNAL_ERROR_TYPE`) is what `ServiceError.from` yields for a throw nobody classified. Consumers' suites pin each value, so neither is renamed; a client treats both as a 500 (`@rexezuge/web` decodes either to `InternalServerError`, keeping the server's `type`).

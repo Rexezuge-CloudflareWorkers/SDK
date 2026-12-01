@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from './CATALOG.ts';
+import type { HttpErrorType } from './CATALOG.ts';
+import { HttpServiceError } from './HttpServiceError.ts';
+import { ServiceUnavailableError } from './ServiceUnavailableError.ts';
 import { BadRequestError } from './BadRequestError.ts';
 import { ConflictError } from './ConflictError.ts';
 import { DatabaseError } from './DatabaseError.ts';
@@ -10,6 +13,8 @@ import { INTERNAL_ERROR_TYPE, ServiceError } from './ServiceError.ts';
 import { SubrequestBudgetExhaustedError } from './SubrequestBudgetExhaustedError.ts';
 import { UnauthorizedError } from './UnauthorizedError.ts';
 import { UpgradeRequiredError } from './UpgradeRequiredError.ts';
+
+class CatalogProbe extends HttpServiceError<HttpErrorType> {}
 
 describe('CATALOG', () => {
   it('assigns each key a unique status and code', () => {
@@ -27,16 +32,19 @@ describe('CATALOG', () => {
     }
   });
 
-  it('keeps operator-facing 5xx faults opaque, with the one public-by-design exception', () => {
-    // 503 is the single 5xx whose default message exists for clients
-    // ("retry after a delay"); every other 5xx message describes an internal
-    // fault and must be substituted at the boundary.
-    const publicByDesign = new Set(['SERVICE_UNAVAILABLE']);
+  it('keeps every 5xx message opaque: no exception in the catalog', () => {
     for (const definition of Object.values(CATALOG)) {
-      if (definition.status >= 500) {
-        expect(definition.expose).toBe(publicByDesign.has(definition.code));
-      }
+      if (definition.status >= 500) expect(definition.expose).toBe(false);
     }
+  });
+
+  it('is what the runtime does: every catalog error instance agrees with its row, and an opt-in still wins', () => {
+    for (const [type, definition] of Object.entries(CATALOG)) {
+      expect(new CatalogProbe(type as HttpErrorType).expose, type).toBe(definition.expose);
+    }
+    expect(new ServiceUnavailableError().expose).toBe(false);
+    expect(new ServiceUnavailableError().toErrorResponse().body.Exception?.Message).not.toBe(CATALOG.ServiceUnavailable.defaultMessage);
+    expect(new CatalogProbe('ServiceUnavailable', 'Daily allowance spent.', { expose: true }).expose).toBe(true);
   });
 });
 

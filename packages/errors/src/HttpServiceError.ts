@@ -12,7 +12,7 @@ import type { ServiceErrorOptions } from './ServiceError.ts';
 abstract class HttpServiceError<TType extends HttpErrorType> extends ServiceError {
   constructor(errorType: TType, message?: string, options?: ServiceErrorOptions) {
     const definition = CATALOG[errorType];
-    super(definition.status, errorType, message ?? definition.defaultMessage, options);
+    super(definition.status, errorType, message ?? definition.defaultMessage, { ...options, expose: options?.expose ?? definition.expose });
   }
 }
 
